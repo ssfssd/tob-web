@@ -861,10 +861,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     return rows.reduce((sum, e) => sum + e.value, fallback);
   };
   const maxBurst = simple("max_spell_burst", "add");
-  let burstSpeed = 1; let burstMore = 1; let burstHitMore = 1;
+  let burstSpeed = 1; let burstMore = 1; let globalBurstHitMore = 1;
   for (const e of special.filter(e => ["spell_burst_charge_speed", "spell_burst_hit_damage"].includes(e.stat))) {
     if (!finite(e.value) || e.value < -100) { blockers.push("매직 버스트 수치 범위 미확인"); continue; }
-    if (e.stat === "spell_burst_hit_damage" && e.operation === "more") burstHitMore *= 1 + e.value / 100;
+    if (e.stat === "spell_burst_hit_damage" && e.operation === "more") globalBurstHitMore *= 1 + e.value / 100;
     else if (e.stat === "spell_burst_charge_speed" && e.operation === "add_percent") burstSpeed += e.value / 100;
     else if (e.stat === "spell_burst_charge_speed" && e.operation === "more") burstMore *= 1 + e.value / 100;
     else { blockers.push("매직 버스트 효과 연산 미지원"); continue; }
@@ -925,6 +925,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   const dotAllocations = new Map();
   const automaticCycle=build.ss14Inputs?.theaCycle?.mode==='automatic';
   const rows = report.coupledSkills.rows.map(direct => {
+    const burstHitMore = globalBurstHitMore * (1+(direct.supportBurstHit??0)/100);
     const reasons = [...direct.blockers];
     const record = SS14_CARDS_EN.records[direct.id];
     const entry = report.components.filter(c => c.category === "skills").flatMap(c => c.calculations ?? []).find(c => c.rowIndex === direct.rowIndex);
@@ -1006,7 +1007,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if (!offense?.supported) reasons.push(...(offense?.blockers ?? ["속성·크리티컬 계산 미지원"]));
     const iceRing = entry?.mechanics?.find(m => m.kind === "ice-ring-on-kill");
     // Observed kills specify landed repeat hits independently of the ordinary hit chance.
-    const mayLandHit = b?.hitChance !== 0 || Boolean(iceRing && b?.repeatHits > 0);
+    const cascadeHits = direct.cascadeHits ?? 0;
+    if (cascadeHits>0 && (!iceRing || combat)) reasons.push('고리 추가 적중의 복합 발동 순서 계산 미지원');
+    const mayLandHit = b?.hitChance !== 0 || Boolean(iceRing && (b?.repeatHits > 0 || cascadeHits>0));
     const numbedOnHit = direct.numbedSupport && mayLandHit && Boolean(basis?.pools?.some(p => p.type === "lightning" && p.max > 0));
     if (numbedOnHit && !combat && !report.componentProjection.fixedNumbed)
       reasons.push(`고압전기의 마취: ${FIXED_NUMBED_FIELD.label}을 입력하세요. 마취가 없으면 0을 입력하세요.`);
@@ -1220,7 +1223,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const manualDps = ordinaryHit * shotgun.multiplier * ordinaryRate;
     // The activating manual cast also receives Spell Burst-only damage.
     const burstDps = burstHit * shotgun.multiplier * burstRate * burstHitMore * waxBurstMultiplier;
-    const repeatDps = landedHit * (iceRing ? b?.repeatHits : 0);
+    const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : 0);
     const heroDps = hit * shotgun.multiplier * heroRate * burstHitMore;
     let dotDps = 0, lightningDotDps = 0, lightningReapingDps = 0, frostDps = 0, frostActiveDps = 0;
     const damageByType={}, persistentByType={};

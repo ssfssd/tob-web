@@ -11,6 +11,9 @@
 .prism-workbench select {display:block;width:100%;max-width:100%;min-width:0}
 .season-native .tree-point.prism-area {outline:1px solid #b58fe8;outline-offset:-2px}
 .tree-gallery {grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;min-width:0}
+.tree-gallery :is(.tree-panel-search,.tree-panel-empty) {grid-column:1/-1;justify-self:start}
+.tree-gallery .tree-panel-search {width:min(100%,22rem);min-width:0}
+.season-native .tree-gallery [hidden] {display:none}
 .tree-gallery section {--family:#d2ab50;min-width:0;text-align:center;padding:7px 2px 12px;border:1px solid color-mix(in srgb,var(--family) 70%,#292934);border-radius:36px 36px 9px 9px;background:linear-gradient(180deg,color-mix(in srgb,var(--family) 52%,#1a1920),color-mix(in srgb,var(--family) 12%,#17171a))}
 .tree-gallery [data-family=Goddess_of_Hunting]{--family:#89b654}
 .tree-gallery [data-family=Goddess_of_Knowledge]{--family:#719ed2}

@@ -112,11 +112,21 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
     `data-index="${i}" data-id="${esc(node.id)}" class="tree-core-candidate" aria-pressed="${selected}"${issue?' disabled':''}`)).join('')}</div>`:''}`:'';
   if(!s.boardOverview && (!board?.treeSlug || s.talentPicking)){
     const allowed=revelation?new Set(revelationBoardOptions().map(o=>o.slug)):null;
+    const panelQuery=i>=2?s.overlay?.talentPanelQuery??'':'', panelKey=talentSearchKey(panelQuery);
+    let hasMatch=false;
     const groups=talentPanelGroups(build,i).map(({god,choices})=>{
-      const cards=choices.filter(o=>!allowed||allowed.has(o.id)).map(o=>button(`${treeEmblem(talentTreeIcon({slug:o.id}),esc)}<span>${esc(o.name)}</span>`,'talent-choose',`data-id="${esc(o.id)}" data-index="${i}" aria-pressed="${o.id===board?.treeSlug}"`)).join('');
-      return cards?`<section data-family="${esc(god.id)}">${i===0?'':`<h4>${treeEmblem(talentTreeIcon({slug:god.id}),esc)}${esc(god.name)}</h4>`}<div>${cards}</div></section>`:'';
+      let groupMatch=false;
+      const cards=choices.filter(o=>!allowed||allowed.has(o.id)).map(o=>{
+        const key=talentSearchKey(`${god.name} ${o.name}`), match=key.includes(panelKey);
+        groupMatch||=match;
+        return button(`${treeEmblem(talentTreeIcon({slug:o.id}),esc)}<span>${esc(o.name)}</span>`,'talent-choose',
+          `data-id="${esc(o.id)}" data-index="${i}" data-talent-panel-name="${esc(key)}" aria-pressed="${o.id===board?.treeSlug}"${match?'':' hidden'}`);
+      }).join('');
+      hasMatch||=groupMatch;
+      return cards?`<section data-family="${esc(god.id)}"${groupMatch?'':' hidden'}>${i===0?'':`<h4>${treeEmblem(talentTreeIcon({slug:god.id}),esc)}${esc(god.name)}</h4>`}<div>${cards}</div></section>`:'';
     }).join('');
-    return `<div class="ss-board-scene tree-scene">${header}<div class="tree-gallery${i===0?' tree-gods':''}" aria-label="재능 패널 후보">${groups}</div>${board?.treeSlug?button('현재 패널로 돌아가기','talent-picker-close'):''}</div>`;
+    const panelSearch=i>=2?`<input class="tree-panel-search" type="search" data-talent-panel-search aria-label="재능 패널 찾기" placeholder="패널명·계열명 검색" value="${esc(panelQuery)}">`:'';
+    return `<div class="ss-board-scene tree-scene">${header}<div class="tree-gallery${i===0?' tree-gods':''}" aria-label="재능 패널 후보">${panelSearch}${groups}${panelSearch?`<p class="tree-panel-empty" data-talent-panel-empty role="status"${hasMatch?' hidden':''}>검색 결과 없음</p>`:''}</div>${board?.treeSlug?button('현재 패널로 돌아가기','talent-picker-close'):''}</div>`;
   }
   return `<div class="ss-board-scene tree-scene">${header}<div class="tree-stage">${corePicker}<div class="board-picker">${s.boardOverview?'':button('패널 교체','talent-picker-open')}${board?.treeSlug&&!s.boardOverview?button('포인트 초기화','talent-reset',`data-index="${i}"${invested(board)||board.coreTalentIds?.length?'':' disabled'}`)+button('패널 해제','talent-choose',`data-id="" data-index="${i}"`):''}<b>패널 투자 ${invested(board)} 포인트</b></div>
     ${search}

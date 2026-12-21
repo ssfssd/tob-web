@@ -5,7 +5,7 @@ import { SEASON_HERO_COMBAT_FIELDS } from './seasonMechanicInputs.js';
 import { SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { THEA_EVENT_FIELDS } from './seasonTheaEvents.js';
 import { THEA_SS14_ID } from './seasonHeroSelection.js';
-import { iceCorrosionConditionMissing, iceCorrosionCountMissing, isRecentDamageCondition, recentDamageConflict, recentDamageMissing, SEAL_CONVERSION_UNRESOLVED } from './seasonSupport.js';
+import { CASCADE_INPUT, iceCorrosionConditionMissing, iceCorrosionCountMissing, isRecentDamageCondition, recentDamageConflict, recentDamageMissing, SEAL_CONVERSION_UNRESOLVED } from './seasonSupport.js';
 import { matchingNearbyEnemyCounts, nearbyEnemyCountInput, nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { ADDED_LIGHTNING_RANGE_ISSUE } from './seasonWeaponInputs.js';
 import { WEAPON_PHYSICAL_BASE_UNVERIFIED } from './seasonWeaponProfile.js';
@@ -126,6 +126,7 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
   const isSupportRoll = reason.includes('보조 옵션 수치를 표시된 범위에서 선택하세요.');
   const isRepeatTiming = reason.includes('각 후속 적중까지 걸린 시간(ms)을 순서대로 입력하세요.');
   const conditionKey = reason.includes('같은 대상에 적용된 부식 광선 수를 입력') ? /^beamTargetCount$/u
+    : reason.includes(CASCADE_INPUT) ? /^cascadeHits$/u
     : reason.includes('같은 적에 적중하는 횟수를 선택') ? /^sameTargetHits$/u
     : reason.includes('적중하기 전 점프 횟수를 선택') ? /^jumpsBeforeHit$/u
     : reason.includes('반복 적중마다 누적 점프 횟수를 선택') ? /^repeatJump-/u

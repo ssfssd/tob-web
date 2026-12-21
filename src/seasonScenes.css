@@ -314,6 +314,7 @@ label[data-elixir-input][hidden] { display: none !important; }
 .season-native .hunter-stage>.memory-slot {display:flex;align-items:center;gap:7px;width:42%;max-width:190px;min-width:0}
 .memory-slot img,.memory-card img {width:34px;height:34px;object-fit:contain;flex:none}
 .memory-slot>span,.memory-card header>div {display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
+.season-native .slot-icon-fallback[hidden] {display:none!important}
 .memory-slot small,.memory-card small,.memory-presets small {color:#c9c5bc}
 .memory-presets>div {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
 .memory-presets button {display:grid;justify-items:center;gap:2px;min-width:0;padding:4px 1px}

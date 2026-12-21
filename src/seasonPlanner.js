@@ -1214,6 +1214,23 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         },160);
         return;
       }
+      if(event.target.hasAttribute?.('data-talent-panel-search')&&state.overlay?.section==='talents'){
+        if(event.isComposing)return;
+        state.overlay.talentPanelQuery=event.target.value;
+        const key=talentSearchKey(event.target.value), gallery=event.target.closest('.tree-gallery');
+        let found=false;
+        for(const group of gallery.querySelectorAll('[data-family]')){
+          let groupMatch=false;
+          for(const card of group.querySelectorAll('[data-talent-panel-name]')){
+            card.hidden=!card.dataset.talentPanelName.includes(key);
+            groupMatch||=!card.hidden;
+          }
+          group.hidden=!groupMatch;
+          found||=groupMatch;
+        }
+        gallery.querySelector('[data-talent-panel-empty]').hidden=found;
+        return;
+      }
       if(event.target.hasAttribute?.('data-talent-search')&&state.overlay?.section==='talents'){
         state.overlay.talentSearch={index:Number(event.target.dataset.index),query:event.target.value};
         const query=talentSearchKey(event.target.value);
@@ -2239,7 +2256,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           if (['slate-type','slate-select'].includes(action) || action==='slate-cell' && !state.slateEditor.draft) state.focusRole='slate-inspector';
           return;
         }
-        if (action === 'talent-slot') { state.talentIndex=Number(d.index); state.talentNode=null;state.talentPicking=false;if(state.overlay){delete state.overlay.prism;delete state.overlay.inverse;}return; }
+        if (action === 'talent-slot') { state.talentIndex=Number(d.index); state.talentNode=null;state.talentPicking=false;if(state.overlay){delete state.overlay.prism;delete state.overlay.inverse;delete state.overlay.talentPanelQuery;}return; }
         if(action.startsWith('inverse-')&&state.overlay?.section==='talents'){
           const overlay=state.overlay,slotIndex=state.talentIndex;
           if(action==='inverse-open'){overlay.inverse={};delete overlay.prism;}
@@ -2281,7 +2298,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         }
         if(action==='talent-choose'){
           api.edit({kind:'talent-board',slotIndex:Number(d.index),value:d.id});
-          if(state.overlay)delete state.overlay.talentSearch;
+          if(state.overlay){delete state.overlay.talentSearch;delete state.overlay.talentPanelQuery;}
           state.talentNode=null;state.talentCoreGroup=null;state.talentPicking=false;return;
         }
         if (action === 'talent-allocate') { api.allocateTalent(d.id,1,{showLockedInInspector:true}); return; }

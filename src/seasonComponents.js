@@ -334,7 +334,7 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
       const trait = en?.parsed.traits.find((row) => row.key === key);
       const koTrait = ko?.parsed.traits.find((row) => row.key === key);
       const binding = build.ss14Inputs?.heroTiers?.[id];
-      const resolvedTier=memoryTraitTier(build,trait?.requiredLevel,binding?.tier ?? selection.choiceTiers?.[id],memoryRows);
+      const resolvedTier=memoryTraitTier(build,trait?.requiredLevel,binding?.tier,memoryRows);
       const tier=resolvedTier.tier;
       const path = `hero.traitSelections.${index}.${id}`;
       const maxTier = Math.max(0, ...(trait?.detailBlocks ?? []).filter(b => b.kind === "tier").map(b => Number(b.text.match(/^Level (\d+)$/u)?.[1]) || 0));

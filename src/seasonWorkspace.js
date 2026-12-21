@@ -14,7 +14,7 @@ import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
 import { applyLogSlates } from "./seasonLogSlates.js";
 import { applySeasonConfigurations, captureSeasonConfiguration, compareSeasonConfigurations, SEASON_CONFIGURATION_GROUPS, validSeasonConfigurations, validPactAllocations } from "./seasonConfiguration.js";
-import { applySeasonSupportSelections, ICE_CORROSION_ID, isRecentDamageCondition, seasonSupportItem, seasonSupportOptions, supportFitsSocket } from "./seasonSupport.js";
+import { applySeasonSupportSelections, ICE_CORROSION_ID, ICE_CASCADE_ID, isRecentDamageCondition, seasonSupportItem, seasonSupportOptions, supportFitsSocket } from "./seasonSupport.js";
 import { pinSeasonComponentReceipts, projectSeasonComponents, validSeasonConditionValue } from "./seasonComponents.js";
 import { auraActivationControl } from './seasonNetherModifiers.js';
 import { boundSeasonConditionGroups, exclusiveResourceStates, nearbyEnemyConditionValue, nearbyEnemyCountInput, nearbyEnemyGroups } from "./seasonEffectConditions.js";
@@ -326,6 +326,7 @@ function validDocument(document) {
       if (binding.conditions !== undefined && (!object(binding.conditions)
         || Object.entries(binding.conditions).some(([k,v]) => k==='frostTerra'||k==='frostTerraCount'
           ? binding.itemId!==ICE_CORROSION_ID || !Number.isInteger(v) || v<0 || v>(k==='frostTerraCount'?100:1)
+          : k==='cascadeHits' ? binding.itemId!==ICE_CASCADE_ID || !Number.isFinite(v) || v<0 || v>1000
           : isRecentDamageCondition(k) ? v!==0&&v!==1
           : !(k === "jumpsBeforeHit" || k === 'sameTargetHits' || k === 'beamTargetCount' || /^repeat(?:Jump|DelayMs)-[1-9]\d?$/u.test(k) || /^snapshot-\d+$/u.test(k))
           || k === 'beamTargetCount' && (v !== 1 && v !== 2)

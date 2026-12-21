@@ -373,7 +373,10 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const baseChannelStacks = channelLimits.length === 1 && channelLimits[0].stat === "max-channeled-stacks"
       && channelLimits[0].operation === "set" && Number.isInteger(channelLimits[0].value) && channelLimits[0].value > 0
       ? channelLimits[0].value : null;
-    return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported, shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost,
+    const cascadeHits=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='ice-ring-cascade')?.hitsPerSecond;
+    const supportBurstHit=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='support-burst-hit')?.value;
+    return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported, shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost, cascadeHits,
+      supportBurstHit,
       values: { dps: supported ? alternatingHitDps??evaluation.totalDps : null, unmodifiedDps: Number.isFinite(entry.values.baseDps) ? entry.values.baseDps : null },
       igniteSupportEffects: supportEffects.filter(e => ['supported-skill-damage', 'supported-skill-fire-damage',
         'supported-skill-elemental-damage', 'supported-skill-ailment-damage', 'supported-skill-damage-over-time'].includes(e.stat))

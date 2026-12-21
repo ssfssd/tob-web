@@ -1,6 +1,8 @@
 export const HAN_SCRIPT_PATTERN = /(?:\p{Unified_Ideograph}|[々〇\uF900-\uFAFF]|[\u{2F800}-\u{2FA1F}])/u;
 const UNRESOLVED_TLIDB_TOKEN_PATTERN = /#skillstone,\s*\d+,\s*affix#|\$[+-]?sp\d+\$/u;
 
+import { bindSupportTier } from './seasonSupportTier.js';
+
 export function containsHanScript(value) {
   return HAN_SCRIPT_PATTERN.test(String(value ?? ""));
 }
@@ -60,7 +62,6 @@ export function presentGameText(
 export function seasonKoreanCardDetail(card, tier) {
   if (card?.season !== 'SS14' || !card.koreanTextVerified || !card.detail) return '';
   const selected = card.supportTiers?.find(row => row.tier === tier)?.text;
-  const defaults = card.supportTiers?.filter(row => card.detail.includes(row.text));
-  const detail = selected && defaults?.length === 1 ? card.detail.replace(defaults[0].text, () => selected) : card.detail;
+  const detail = selected ? bindSupportTier(card.detail,card.supportTiers,tier) ?? selected : card.detail;
   return presentGameText(detail).replace(/^요약\r?\n|^상세\r?\n/gmu, '').trim();
 }

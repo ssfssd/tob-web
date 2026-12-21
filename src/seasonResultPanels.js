@@ -1293,7 +1293,9 @@ export function renderResultAnalysis(s,{partial=null}={}) {
       ${baselineIssues.length?`<details><summary>기준 DPS 보류 이유</summary>${renderReasons(s,baselineIssues.flatMap(group=>group.reasons),s.report[result.metric])}</details>`:''}
       ${rows.map(row => {
         const issues=row.calculationIssues??[];
-        const reasons=row.reasons.filter(reason=>!baselineReasons.has(reason)&&(!issues.length||reason!=='후보의 선택 지표가 미지원입니다.'));
+        const reasons=row.reasons.filter(reason=>!baselineReasons.has(reason)
+          &&(!issues.length||reason!=='후보의 선택 지표가 미지원입니다.')
+          &&(!row.encounterChanges?.length||reason!=='기본 속성·전투 조건이 서로 다릅니다.'));
         const needsInput=issues.some(group=>group.cause==='input');
         const issueDetails=issues.map(({label,reasons})=>`<details><summary>${esc(label)} ${reasons.length}건</summary><ul>${reasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul></details>`).join('');
         const labels={before:'기준',after:'비교 빌드'};

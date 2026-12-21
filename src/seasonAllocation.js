@@ -7,7 +7,7 @@ import {inverseGeometry} from './seasonInverseImage.js';
 // shapes or paths whose season-specific topology has not been published.
 export function inspectSeasonAllocation(build, { rules = SS14_RULES, components = SS14_COMPONENTS } = {}) {
   const issues = []; const checks = [];
-  const issue = (path, reason, nodeId) => issues.push({ path, reason, ...(nodeId ? {nodeId} : {}) });
+  const issue = (path, reason, nodeId, pointGap) => issues.push({ path, reason, ...(nodeId ? {nodeId} : {}), ...(pointGap ? {pointGap} : {}) });
   for (const [index, board] of (build?.talents?.boards ?? []).entries()) {
     const path = `talents.boards.${index}`;
     const selected = Object.entries(board.nodePoints ?? {}).filter(([, n]) => n !== 0);
@@ -37,7 +37,10 @@ export function inspectSeasonAllocation(build, { rules = SS14_RULES, components 
     let available = 0;
     for (const required of [...new Set(nodes.filter((n) => n.rule).map((n) => n.rule.requiredPoints))].sort((a, b) => a - b)) {
       const group = nodes.filter((n) => n.rule?.requiredPoints === required);
-      if (available < required) issue(path, `재능 해금에 필요한 이전 포인트 ${required}개가 부족합니다.`);
+      if (available < required) {
+        const missing=required-available;
+        issue(path, `재능 해금에 필요한 이전 포인트 ${missing}개가 부족합니다.`,undefined,{required,missing});
+      }
       else available += group.reduce((sum, n) => sum + (Number.isInteger(n.points) && n.points > 0 && n.points <= n.rule.maxPoints ? n.points : 0), 0);
     }
     if (new Set(cores).size !== cores.length) issue(path, "같은 핵심 재능이 중복 선택되었습니다.");
@@ -45,7 +48,10 @@ export function inspectSeasonAllocation(build, { rules = SS14_RULES, components 
     for (const id of cores) {
       const rule = authority.nodes[id.replace(/^talents-/u, "")];
       if (!rule) issue(path, "핵심 재능의 SS14 해금 조건을 확인할 수 없습니다.",id);
-      else if (available < rule.requiredPoints) issue(path, `핵심 재능 해금에 필요한 포인트 ${rule.requiredPoints}개가 부족합니다.`,id);
+      else if (available < rule.requiredPoints) {
+        const required=rule.requiredPoints, missing=required-available;
+        issue(path, `핵심 재능 해금에 필요한 포인트 ${missing}개가 부족합니다.`,id,{required,missing});
+      }
       if (rule && occupied.has(rule.requiredPoints)) issue(path,"같은 단계의 핵심 재능은 하나만 선택할 수 있습니다.");
       if (rule) occupied.add(rule.requiredPoints);
     }
@@ -93,7 +99,11 @@ export function inspectSeasonAllocation(build, { rules = SS14_RULES, components 
 
 export function newSeasonTalentAllocationIssue(before,after,index) {
   const path=`talents.boards.${index}`;
-  const key=issue=>JSON.stringify([issue.reason,issue.nodeId]);
-  const previous=new Set(inspectSeasonAllocation(before).issues.filter(issue=>issue.path===path).map(key));
-  return inspectSeasonAllocation(after).issues.find(issue=>issue.path===path&&!previous.has(key(issue)));
+  const key=issue=>JSON.stringify([issue.pointGap?'point-gap':issue.reason,issue.nodeId,issue.pointGap?.required]);
+  const previous=new Map(inspectSeasonAllocation(before).issues.filter(issue=>issue.path===path).map(issue=>[key(issue),issue]));
+  return inspectSeasonAllocation(after).issues.find(issue=>{
+    if(issue.path!==path)return false;
+    const prior=previous.get(key(issue));
+    return !prior||Boolean(issue.pointGap&&issue.pointGap.missing>prior.pointGap.missing);
+  });
 }

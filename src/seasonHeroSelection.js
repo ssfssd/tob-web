@@ -101,7 +101,8 @@ export function editSeasonHeroSelection(target, edit) {
         const key=canonicalTrait(heroId,id), level=s.requiredLevel??options.find(o=>o.key===key)?.level;
         const keys=[...traitSlots(choices[level]),key];
         choices[level]=keys.length===1?key:keys;
-        const binding=inputs.heroTiers?.[id] ?? (s.choiceTiers?.[id] ? {tier:s.choiceTiers[id],sourcePageSha256:options[0].sourcePageSha256} : null);
+        // Keep existing SS14 bindings without claiming SS14 provenance for imported tiers.
+        const binding=inputs.heroTiers?.[id];
         if(binding){inputs.heroTiers??={};inputs.heroTiers[key]=binding;}
       }
     }

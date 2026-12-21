@@ -58,18 +58,20 @@ import { labeledGearRolls,rollControls, destinyControls, extensionControls, char
 
 const esc = v => String(v ?? "").replace(/[&<>"']/gu, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const tabs = [["overview", "빌드"], ["hero", "히어로·추억"], ["skills", "스킬"], ["gear", "장비"], ["talents", "재능"], ["divinity", "신격"], ["pact", "정령"], ["combat", "전투 조건"], ["support-matrix", "특성 지원표"]];
+const unavailableItemName = '한국어 이름 미제공';
 const title = id => {
   const record = SS14_CARDS.records[id] ?? seasonSupportKoreanCard(id);
-  return record?.season === "SS14" && record.koreanTextVerified ? record.name : "한국어 이름 미제공";
+  return record?.season === "SS14" && record.koreanTextVerified ? record.name : unavailableItemName;
 };
 const icon = id => {
   const item = findItemById(id);
   const current = ss14SkillIcons[id] ?? ss14SkillIcons[seasonSupportKoreanCard(id)?.itemId];
   const src = item?.localIconPath || ss14GearIcons[id] || seasonGearCardIcon(id) || item?.iconUrl || current || nativeElixirOptions().find(o => o.itemId === id)?.iconUrl;
   const relative = src?.startsWith('/assets/') ? '.' + src : src;
-  const fallback = id ? esc(title(id).slice(0,2)) : '＋';
+  const name = id ? title(id) : '';
+  const fallback = id ? (name===unavailableItemName?'◇':esc(name.slice(0,2))) : '＋';
   return relative && /^(?:\.?\/?assets\/|https:\/\/cdn\.tlidb\.com\/)/u.test(relative)
-    ? `<img src="${esc(relative)}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false" /><span aria-hidden="true" hidden>${fallback}</span>`
+    ? `<img src="${esc(relative)}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false" /><span class="slot-icon-fallback" aria-hidden="true" hidden>${fallback}</span>`
     : `<span aria-hidden="true">${fallback}</span>`;
 };
 const button = (text, action, attrs = "") => `<button type="button" data-ss14-action="${action}" ${attrs}>${text}</button>`;
@@ -321,6 +323,7 @@ export function renderSkillCandidateResult(s) {
   const detailsPreview=inlineDps?{...preview,skillDpsChanges:preview.skillDpsChanges.filter(row=>row!==inlineDps)}:preview;
   const routeChanges=renderDamageRouteChanges(preview?.damageRoutes,{role:'candidate-damage-route-changes'});
   return renderRemovedSkillSupports(removed)+skillCandidateComparison(s,id,entry,inlineDps,basis)
+    +(support&&entry?.unsupportedReason?`<p data-role="support-unsupported">${esc(entry.unsupportedReason)}</p>`:'')
     +(support?appliedSkillLevel(entry):renderSkillLevelStats(entry,preview?.skill?.growthMultiplier))
     +(activation?renderBuffActivation(activation,activation.value,{binding:'data-role="candidate-aura-activation" data-candidate-aura-activation'}):'')
     +(id?`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(id,entry,support,s.picker.levels?.[id])}</div>`:'')
@@ -475,13 +478,23 @@ function gearCandidateEditor(s,index,current) {
       ${removal?`<div data-role="gear-removal-preview" tabindex="-1">${renderBuildSlotPreview(s,removal,{action:'해제',extraDetails:renderGearSkillChanges(removal,{before:'해제 전',after:'해제 후'})})}</div>`:''}
       <div class="gear-comparison-body" data-candidate="${esc(id)}">${workshopView(s,s.picker.draft,true)}</div></article>`;
 }
+const pickerSourceNames = new Map();
+function pickerSearchNames(id,name) {
+  if (!pickerSourceNames.has(id)) {
+    const source=findItemById(id)?.tlidbText;
+    const english=SS14_CARDS_EN.records[id]?.name??seasonSupportItem(id)?.tlidbText.en.name??source?.en?.name;
+    pickerSourceNames.set(id,[english,source?.cn?.name].filter(Boolean).join(' '));
+  }
+  return `${name} ${pickerSourceNames.get(id)}`;
+}
+
 export function renderSupportSearchSlots(s,index,supportIndex,query){
   if(!query.trim()||!Number.isInteger(supportIndex))return '';
   const {active,passive}=s.document.targetBuild.skills;
   const host=SS14_CARDS_EN.records[[...active,...passive][index]?.skillId];
   const matches=pickerSearchMatcher(query),slots=new Set();
   for(const {id,name} of seasonSupportOptions()){
-    if(seasonSupportGrade(name)==='일반'||!matches(name))continue;
+    if(seasonSupportGrade(name)==='일반'||!matches(pickerSearchNames(id,name)))continue;
     const slot=seasonSupportRequiredSlot(seasonSupportItem(id)?.tlidbText.en);
     if(slot!==null&&slot!==supportIndex&&supportFitsSocket(id,host,index,slot))slots.add(slot);
   }
@@ -520,7 +533,7 @@ function itemPicker(s, category, index, supportIndex, current) {
   const searchTexts = new Map(options.map(({id,name})=>{
     const card=SS14_CARDS.records[id]??SS14_SUPPORTS.records[id];
     const details=gear?[...labelsFor(id),...gearEffectLines(card,id,index).filter(line=>!(/\p{Script=Han}/u.test(line)))].join(' '):card?.detail??'';
-    return [id,`${name} ${details}`];
+    return [id,`${pickerSearchNames(id,name)} ${details}`];
   }));
   const match = option => matches(searchTexts.get(option.id));
   const gearKinds = [['base','제작 장비'],['legendary','레전드 장비'],['','기타 장비']];
@@ -947,6 +960,7 @@ function slotEditor(s) {
       const move=destinations?`<details data-role="skill-swap-options"><summary>보조 칸 이동</summary><div class="native-slot-actions">${destinations}</div></details>`:'';
       return `${actions}${move}<fieldset><legend class="panel-heading-accessible">보조 ${c + 1}</legend>${field(`보조 ${c + 1} 레벨`, "support-level", row.supports[c].level, `data-row="${index}" data-support="${c}" min="1" max="100" step="1"`)}
         <div data-role="equipped-skill-level-stats">${renderEquippedSkillStats(s)}</div>
+        ${calculation?.unsupportedReason?`<p data-role="support-unsupported">${esc(calculation.unsupportedReason)}</p>`:''}
         ${calculation?.tiers?.length ? `<label>옵션 등급<select data-season-edit="support-tier" data-row="${index}" data-support="${c}">${calculation.tier == null ? '<option value="" selected disabled>등급 선택</option>' : ""}${calculation.tiers.map(t => `<option value="${t.tier}"${t.tier === calculation.tier ? " selected" : ""}>T${t.tier}</option>`).join("")}</select></label>` : ""}
         ${(calculation?.controls ?? []).map((control, n) => field(`${current===MOON_LUNAR_RING_ID?'환형 공격 발동 확률':`보조 옵션 ${n + 1}`} (${control.min}~${control.max})`, "support-roll", control.value,
           `data-row="${index}" data-support="${c}" data-key="${esc(control.key)}" min="${control.min}" max="${control.max}" step="any"`)).join("")}
@@ -954,7 +968,7 @@ function slotEditor(s) {
           const attrs=`data-row="${index}" data-support="${c}" data-key="${esc(control.key)}" ${control.automatic?'disabled':''}`;
           const input=control.choices
             ? `<label>${esc(control.label)}<select data-season-edit="support-condition" ${attrs}><option value="">선택</option>${control.choices.map(([value,label])=>`<option value="${value}"${control.value===value?' selected':''}>${esc(label)}</option>`).join('')}</select></label>`
-            : field(control.label,"support-condition",control.value,`${attrs} min="${control.min}" max="${control.max}" step="1"`);
+            : field(control.label,"support-condition",control.value,`${attrs} min="${control.min}" max="${control.max}" step="${control.integer===false?'any':'1'}"`);
           return `${control.sourceText?`<details><summary>조건 원문</summary><p>${esc(control.sourceText)}</p></details>`:''}${input}`;
         }).join("")}</fieldset>`;
     }

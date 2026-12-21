@@ -1,6 +1,6 @@
 import {buildTraitSlots, EMPTY_TRAIT_MEMORY, seasonHeroOptions, seasonHeroTraitOptions} from './seasonHeroSelection.js';
-import {getSeasonSelectionOptions} from './seasonSelections.js';
-import {seasonSupportOptions} from './seasonSupport.js';
+import {getSeasonPickerOptions,getSeasonSelectionRecord} from './seasonSelections.js';
+import {seasonSupportOptions,seasonSupportRequiredSlot,seasonSupportItem,supportFitsSocket,CLOCKWORK_CORE_ID} from './seasonSupport.js';
 import {seasonEffectSources} from './seasonEffectSources.js';
 import {presentGameText} from './gameTextPresentation.js';
 import {SS14_CARDS} from './data/ss14Cards.generated.js';
@@ -19,7 +19,7 @@ function supportCatalog() {
     detail:hero.description,source:`https://tlidb.com/ko/${hero.sourcePath}`}));
   const traits=heroes.flatMap(hero=>seasonHeroTraitOptions(hero.id).map(trait=>({id:trait.key,heroId:hero.id,
     level:trait.level,name:trait.name,meta:`${hero.name} · ${trait.level}레벨`,detail:trait.sourceDescription,source:hero.source})));
-  const skills=[...new Map([0,5].flatMap(index=>getSeasonSelectionOptions('skills',index))
+  const skills=[...new Map([0,5].flatMap(index=>getSeasonPickerOptions('skills',index))
     .map(skill=>[skill.id,skill])).values()];
   const cardRows=(rows,cards)=>rows.map(({id,name})=>({id,name:safeKo(name)?name:'한국어 원문 미제공',
     detail:cards[id]?.detail,source:cards[id]?.sourceUrl}));
@@ -36,6 +36,17 @@ function summarize(sources, dpsRows) {
   if (!labels.length && sources.some(row=>row.status==='inactive')) labels.push('효과 비활성');
   return {labels:labels.length?labels:['선택됨'],
     reasons:unique([...sources.map(row=>row.reason),...dpsRows.flatMap(row=>row.blockers??[])].filter(Boolean))};
+}
+
+const slotAvailability=new Map();
+function hasSupportSlot(id) {
+  if(!slotAvailability.has(id)) {
+    const record=seasonSupportItem(id)?.tlidbText.en;
+    const slot=id===CLOCKWORK_CORE_ID?1:seasonSupportRequiredSlot(record)??0;
+    slotAvailability.set(id,[0,5].some(index=>getSeasonPickerOptions('skills',index)
+      .some(host=>supportFitsSocket(id,getSeasonSelectionRecord('skills',host.id),index,slot))));
+  }
+  return slotAvailability.get(id);
 }
 
 export function seasonSupportMatrix(build, report, category, {selectedOnly=false}={}) {
@@ -68,6 +79,16 @@ export function seasonSupportMatrix(build, report, category, {selectedOnly=false
   return (supportCatalog()[category]??[]).map(row=>{
     const inBuild=selected(row);
     const status=inBuild?summarize(effects.get(row.id)??[],dpsRows.get(row.id)??[]):{labels:['미선택'],reasons:[]};
+    if(category==='supports') {
+      const blocked=inBuild && report.components.find(c=>c.id===row.id)?.calculations?.find(c=>c.unsupportedReason);
+      if (!hasSupportSlot(row.id)) {
+        status.labels=['장착 미지원'];
+        status.reasons=['SS14 원문의 스킬 종류와 보조 칸을 모두 만족하는 스킬이 없습니다.'];
+      } else if(blocked) {
+        status.labels=['계산 미지원'];
+        status.reasons=unique([blocked.unsupportedReason,...status.reasons]);
+      }
+    }
     return {...row,inBuild,...status,search:supportSearchKey([row.name,row.meta].filter(Boolean).join(' '))};
   }).filter(row=>!selectedOnly||row.inBuild).sort((a,b)=>Number(b.inBuild)-Number(a.inBuild)||a.name.localeCompare(b.name,'ko'));
 }
