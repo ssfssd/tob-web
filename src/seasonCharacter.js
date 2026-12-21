@@ -121,11 +121,11 @@ export function calculateSeasonCharacter(build, components, projection, { data =
     return [type, { raw: round(raw), effective: !capConflict ? scenarios[0] : null, scenarios }];
   }));
   const survival = calculateSeasonSurvival({ safe, input, effects, life, mana, shield, evasion, data });
-  const manaReservations=projection.rows.filter(row=>row.isAura).map(row=>{
+  const manaReservations=projection.rows.filter(row=>row.isAura||Number.isInteger(row.reservationSlot)).map(row=>{
     const reservation=row.mechanics?.find(m=>m.kind==='nether-reservation');
-    const active=row.conditionControls?.find(c=>c.conditionGroup===`nether-buff-${row.buffSkill}`)?.value;
+    const active=Number.isInteger(row.reservationSlot)?1:row.conditionControls?.find(c=>c.conditionGroup===`nether-buff-${row.buffSkill}`)?.value;
     const blocked=row.blockers.length>0;
-    return {rowIndex:row.buffSkill,name:row.name,base:reservation?.base,blocked,
+    return {rowIndex:row.buffSkill??row.reservationSlot,name:row.name,base:reservation?.base,blocked,
       active:active===1?true:active===0?false:null,
       applied:blocked ? null : round(row.effects.find(e=>e.stat==='sealed_mana_percent')?.value)};
   });

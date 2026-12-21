@@ -1,6 +1,7 @@
 import { parseTlidbSkillTooltipCalculation } from "./tlidbSkillTooltipCalculation.js";
 import { SS14_ICE_LANCES_CADENCE } from "./data/ss14IceLancesCadence.generated.js";
 import { resolveSeasonSkillLevel } from "./seasonSkillLevels.js";
+import { bindObservedStrikes } from './seasonObservedStrikes.js';
 
 export const VOLTAIC_RIPPLE_ID='skills-ss14-current-voltaic-ripple';
 export const MOON_STRIKE_ID='skills-tlidb-com-cn-moon-strike';
@@ -70,6 +71,7 @@ export function parseSeasonSkillMechanics(item, options) {
     }
   }
   if(options.season==='SS14'&&locale?.sourceSeasonEvidence?.actualSeason===14&&locale.sourceSeasonEvidence.verificationComplete) {
+    bindObservedStrikes(locale,parsed,mechanics,options);
     const geometry = parsed.blockers.filter(b=>b.sourceText==='The skill fires 1 Projectile in its base state.'
       || b.sourceText==='Projectiles from this skill always Penetrate' || /^\+\d+ Penetration for this skill$/u.test(b.sourceText));
     for(const b of geometry)mechanics.push({kind:'single-target-projectile-geometry',sourceText:b.sourceText,
@@ -144,7 +146,11 @@ export function parseSeasonSkillMechanics(item, options) {
     };
     for (const line of new Set(locale.detail.split("\n"))) {
       let m;
-      if (locale.sourceRecordKey==='Voltaic_Ripple' && locale.sourceSeasonEvidence.verificationComplete
+      if (locale.sourceRecordKey==='Thornfield' && locale.sourceSeasonEvidence.verificationComplete
+        && line==='1.25 % additional damage for this skill for every 100 Max Life, up to +100 %') {
+        add(line,'thornfield-life',{per:1.25,cap:100});
+      }
+      else if (locale.sourceRecordKey==='Voltaic_Ripple' && locale.sourceSeasonEvidence.verificationComplete
         && (m=line.match(/^Deals ([\d.]+) Persistent Lightning Damage per second for 2 s\. This damage changes randomly between 50% and 150% \.$/u))) {
         add(line,'voltage-observed-average',{field:'voltageAverage'});
         parsed.effects.push({stat:'persistent-lightning-damage-per-second',operation:'set',value:Number(m[1]),unit:'flat',sourceText:line});
@@ -173,20 +179,33 @@ export function parseSeasonSkillMechanics(item, options) {
     // on this card retain the parser's normal fail-closed behavior.
     parsed.effects = parsed.effects.filter(e => !handled.has(e.sourceText) || /^persistent-(?:erosion|lightning)-damage-per-second$/u.test(e.stat));
     if (options.combat !== undefined) {
+      const thorn=mechanics.find(m=>m.kind==='thornfield-life');
+      if(thorn){
+        if(!Number.isFinite(options.maxLife)||options.maxLife<=0)
+          parsed.blockers.push({sourceText:thorn.sourceText,reason:'ss14-combat-state-required'});
+        else parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',
+          value:Math.min(thorn.cap,Math.floor(options.maxLife/100)*thorn.per),sourceText:thorn.sourceText});
+      }
       const appliedKinds = new Set();
       for (const m of mechanics.filter(m => m.field)) {
         if (appliedKinds.has(m.kind)) continue;
         appliedKinds.add(m.kind);
         const field=m.kind==='voltage-observed-average' && options.voltageTurmoil ? 'voltageTurmoilAverage' : m.field;
-        const value = options.combat?.[field];
+        const fixedSwamp=options.linkedMechanics?.some(x=>x.kind==='stationary-swamp');
+        const value = fixedSwamp&&field==='swampMoved'?1:fixedSwamp&&field==='extraHits'?0:options.combat?.[field];
         const range=voltageAverageFields[field];
         if (!Number.isFinite(value) || range&&(value<range.min||value>range.max)
           || field==='terraCharges'&&(!Number.isInteger(value)||value<0||value>(options.terraChargeMaximum??1))) {
           parsed.blockers.push({ sourceText: m.sourceText, reason: "ss14-combat-state-required" }); continue;
         }
         if (m.kind==='voltage-observed-average') parsed.effects.push({stat:'skill-damage-over-time',operation:'more',unit:'percent',value:value-100,sourceText:m.sourceText});
-        if (["additional-channel", "terra-charge", "swamp-charge"].includes(m.kind)) parsed.effects.push({
-          stat: m.kind === "swamp-charge" ? "skill-damage-over-time" : "skill-damage", operation: "more", value: m.per * value * (m.kind === "swamp-charge" ? options.combat.swampMoved : 1), unit: "percent", sourceText: m.sourceText });
+        if (m.kind==='terra-charge'&&options.linkedMechanics?.some(x=>x.kind==='winter-bite'))continue;
+        if (["additional-channel", "terra-charge", "swamp-charge"].includes(m.kind)) {
+          const swamp=m.kind==='swamp-charge';
+          const movement=swamp?options.linkedMechanics?.find(x=>x.kind==='swamp-dot-increment')?.value??0:0;
+          parsed.effects.push({stat:swamp?'skill-damage-over-time':'skill-damage',operation:'more',
+            value:m.per*value*(swamp&&!fixedSwamp?options.combat.swampMoved:1)+movement,unit:'percent',sourceText:m.sourceText});
+        }
         if (m.kind === "black-hole-euphoria") {
           if (!Number.isFinite(options.affliction)) parsed.blockers.push({ sourceText: m.sourceText, reason: "ss14-affliction-required" });
           // The buff affects all of this player's DoTs, added by the build

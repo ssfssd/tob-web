@@ -12,6 +12,7 @@ import { hasObservedDarkGate } from './seasonMindInfusion.js';
 import { theaState } from './seasonTheaState.js';
 
 export const SEASON_MINION_FIELDS = {
+  magusOtherSkills: { label: "마령의 공격 구성", min: 0, max: 1, integer: true, choices:[[0,'기본기만 사용'],[1,'강화·자극·궁극기도 사용']] },
   minionCount: { label: "해당 종류의 현재 소환체 수", min: 0, max: 8, integer: true },
   minionUptime: { label: "소환체 공격 유지율 (%)", min: 0, max: 100 },
   minionBaseMin: { label: "소환체 보정 전 기본 최소 대미지", min: 0, max: 1e12 },
@@ -30,6 +31,7 @@ export const SEASON_MINION_FIELDS = {
 };
 const common = ["minionCount", "minionUptime", "minionBaseMin", "minionBaseMax", "minionCriticalRating", "minionBasicRate"];
 export const seasonMinionFieldKeys = profile => [...common, ...(profile.kind === "synthetic-troop" ? ["command", "minionSpecialRate"]
+  : profile.basicOnly ? ['growth','magusOtherSkills']
   : ["minionEnhancedRate", "minionEmpowerRate", "minionUltimateRate", "growth", "enemyFrostbite", "frostEmpowerActive", ...Array.from({ length: 5 }, (_, i) => `frostEmpower${i + 1}`)])];
 export function seasonObservedCommandSlot(build) {
   const slots = [...(build?.skills?.active ?? []), ...(build?.skills?.passive ?? [])];
@@ -45,6 +47,15 @@ export function seasonMinionProfile(id, cards = SS14_CARDS_EN) {
   const card = cards.records[id];
   if (card?.season !== "SS14" || card.status !== "collected-preview") return null;
   const detail = card.detail.split("Details\n")[1];
+  const basic={
+    Summon_Rock_Magus:['Shattered_Stone','physical','Attack','Shattered Stone'],
+    Summon_Thunder_Magus:['Lightning_Star','physical','Attack','Lightning Star.'],
+    Summon_Fire_Magus:['Blazing_Dance','fire','Spell','Blazing Dance.'],
+  }[card.sourceRecordKey];
+  if(basic&&detail?.split('\n').includes('Base Skill: '+basic[3])
+    &&(basic[0]!=='Lightning_Star'||detail.includes("Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.")))
+    return {card,kind:'spirit-magus',basicOnly:true,type:basic[1],damageForm:basic[2],
+      skills:[{slug:basic[0],field:'minionBasicRate'}]};
   if (card.sourceRecordKey === "Summon_Frost_Magus" && detail === "Summon Frost Magus:\nSummons 1 Frost Magus\nThis skill summons up to 1 Minions\n+1 Max Frostbite Rating for the Minions summoned by this skill for every +1 Max Frostbite Rating\nSpirit Magi become undefeatable\nWhen Spirit Magi become undefeatable, they gain Reconjuring\nOrigin of Spirit Magus :\nGains Origin of Ice, restoring 3.825 % of Max Life and Max Energy Shield per second to the summoner\nFrost Magus:\nBase Skill: Glacier Ripples.\nEmpower Skill: Frost Release.\nEnhanced Skill: Permafrost Cast.\nUltimate: Ice Earthshaker.") return {
     card, kind: "spirit-magus", type: "cold", damageForm: "Spell", skills: [{ slug: "Glacier_Ripples", field: "minionBasicRate" },
       { slug: "Permafrost_Cast", field: "minionEnhancedRate" }, { slug: "Frost_Release", field: "minionEmpowerRate" }, { slug: "Ice_Earthshaker", field: "minionUltimateRate" }] };
@@ -60,6 +71,7 @@ export function inspectSeasonMinionLevel(profile, level) {
   const body = resolved.item.tlidbText.en.detail.split("\nDetails\n").at(-1);
   const count = body.match(/^This skill summons up to (\d+) Minions$/mu);
   const slotCap = Number(count?.[1]);
+  if(profile.basicOnly)return level===20&&slotCap===1?{slotCap,receipt:resolved.receipt}:null;
   // The level rows change the cap or the separate Origin recovery, not the summon attack descriptions.
   const variable = profile.kind === 'synthetic-troop' ? /^This skill summons up to \d+ Minions$/mu
     : /^Gains Origin of Ice, restoring [\d.]+ % of Max Life and Max Energy Shield per second to the summoner$/mu;
@@ -160,14 +172,29 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     else if (e.operation === 'add_percent' && /^minion_(fire|cold|lightning|erosion)_penetration$/u.test(e.stat)) penetration[e.stat.split('_')[1]] += e.value;
     else blockers.push(`소환체 효과 미지원: ${e.sourceText ?? e.stat}`);
   }
+  if(profile.skills[0].slug==='Lightning_Star')
+    damageEffects.push({stat:'skill-lightning-damage-conversion',value:100,operation:'set',unit:'percent',
+      sourceDependency:'Physical Damage',sourceText:"Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.",effectSource:{itemId:profile.card.itemId}});
   let supportRating=0;
+  const skillBonus=new Map();
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) {
     if (link.rowIndex !== rowIndex) continue;
     for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;
+    for(const m of link.mechanics??[]){
+      if(m.kind==='magus-growth'&&profile.kind==='spirit-magus')more*=1+m.value*b?.growth/100;
+      const slug=({'overpower-damage':'Overpower','onslaught-damage':'Onslaught_Punch'})[m.kind];
+      if(slug)skillBonus.set(slug,(skillBonus.get(slug)??1)*(1+m.value/100));
+    }
     if (checkSeasonSupportHost(support.id, profile.card, entry, rowIndex) !== true) blockers.push("SS14 소환 스킬과 보조의 호환 조건을 확인하세요.");
     if (link.receipt) receipts.push(link.receipt);
     if (link.progressionReceipt) receipts.push(link.progressionReceipt);
     for (const e of link.effects ?? []) {
+      if(!e.condition&&!e.per&&Number.isFinite(e.value)){
+        if(['minion-life','minion-damage-taken'].includes(e.stat)&&e.operation==='more')continue;
+        if(e.stat==='supported-skill-sealed-mana-compensation'&&e.operation==='add'
+          &&report.componentProjection.rows.some(row=>row.summonSlot===rowIndex&&!row.blockers.length
+            &&row.mechanics.some(m=>m.kind==='nether-reservation')))continue;
+      }
       const typed = e.stat.match(/^supported-skill-(physical|cold|lightning|fire|erosion)-damage$/u);
       if (typed && ['add','more'].includes(e.operation) && !e.condition && !e.per && Number.isFinite(e.value)) addTyped(typed[1], e);
       else if (["minion-damage", "supported-skill-damage", `supported-skill-${profile.damageForm.toLowerCase()}-damage`, "supported-skill-hit-damage"].includes(e.stat)
@@ -185,6 +212,10 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     else receipts.push(magus);
     if (b?.minionUltimateRate > 0 && !/growing-breeze/u.test(build.hero?.branchId ?? "")) blockers.push("소환체 궁극기는 해당 히어로의 만개 상태에서만 사용할 수 있습니다.");
     if (b?.growth < 200 && b?.minionEnhancedRate > 0) blockers.push("성장 2단계 이전의 강화 스킬 사용 근거가 없습니다.");
+    stateMultiplier = b?.growth >= 500 ? 1.5 : 1;
+    if(profile.basicOnly&&b?.magusOtherSkills===1)blockers.push('해당 마령의 강화·자극·궁극기 계수와 발동 순서는 미지원입니다.');
+  }
+  if(profile.type==='cold'&&profile.kind==='spirit-magus'){
     const release = mechanicPage(build, "Frost_Release");
     const bonus = Number(release?.body.match(/other non-Channeled Skills deal \+([\d.]+) % additional Hit Damage/u)?.[1]);
     const decrement = Number(release?.body.match(/-([\d.]+) % to this damage bonus after casting another skill/u)?.[1]);
@@ -196,7 +227,6 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
         empowerMultiplier *= 1 + (bonus - decrement * (5 - remaining)) / 100;
       }
     }
-    stateMultiplier = b?.growth >= 500 ? 1.5 : 1;
     penetration.cold += 15 * b?.frostEmpowerActive;
   }
   const criticalMultiplier = 1 + Math.min(1, (b?.minionCriticalRating+supportRating) / 10000) * criticalDamageBonus;
@@ -235,12 +265,13 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     * (1 + mainStatBonus) * more * stateMultiplier * criticalMultiplier * taken * b?.hitChance / 100 * levelMultiplier;
   const skills = profile.skills.map(skill => {
     const page = mechanicPage(build, skill.slug);
-    const coefficient = page?.body.match(new RegExp(`Deals ${profile.damageForm} ${profile.type === "cold" ? "Cold" : "Physical"} Damage equal to ([\\d.]+)% (?:of )?Base Damage\\.?$`, "mu"))?.[1];
+    const type=profile.type[0].toUpperCase()+profile.type.slice(1);
+    const coefficient = page?.body.match(new RegExp(`Deals ${profile.damageForm} ${type} Damage equal to ([\\d.]+)% (?:of )?Base Damage\\.?$`, "mu"))?.[1];
     if (!coefficient) blockers.push("SS14 소환체 자체 공격의 계수 원문 연결 미확인");
     if (page) receipts.push(page);
     const enhanced = skill.slug === "Permafrost_Cast" && b?.growth >= 300 ? 1 + Math.floor(b.enemyFrostbite / 3) / 100 : 1;
     const buff = profile.kind === "spirit-magus" && skill.slug !== "Frost_Release" ? empowerMultiplier : 1;
-    const dps = base * Number(coefficient) / 100 * b?.[skill.field] * b?.minionCount * b?.minionUptime / 100 * enhanced * buff;
+    const dps = base * Number(coefficient) / 100 * b?.[skill.field] * b?.minionCount * b?.minionUptime / 100 * enhanced * buff*(skillBonus.get(skill.slug)??1);
     return { slug: skill.slug, coefficient: Number(coefficient), dps };
   });
   const dps = skills.reduce((n, s) => n + s.dps, 0);

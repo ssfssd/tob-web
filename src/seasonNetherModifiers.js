@@ -67,7 +67,10 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   // Project actual selected SS14 buffs, retaining unresolved clauses on the row.
   for(const [index,slot] of slots.entries()) {
     const card=SS14_CARDS_EN.records[slot?.skillId];
-    if(!card||!card.tags?.some(t=>['Aura','Warcry'].includes(t)))continue;
+    const magus=/^Summon_(?:Frost|Thunder|Rock|Fire)_Magus$/u.test(card?.sourceRecordKey)&&card.season==='SS14';
+    const focus=card?.sourceRecordKey==='Ice_Focus'&&card.season==='SS14';
+    const reserveOnly=magus||focus;
+    if(!card||!reserveOnly&&!card.tags?.some(t=>['Aura','Warcry'].includes(t)))continue;
     const aura=card.tags.includes('Aura'),stat=aura?'aura_effect':'warcry_effect';
     const baseLevel=slot.level??20, bonus=levelBonus(card,index), level=baseLevel+bonus;
     const resolved=resolveBuff({...slot,level},card);
@@ -77,10 +80,13 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       levelUnavailable:resolved.blockers.length>0,
       effects:[],blockers:[],conditionControls:[],inactive:[],mechanics:[],status:'mapped'};
     rows.push(row);
+    // Reserve mana separately. Keep the summon in the minion damage pipeline.
+    if(reserveOnly){delete row.buffSkill;row.reservationSlot=index;row.path='skills.reservation.'+index;}
+    if(magus)row.summonSlot=index;
     const auraState=aura?netherCondition(row,build,`buff-${index}`,`${row.name} 효과 적용 중 여부`):null;
     const binding=build.ss14Inputs?.skills?.[index];
     if(binding?.itemId!==slot.skillId||binding.sourcePageSha256!==card.sourcePageSha256)fail(row,'선택 버프의 SS14 원문 연결을 다시 확인하세요.');
-    if(slots.filter(s=>s?.skillId===slot.skillId).length>1)fail(row,'같은 오라·함성을 여러 칸에서 중복 적용할 수 없습니다.');
+    if(slots.filter(s=>s?.skillId===slot.skillId).length>1)fail(row,magus?'같은 마령을 여러 칸에 적용할 수 없습니다.':'같은 오라·함성을 여러 칸에서 중복 적용할 수 없습니다.');
     row.inactiveAura=aura&&auraState===0&&!row.blockers.length;
     if(row.levelUnavailable&&!row.inactiveAura){
       for(const blocker of resolved.blockers)fail(row,blocker.sourceText??blocker.reason);
@@ -89,6 +95,11 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     const resolvedText=row.levelUnavailable?'':resolved.item.tlidbText.en.detail;
     const lines=resolvedText.split('\nDetails\n').at(-1).split('\n');
     const effectLines=lines.filter(l=>!/^Activates the Aura,|^Casts the skill and lets out a Warcry:|^Taunts Nearby enemies\.|^Weakens Nearby enemies\.|^Lasts/u.test(l));
+    if(card.sourceRecordKey==='Charging_Warcry'&&!hasSkillTag('Shadow Strike')&&effectLines.length
+      &&effectLines.every(line=>line==='+20 % Tracking Area for Shadow Strike Skills while the skill lasts')){
+      row.inactive.push({reason:'그림자 타격 스킬을 장착하지 않았습니다.'});
+      continue;
+    }
     if(!aura && effectLines.length && effectLines.every(line=>{
       const tag=warcryDamage.exec(line)?.[3] ?? (demolisherRecovery.test(line)?'Demolisher':null);
       return tag && !hasSkillTag(tag);
@@ -96,16 +107,19 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       row.inactive.push({reason:'함성의 효과가 적용되는 스킬이 장착되어 있지 않습니다.'});
       continue;
     }
-    const active=aura?auraState:netherCondition(row,build,`buff-${index}`,`${row.name} 효과 적용 중 여부`);
-    const supports=[];
+    const active=reserveOnly?1:aura?auraState:netherCondition(row,build,`buff-${index}`,`${row.name} 효과 적용 중 여부`);
+    const supports=[],originBonuses=[],focusBonuses=[];
     for(const [supportIndex,support] of (slot.supports??[]).entries()) {
       if(!support?.supportId)continue;
       const linked=inspectSeasonSupport({...support,level:support.level+levelBonus(null,index,true)},{rowIndex:index,supportIndex,isTarget:true,binding:build.ss14Inputs?.supports?.[`${index}:${supportIndex}`],build});
+      if(magus)originBonuses.push(...(linked.mechanics??[]).filter(m=>m.kind==='magus-origin'));
+      if(focus)focusBonuses.push(...(linked.mechanics??[]).filter(m=>m.kind==='focus-buff'||m.kind==='focus-speed'||m.kind==='focus-consumption'));
       const deferredEffect=row.inactiveAura&&(linked.levelUnavailable||linked.sealConversionUnresolved)&&supportIndex<slot.unlockedSupportCount
         &&supportFitsSocket(support.supportId,card,index,supportIndex);
       if(!deferredEffect)for(const reason of linked.blockers)fail(row,reason);
       if(checkSeasonSupportHost(support.supportId,card,{values:{}},index)!==true)fail(row,'버프와 보조 스킬의 호환 조건을 확인하세요.');
       for(const effect of linked.effects) {
+        if(reserveOnly&&!['mana-cost-multiplier','supported-skill-sealed-mana-compensation'].includes(effect.stat))continue;
         if(!['mana-cost-multiplier','supported-skill-area',aura?'supported-skill-aura-effect':'supported-skill-warcry-effect','supported-skill-sealed-mana-compensation'].includes(effect.stat)
           || !Number.isFinite(effect.value) || effect.condition || effect.per || effect.target
           || !(['add','set'].includes(effect.operation) || effect.stat==='supported-skill-aura-effect' && effect.operation==='more')) fail(row,`이 버프에 연결되지 않은 보조 효과: ${effect.sourceText}`);
@@ -113,12 +127,43 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       }
     }
     if(!active){row.inactive.push({reason:'버프 미적용 상태'});continue;}
+    if(focus){
+      const m=resolvedText.match(/Activates Focus and gains a buff:\n([\d.]+) % additional Cold Damage\n/u);
+      if(!m)fail(row,'주입의 냉기 대미지 효과 미지원');
+      else {
+        const sum=kind=>focusBonuses.filter(x=>x.kind===kind).reduce((n,x)=>n+x.value,0);
+        push(row,'cold_damage',Number(m[1])*(1+sum('focus-buff')/100),'more',m[0]);
+        if(resolvedText.includes('Gains 30 Focus Pts')&&resolvedText.includes('consumes 45 Focus Pts')
+          &&resolvedText.includes('Focus Pts gained, up to +200%'))
+          row.mechanics.push({kind:'focus-points',perHit:30*(1+Math.min(200,sum('focus-speed'))/100),
+            perPulse:45*(1+sum('focus-consumption')/100),receipt:card});
+      }
+    }
+    if(magus&&build.ss14Inputs?.dps?.skills?.[index]?.minionCount>0){
+      const scale=1+originBonuses.reduce((sum,m)=>sum+m.value,0)/100;
+      if(card.sourceRecordKey==='Summon_Thunder_Magus'){
+        const m=resolvedText.match(/^Gains Origin of Thunder: \+([\d.]+) % additional Attack and Cast Speed and ([\d.]+) % additional damage to the summoner$/mu);
+        if(!m)fail(row,'번개 마령의 근원 효과 미지원');
+        else{
+          for(const stat of ['attack_speed','cast_speed'])push(row,stat,Number(m[1])*scale,'more',m[0]);
+          push(row,'damage',Number(m[2])*scale,'more',m[0]);
+        }
+      }else if(card.sourceRecordKey==='Summon_Fire_Magus'){
+        const m=resolvedText.match(/^Gains Origin of Fire, giving the summoner \+([\d.]+) Attack and Spell Critical Strike Rating$/mu);
+        if(!m)fail(row,'화염 마령의 근원 효과 미지원');
+        else for(const stat of ['attack_critical_strike_rating','spell_critical_strike_rating'])push(row,stat,Number(m[1])*scale,'add',m[0]);
+      }else if(card.sourceRecordKey==='Summon_Frost_Magus'&&!amount('spirit_magus_origin_effect')){
+        const m=resolvedText.match(/^Gains Origin of Ice, restoring ([\d.]+) % of Max Life and Max Energy Shield per second to the summoner$/mu);
+        if(m)for(const stat of ['life_regeneration_percent','energy_shield_regeneration_percent'])push(row,stat,Number(m[1])*scale,'add_percent',m[0]);
+      }
+      row.originBonus=100*(scale-1);
+    }
     const supportAmount=stat=>supports.filter(e=>e.stat===stat&&e.operation!=='more').reduce((n,e)=>n+e.value,0);
     const supportMore=aura?supports.filter(e=>e.stat==='supported-skill-aura-effect'&&e.operation==='more').reduce((n,e)=>n*(1+e.value/100),1):1;
     const multiplier=(1+(amount(stat)+supportAmount(aura?'supported-skill-aura-effect':'supported-skill-warcry-effect'))/100)*supportMore;
     if(multiplier<0)fail(row,'오라·함성 효과 배율이 음수입니다.');
-    const stacks=aura?1:netherCondition(row,build,`warcry-enemies-${index}`,`${row.name} 영향을 받은 적 수`,8);
-    for(let line of effectLines) {
+    const stacks=aura||reserveOnly?1:netherCondition(row,build,`warcry-enemies-${index}`,`${row.name} 영향을 받은 적 수`,8);
+    for(let line of reserveOnly?[]:effectLines) {
       if(line.includes('Not affected by Aura Effects')) {fail(row,'오라 효과 제외 조항의 별도 계산 미지원');continue;}
       const per=line.match(warcryDamage);
       if(per){push(row,`${per[3]==='Demolisher'?'demolisher':'slash_strike'}_${per[2]==='damage'?'damage':'ailment_damage'}`,Number(per[1])*stacks*multiplier,'more',line);continue;}
@@ -143,14 +188,14 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       row.blockers.push(...parsed.blockers);row.conditionControls.push(...parsed.conditions);
     }
     if(fear&&card.sourceRecordKey==='Precise_Fearless')push(row,'double_damage_chance',5*multiplier);
-    const sealed=Number(resolvedText.match(/^Sealed Mana\n([\d.]+)%/u)?.[1]);
-    if(aura&&Number.isFinite(sealed)&&netherRule('Sealed_Mana_Compensation').body.includes('Initial Sealed Mana/(1+ Sealed Mana Compensation)')) {
+    const sealed=Number(resolvedText.match(/^Sealed Mana\n([\d.]+)%$/mu)?.[1]);
+    if((aura||reserveOnly)&&Number.isFinite(sealed)&&netherRule('Sealed_Mana_Compensation').body.includes('Initial Sealed Mana/(1+ Sealed Mana Compensation)')) {
       const compensation=gearSealCompensation+amount('sealed_mana_compensation')+supportAmount('supported-skill-sealed-mana-compensation');
       const cost=supports.filter(e=>e.stat==='mana-cost-multiplier').reduce((n,e)=>n*(fixedSupportMultiplier ?? e.value)/100,1);
       if(compensation<=-100||cost<0)fail(row,'봉인 MP 보상·소모 배율 범위를 확인하세요.');
       else push(row,'sealed_mana_percent',sealed*cost/(1+compensation/100),'add');
       row.mechanics.push({kind:'nether-reservation',base:sealed,compensation,cost,receipt:netherRule('Sealed_Mana_Compensation'),supports:supports.map(e=>e.receipt)});
-    }else if(aura)fail(row,'이 패시브의 봉인 MP 형식·계산 근거 미확인');
+    }else if(aura||reserveOnly)fail(row,'이 패시브의 봉인 MP 형식·계산 근거 미확인');
     row.status=row.blockers.length?'partial':'mapped';
   }
   if(!hasNether)return;
@@ -168,7 +213,8 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       if(resolved.blockers.length||!m){fail(row,'선택 마령의 근원 효과·레벨 해석 미지원');continue;}
       const same=rows.filter(r=>r.mechanics?.some(m=>m.kind==='nether-origin'));
       if(same.length)continue;
-      const n=Number(m[1])*(1+amount('spirit_magus_origin_effect')/100);
+      const bonus=rows.find(r=>r.summonSlot===index)?.originBonus??0;
+      const n=Number(m[1])*(1+(amount('spirit_magus_origin_effect')+bonus)/100);
       push(row,'life_regeneration_percent',n);push(row,'energy_shield_regeneration_percent',n);
       row.mechanics.push({kind:'nether-origin',receipt:card,progressionReceipt:resolved.receipt});
     }

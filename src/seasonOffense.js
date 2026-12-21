@@ -1,4 +1,5 @@
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
+import { mechanicPage } from './seasonMechanicInputs.js';
 import { SS14_OFFENSE_RULES } from "./data/ss14OffenseRules.generated.js";
 import { SS14_HIT_RULES } from "./data/ss14HitRules.generated.js";
 import { validGameCriticalBinding } from "./seasonGameData.js";
@@ -53,6 +54,9 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
         blockers.push("주 속성 수치 또는 SS14 합산 공식의 근거가 없거나 변경되었습니다.");
       } else { attributeBonus += value * Number(rate); receipts.push(page); }
     }
+    for(const support of components.filter(c=>c.category==='supports'))
+      for(const link of support.calculations??[])if(link.rowIndex===row.rowIndex)
+        for(const m of link.mechanics??[])if(m.kind==='attribute-ratio')attributeBonus*=1+m.value/100;
     const attributeMultiplier = blockers.length ? null : 1 + attributeBonus / 100;
     const attributedDps = blockers.length ? null : basis.hitDps * attributeMultiplier;
     const capability = !basis && components.find(c => c.category === "skills" && c.id === row.id)
@@ -96,6 +100,24 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
       if (!match) { criticalBlockers.push("보조·스킬의 특수 크리티컬 효과는 아직 결합하지 않습니다."); continue; }
       criticalEffects.push({ ...e, stat: `critical_strike_${match[1]}`,
         operation: e.operation === "add" && e.unit !== "flat" ? "add_percent" : e.operation });
+    }
+    if(record?.sourceRecordKey==='Focused_Shot'){
+      const page=mechanicPage(build,'Fighting_Will');
+      const state=build.ss14Inputs?.dps?.skills?.[row.rowIndex];
+      if(page?.body.includes('+2% Critical Strike Rating for every point of Fervor Rating.')&&Number.isInteger(state?.shotFervor)
+        &&Number.isFinite(state.fervorBonus)){
+        criticalEffects.push({stat:'critical_strike_rating',operation:'add_percent',value:2*state.shotFervor*(1+state.fervorBonus/100),receipt:page});
+        const links=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+          .filter(c=>c.rowIndex===row.rowIndex).flatMap(c=>c.mechanics??[]);
+        const aim=links.find(m=>m.kind==='shot-aim-crit');
+        const power=links.find(m=>m.kind==='fervor-critical-more');
+        if(power&&state.shotFervor>0)criticalEffects.push({stat:'critical_strike_damage',operation:'more',
+          value:power.value*(1+state.fervorBonus/100)*(1+(links.find(m=>m.kind==='shot-fervor-more')?.value??0)/100)});
+        if(aim?.value){
+          if(state.distantShot!==1)criticalBlockers.push('조준 중 거리별 크리티컬 보간은 미지원입니다.');
+          else criticalEffects.push({stat:'critical_strike_rating',operation:'add_percent',value:aim.value});
+        }
+      }else criticalBlockers.push('전의 수치와 SS14 크리티컬 근거를 확인하세요.');
     }
     let flat = 0; let increase = 0; let more = 1; let damage = 150; let damageMore = 1;
     let lucky = false; let veryLucky = false; let unlucky = false;

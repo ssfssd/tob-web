@@ -2,6 +2,7 @@ import { findItemById } from "./catalog.js";
 import { SS14_CURRENT_IDENTITIES } from "./seasonCurrentDatabase.js";
 import { normalizeBuild } from "./engine.js";
 import { calculateSeasonSkill } from "./seasonCalculation.js";
+import { projectTonicSupports } from "./seasonUtilitySkills.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { corrosionCard,isImplicitRoll } from './seasonCorrosion.js';
@@ -376,6 +377,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     row.reasons = [...new Set(row.calculations.flatMap(e => e.blockers))];
     row.status = row.reasons.length ? "partial" : "mapped";
   }
+  projectTonicSupports(components);
   const blessings = projectSeasonBlessings(build, componentProjection, components);
   componentProjection.effects.push(...blessings.effects);
   componentProjection.globalBlockers = [...blessings.blockers];

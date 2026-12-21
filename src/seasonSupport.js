@@ -472,15 +472,21 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       if(lineIndex<0)continue;
       const key=`snapshot-${lineIndex}`;
       const blessing=model.control.unit?.match(/^stack of (Focus|Agility|Tenacity) Blessing$/u)?.[1];
-      const bound=blessing?boundBlessingStacks(build)?.[blessing]:undefined;
+      const cripple=record.sourceRecordKey==='Groundshaker_Cripple_Noble'&&rule;
+      const bound=blessing?boundBlessingStacks(build)?.[blessing]:
+        cripple&&text.endsWith('when the supported skill consumes Demolisher Charge')?binding?.conditions?.['snapshot-1000']:undefined;
       const value=bound===undefined?binding?.conditions?.[key]:Math.min(bound,model.control.max);
       const valid=Number.isInteger(value)&&value>=0&&value<=model.control.max;
       const effects=scaleSeasonConditionalEffects(inner.effects,model,valid?value:1);
       if(!effects)continue;
-      base.conditionControls.push({...model.control,key,value:valid?value:'',sourceText:text,automatic:bound!==undefined,blessing,
-        label:model.control.kind==='boolean'?'조건 충족 여부 (0: 미충족, 1: 충족)':model.control.label});
+      const spreading=cripple&&text.endsWith('while the fissure created by the supported skill spreads');
+      const rockEmpower=record.sourceRecordKey==='Summon_Rock_Magus_Clustering_Sand_Magnificent';
+      if(!cripple||spreading)base.conditionControls.push({...model.control,key,value:valid?value:'',sourceText:text,automatic:bound!==undefined,blessing,
+        label:rockEmpower?'마령의 자극 스킬 지속 중':spreading?'확산 중인 균열 적중 포함':model.control.kind==='boolean'?'조건 충족 여부 (0: 미충족, 1: 충족)':model.control.label});
       handled.add(text);
-      if(!valid)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
+      if(rockEmpower&&value===1)base.unsupportedReason='마령 자극 스킬의 시전과 밀어내기 적용 순서 미지원';
+      else if(spreading&&value===1)base.unsupportedReason='확산 중 균열과 본타의 대미지 분리 계산 미지원';
+      else if(!valid)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
       else if(build&&blessing&&value>0&&bound===undefined)conditionBlockers.push('축복 기본 효과를 함께 계산하려면 전투 조건에서 축복 현재 중첩 3종을 선택하세요.');
       else parsed.effects.push(...effects.map(e=>({...e,sourceText:text})));
     }

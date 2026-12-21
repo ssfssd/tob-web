@@ -636,6 +636,8 @@ function renderSkillLevelStats(entry, growthMultiplier) {
     ...(restoration?[
       ['기본 HP 회복',restoration.lifePercent,`% (최대 HP 기준, ${restoration.lifeDuration}초)`],
       ['기본 MP 회복',restoration.mana,` (${restoration.manaDuration}초)`],
+      ['보조 적용 HP 회복',restoration.linked?.lifePercent,`% (${Number(restoration.linked?.lifeDuration.toFixed(3))}초)`],
+      ['보조 적용 MP 회복',restoration.linked?.mana,` (${Number(restoration.linked?.manaDuration.toFixed(3))}초)`],
     ]:[]),
     ['기본 MP 소모',values.manaCost], ['기본 시전 시간',values.castTime,'초'], ['기본 쿨타임',values.cooldown,'초'],
   ].filter(([, value])=>Number.isFinite(value));

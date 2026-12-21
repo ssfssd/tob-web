@@ -5,6 +5,10 @@ import { findItemById } from './catalog.js';
 const weaponIndexes = new Map(SS14_CURRENT_DATABASE.inventory.filter(r=>r.category==='gear')
   .map(r=>[r.runtimeId,r.indexes.filter(index=>seasonGearSlotsForIndex(index).includes(0))]));
 const firearms=['Pistol','Musket'];
+export function seasonFirearmType(build){
+  const indexes=weaponIndexes.get(build?.gear?.slots?.[0]?.itemId)??[];
+  return indexes.includes('Fire_Cannon')?'cannon':indexes.some(i=>firearms.includes(i))?'gun':null;
+}
 const ranges=['Bow','Crossbow',...firearms,'Fire_Cannon'];
 const families = {
   bows:['Bow'], crossbows:['Crossbow'], guns:firearms, firearms, cannons:['Fire_Cannon'], 'ranged weapons':ranges,

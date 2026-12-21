@@ -57,13 +57,39 @@ export const seasonDpsSpecialStat = stat => outsideScope.has(stat) && /lucky|pen
   && !stat.startsWith("critical_") && !SEASON_MINION_STATS.has(stat);
 export const seasonDirectDamageStat = stat => Object.hasOwn(damageStats, stat);
 
-export function calculateSeasonCoupledSkills(components, skills, componentProjection = { effects: [], rows: [] }, build = {}, {mana:maxMana,sealedMana} = {}) {
+export function calculateSeasonCoupledSkills(components, skills, componentProjection = { effects: [], rows: [] }, build = {}, {mana:maxMana,sealedMana,life:maxLife} = {}) {
   const gear = components.filter((row) => row.category === "gear").flatMap((row) =>
     (row.calculations ?? []).map(entry => ({ ...entry, itemId: row.id, itemName: row.name })));
   const blockers = [...(componentProjection.globalBlockers ?? [])];
   const effects = [];
   const omitted = [];
   const componentReceipts = [];
+  let inGale=false;
+  const empower=new Map();
+  for(const c of components.filter(c=>c.category==='supports'))for(const link of c.calculations??[]){
+    for(const m of link.mechanics??[])if(m.kind==='empower-effect'){
+      const host=components.filter(part=>part.category==='skills').flatMap(part=>part.calculations??[])
+        .find(entry=>entry.rowIndex===link.rowIndex);
+      if(!host?.mechanics?.some(e=>e.kind==='black-hole-euphoria'))blockers.push('이 자극 스킬의 효과 적용 대상은 미지원입니다.');
+      else empower.set(link.rowIndex,(empower.get(link.rowIndex)??0)+m.value);
+    }
+    const gale=link.mechanics?.find(m=>m.kind==='in-gale-speed'&&m.value);
+    if(gale){
+      if(inGale)blockers.push('여러 돌풍의 속도 효과 중첩은 미지원입니다.');
+      inGale=true;
+      for(const stat of ['skill-attack-speed','skill-cast-speed'])effects.push({stat,operation:'more',unit:'percent',
+        value:gale.value,sourceText:gale.sourceText,effectSource:{path:`skills.rows.${link.rowIndex}.supports.${link.supportIndex}`,itemId:c.id,stat}});
+    }
+    const roar=link.mechanics?.find(m=>m.kind==='warcry-summoner-more');
+    if(roar)effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:roar.value,sourceText:roar.sourceText,
+      effectSource:{path:`skills.rows.${link.rowIndex}.supports.${link.supportIndex}`,itemId:c.id}});
+    const bonus=link.mechanics?.find(m=>m.kind==='module-summoner-damage');
+    const threshold=link.mechanics?.find(m=>m.kind==='module-threshold');
+    if(bonus&&threshold&&build.ss14Inputs?.dps?.skills?.[link.rowIndex]?.minionCount>=threshold.value){
+      effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:bonus.value,sourceText:bonus.sourceText,
+        effectSource:{path:`skills.rows.${link.rowIndex}.supports.${link.supportIndex}`,itemId:c.id}});
+    }
+  }
   const recentDamageStates=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
     .flatMap(row=>row.mechanics??[]).filter(m=>m.kind==='recent-nonphysical-damage-types');
   if(new Set(recentDamageStates.map(m=>m.types.join(','))).size>1)blockers.push(recentDamageConflict);
@@ -88,7 +114,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const state = build.ss14Inputs?.dps?.skills?.[entry.rowIndex]?.euphoria;
     const affliction = build.ss14Inputs?.dps?.enemy?.affliction;
     if (![0, 1].includes(state) || !Number.isFinite(affliction)) blockers.push("블랙홀의 버프 적용 여부와 대상 심화를 확인하세요.");
-    else effects.push({ stat: "skill-damage-over-time", operation: "more", value: euphoria.per * Math.floor(affliction / 10) * state, unit: "percent", sourceText: euphoria.sourceText });
+    else effects.push({ stat: "skill-damage-over-time", operation: "more", value: euphoria.per * Math.floor(affliction / 10) * state
+      * (1+(empower.get(entry.rowIndex)??0)/100), unit: "percent", sourceText: euphoria.sourceText });
   }
   const componentSources=new Map(componentProjection.rows.map(row=>[row.path,row]));
   for (const effect of componentProjection.effects) {
@@ -161,7 +188,9 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       for (const linked of support.calculations.filter((part) => part.rowIndex === entry.rowIndex)) {
         reasons.push(...linked.blockers);
         if (checkSeasonSupportHost(support.id, record, entry, entry.rowIndex) !== true) reasons.push("선택 스킬과 SS14 보조의 호환 조건을 확인할 수 없습니다.");
-        supportEffects.push(...linked.effects.map(effect => ({ ...effect, effectSource: {
+        const singlePath=record?.sourceRecordKey==='Split_Shot'&&linked.mechanics?.some(m=>m.kind==='split-targets');
+        supportEffects.push(...linked.effects.filter(e=>!(singlePath&&e.stat==='supported-skill-projectile-quantity'
+          &&e.operation==='add'&&e.value===2)).map(effect => ({ ...effect, effectSource: {
           path: `skills.rows.${linked.rowIndex}.supports.${linked.supportIndex}`, itemId: support.id, sourceText: effect.sourceText, stat: effect.stat,
         } })));
         if (linked.receipt) supportReceipts.push(linked.receipt);
@@ -177,9 +206,12 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const voltageTurmoil=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-turmoil'));
     const voltageJolt=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-jolt'));
     const voltageAfterwave=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-afterwave'));
-    const terraChargeMaximum=row.id===VOLTAIC_RIPPLE_ID
+    const linkedMechanics=linkedSupports.flatMap(c=>c.mechanics??[]);
+    const supportCharges=linkedMechanics.filter(m=>m.kind==='terra-charge-limit').reduce((sum,m)=>sum+m.value,0);
+    if(supportCharges&&!entry.mechanics?.some(m=>m.field==='terraCharges'))reasons.push('이 스킬의 대지 충전 소모 방식은 미지원입니다.');
+    const terraChargeMaximum=supportCharges+(row.id===VOLTAIC_RIPPLE_ID
       ? 1+gear.filter(g=>g.status==='mapped').flatMap(g=>g.rawEffects??[])
-        .reduce((sum,e)=>sum+(isObservedTerraGearEffect(e)&&e.stat==='max_terra_charges'&&e.operation==='add'&&Number.isInteger(e.value)?e.value:0),0) : 1;
+        .reduce((sum,e)=>sum+(isObservedTerraGearEffect(e)&&e.stat==='max_terra_charges'&&e.operation==='add'&&Number.isInteger(e.value)?e.value:0),0) : 1);
     const jumpControls = linkedSupports.flatMap(c => c.conditionControls ?? []).filter(c => c.key === "jumpsBeforeHit" || c.key === 'sameTargetHits' || c.key.startsWith('repeatJump-'));
     let maximumJumps;
     if (jumpControls.length) {
@@ -213,7 +245,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     if (!reasons.length && record?.season === "SS14" && record.sourceRecordKey === item?.tlidbText?.en?.sourceRecordKey) {
       const parsed = parseSeasonSkillMechanics({ id: row.id, categoryId: "skills", tlidbText: { en: {
         ...record, sourcePageVersion: "SS14", sourceFieldStatus: { detail: "exact" },
-      } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, moonRainbow });
+      } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics });
       moonStrike = parsed.mechanics.find(m=>m.kind==='moon-strike-forms');
       if (moonStrike && waxAndWane) moonStrike={...moonStrike,waxAndWane};
       if (moonStrike && moonStrike.manaBonus===null) reasons.push('문 스트라이크의 최대 MP를 확인하세요.');
@@ -260,6 +292,26 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         && !(effect.stat === "skill-attack-speed" && !tags.has("attack")) && !(effect.stat === "skill-cast-speed" && !tags.has("spell")))
         .map(effect=>moonStrike&&effect.stat==='skill-spell-damage'?{...effect,stat:'skill-damage'}:effect);
       const applicable=applicableEffects(tags,{observedReaping,core,moonStrike});
+      for(const link of linkedSupports){
+        const shell=link.mechanics?.find(m=>m.kind==='single-shell');
+        if(shell)applicable.push({stat:'cooldown',operation:'set',unit:'seconds',value:shell.value,sourceText:shell.sourceText});
+        const lunar=link.mechanics?.find(m=>m.kind==='moon-max-damage');
+        if(lunar){
+          if(build.ss14Inputs?.dps?.skills?.[entry.rowIndex]?.hitPhase!==0)reasons.push('행운에 따른 분열 투사체 수와 중복 적중 계산 미지원');
+          applicable.push({stat:'skill-maximum-damage',operation:'more',unit:'percent',value:lunar.value,sourceText:lunar.sourceText});
+        }
+        const step=link.mechanics?.find(m=>m.kind==='dual-step');
+        if(!step)continue;
+        const dual=[0,1].every(index=>{
+          const itemTags=findItemById(build.gear?.slots?.[index]?.itemId)?.tags;
+          return itemTags?.includes('mainHand')&&!itemTags.includes('twoHand');
+        });
+        if(dual!==Boolean(step.value))reasons.push('장착 무기에 맞는 쌍수 시전 순서를 선택하세요.');
+        const speed=link.mechanics.find(m=>m.kind==='dual-step-speed');
+        if(dual&&speed?.value)applicable.push({stat:tags.has('attack')?'skill-attack-speed':'skill-cast-speed',
+          operation:'add',unit:'percent',value:speed.value,sourceText:speed.sourceText,
+          effectSource:{path:`skills.rows.${link.rowIndex}.supports.${link.supportIndex}`,itemId:build.skills.active[link.rowIndex].supports[link.supportIndex].supportId}});
+      }
       if(permafrost){
         const frost=SS14_CARDS_EN.records['skills-tlidb-com-cn-frost-terra'];
         const frostTags=new Set(frost?.tags.map(tag=>tag.toLowerCase()));

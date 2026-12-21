@@ -17,5 +17,34 @@ export function inspectSeasonUtilitySkill(item, level) {
   const restoration = text.match(/Restores ([\d.]+) % Max Life within ([\d.]+) s\nRestores ([\d.]+) Mana in ([\d.]+) s/u);
   if (!restoration || !text.includes("This skill's Restoration Effect and Duration are also affected by Elixir Effect and Duration")) return null;
   return { values: {}, blockers: [], progressionReceipt: resolved.receipt,
-    mechanics: [{ kind: "utility-skill", utility: "restoration", lifePercent: +restoration[1], lifeDuration: +restoration[2], mana: +restoration[3], manaDuration: +restoration[4] }] };
+    mechanics: [{ kind: "utility-skill", utility: "restoration", lifePercent: +restoration[1], lifeDuration: +restoration[2], mana: +restoration[3], manaDuration: +restoration[4],
+      ...(text.includes('At 15 Charging Progress, gains 1 Charge.')&&{chargeThreshold:15}) }] };
+}
+
+// Per-use values after linked supports only. Elixir bonuses and the timing of
+// spending/recharging charges are not inferred from an enemy kill rate.
+export function projectTonicSupports(components) {
+  const links=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[]);
+  for(const component of components.filter(c=>c.category==='skills')){
+    for(const entry of component.calculations??[]){
+      const base=entry.mechanics?.find(m=>m.utility==='restoration');
+      if(!base)continue;
+      const attached=links.filter(link=>link.rowIndex===entry.rowIndex);
+      if(!attached.length||attached.some(link=>link.blockers.length))continue;
+      const mechanics=attached.flatMap(link=>link.mechanics??[]);
+      const sum=kind=>mechanics.filter(m=>m.kind===kind).reduce((s,m)=>s+m.value,0);
+      const instant=mechanics.filter(m=>m.kind==='instant-restoration');
+      const effect=instant.reduce((v,m)=>v*(1+m.value/100),1+sum('tonic-effect')/100);
+      const duration=instant.length?0:1+(sum('restoration-duration')+sum('tonic-duration'))/100;
+      const linked={lifePercent:base.lifePercent*effect,mana:base.mana*effect,
+        lifeDuration:base.lifeDuration*duration,manaDuration:base.manaDuration*duration};
+      entry.mechanics=entry.mechanics.map(m=>m===base?{...m,linked}:m);
+      for(const link of attached)for(const m of link.mechanics??[]){
+        if(m.kind==='casting-charge'&&base.chargeThreshold)link.supportFacts.push({
+          label:'시전당 충전 진행도',value:base.chargeThreshold*m.value/100,unit:'',sourceText:m.sourceText});
+        if(m.kind==='maximum-charges')link.supportFacts.push({
+          label:'최대 충전 횟수 증가',value:m.value,unit:'회',sourceText:m.sourceText});
+      }
+    }
+  }
 }

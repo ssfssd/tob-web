@@ -901,6 +901,9 @@ function renderUtilitySkillCalculation(report,{index,entry,utility,buff}) {
   if(utility?.utility==='restoration') values.push(
     ['기본 HP 회복',`최대 HP의 ${number(utility.lifePercent)}% · ${number(utility.lifeDuration)}초`],
     ['기본 MP 회복',`${number(utility.mana)} · ${number(utility.manaDuration)}초`]);
+  if(utility?.linked) values.push(
+    ['보조 적용 HP 회복',`최대 HP의 ${number(utility.linked.lifePercent)}% · ${number(utility.linked.lifeDuration)}초`],
+    ['보조 적용 MP 회복',`${number(utility.linked.mana)} · ${number(utility.linked.manaDuration)}초`]);
   for(const [label,value,unit] of [['기본 MP 소모',stats.manaCost,''],['기본 시전 시간',stats.castTime,'초'],
     ['기본 쿨타임',stats.cooldown,'초']]) {
     if(Number.isFinite(value)) values.push([label,number(value)+unit]);
