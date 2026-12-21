@@ -92,8 +92,11 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
   const rowIndex = entry.rowIndex; const input = build.ss14Inputs?.dps; const b = input?.skills?.[rowIndex];
   const blockers = []; const receipts = [profile.card];
   const levelProfile = entry.minionLevel;
+  const capBonus=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+    .filter(link=>link.rowIndex===rowIndex).flatMap(link=>link.mechanics??[])
+    .filter(m=>m.kind==='summon-limit').reduce((sum,m)=>sum+m.value,0);
   const minionMaximum = !levelProfile ? null : profile.kind === 'synthetic-troop'
-    ? seasonMinionMaximum(effects, levelProfile.slotCap, mapCap) : levelProfile.slotCap;
+    ? seasonMinionMaximum(effects, levelProfile.slotCap, mapCap) : levelProfile.slotCap+capBonus;
   if (!levelProfile) blockers.push("선택한 소환 스킬 레벨의 SS14 원문을 확인하세요.");
   else receipts.push(levelProfile.receipt);
   const growth = SS14_THEA_EFFECTS.levelGrowth;
@@ -157,8 +160,10 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     else if (e.operation === 'add_percent' && /^minion_(fire|cold|lightning|erosion)_penetration$/u.test(e.stat)) penetration[e.stat.split('_')[1]] += e.value;
     else blockers.push(`소환체 효과 미지원: ${e.sourceText ?? e.stat}`);
   }
+  let supportRating=0;
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) {
     if (link.rowIndex !== rowIndex) continue;
+    for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;
     if (checkSeasonSupportHost(support.id, profile.card, entry, rowIndex) !== true) blockers.push("SS14 소환 스킬과 보조의 호환 조건을 확인하세요.");
     if (link.receipt) receipts.push(link.receipt);
     if (link.progressionReceipt) receipts.push(link.progressionReceipt);
@@ -194,7 +199,7 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     stateMultiplier = b?.growth >= 500 ? 1.5 : 1;
     penetration.cold += 15 * b?.frostEmpowerActive;
   }
-  const criticalMultiplier = 1 + Math.min(1, b?.minionCriticalRating / 10000) * criticalDamageBonus;
+  const criticalMultiplier = 1 + Math.min(1, (b?.minionCriticalRating+supportRating) / 10000) * criticalDamageBonus;
   const taken = (profile.damageForm === "Spell" ? effects.filter(e => e.stat === "spell_damage_taken").reduce((n, e) => n * (1 + e.value / 100), 1) : 1)
     * netherMore(effects,'enemy_all_damage_taken') * netherMore(effects,'enemy_hit_damage_taken');
   damageEffects.push({ stat: 'skill-damage', operation: 'add', value: increase });

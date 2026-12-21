@@ -169,7 +169,9 @@ export function calculateSeasonModule(build, report, entry, profile, effects, va
   const ancillary = new Set(["armor", "evasion", "max_energy_shield", "elemental_resistance", "elemental_damage_taken", "elemental_ailment_avoidance", "block_chance", "knockback_chance", "elemental_ailment_chance", "cooldown_recovery_speed", "injury_buffer", "deterioration_chance", "physical_as_random_elemental", "ailment_damage"]);
   for (const e of minionEffects) if (!allowed.test(e.stat) && !ancillary.has(e.stat) || !["add", "add_percent", "more"].includes(e.operation)
     || e.stat === "critical_strike_damage" && e.operation !== "add_percent") reasons.push(`소환체 효과 계산 미지원: ${e.sourceText ?? e.stat}`);
+  let supportRating=0;
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) if (link.rowIndex === index) {
+    for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;
     if (checkSeasonSupportHost(support.id, profile.card, entry, index) !== true) reasons.push("모듈 소환 스킬과 보조의 SS14 호환 조건을 확인하세요.");
     if (link.receipt) row.receipts.push(link.receipt);
     if (link.progressionReceipt) row.receipts.push(link.progressionReceipt);
@@ -206,7 +208,8 @@ export function calculateSeasonModule(build, report, entry, profile, effects, va
   const criticalIncrease = minionEffects.filter(e => e.stat === "critical_strike_rating" && e.operation === "add_percent").reduce((n, e) => n + e.value, 0);
   const criticalMore = minionEffects.filter(e => e.stat === "critical_strike_rating" && e.operation === "more").reduce((n, e) => n * (1 + e.value / 100), 1);
   const criticalDamage = minionEffects.filter(e => e.stat === "critical_strike_damage").reduce((n, e) => n + e.value / 100, .5 + .75 * state("moduleHighCourt"));
-  const crit = 1 + Math.min(1, (b?.minionCriticalRating + 300 * state("moduleHighCourt")) * (1 + criticalIncrease / 100) * criticalMore / 10000) * criticalDamage;
+  const criticalChance = Math.min(1, (b?.minionCriticalRating + supportRating + 300 * state("moduleHighCourt")) * (1 + criticalIncrease / 100) * criticalMore / 10000);
+  const crit = 1 + criticalChance * criticalDamage;
   const range = ["min", "max"].map((side, i) => b?.[i ? "minionBaseMax" : "minionBaseMin"]
     * (1 + minionEffects.filter(e => e.stat === `${side}_damage` && e.operation === "add_percent").reduce((n, e) => n + e.value, 0) / 100)
     * minionEffects.filter(e => e.stat === `${side}_damage` && e.operation === "more").reduce((n, e) => n * (1 + e.value / 100), 1)
@@ -375,7 +378,7 @@ export function calculateSeasonModule(build, report, entry, profile, effects, va
       perCast, hitCount: persistent ? 0 : b?.[`moduleHits${n}`], persistent, damageTypes: [...new Set(pools.filter(p => p.portion > 0 && !p.randomElement).map(p => p.type))],
       randomElemental: pools.some(p => p.randomElement), randomDamageTypes, randomHit, lightningRolls,
       ...(shotgun ? { additionalHitMultiplier: 1 - Number(shotgun[1]) / 100, damageHitCount: hitCount } : {}),
-      criticalChance: Math.min(1, (b?.minionCriticalRating + 300 * state("moduleHighCourt")) * (1 + criticalIncrease / 100) * criticalMore / 10000), criticalMultiplier: 1 + criticalDamage,
+      criticalChance, criticalMultiplier: 1 + criticalDamage,
       deterioration: canDeteriorate ? { erosionHit, chance: deteriorationChance, portion: Number(deterioration[2]) / 100,
         delay: Number(deterioration[1]) * (state('moduleProfane') ? 1.07 : 1), limit: Number(deterioration[3]) } : null };
   });

@@ -13,6 +13,7 @@ import { seasonConditionalExpression, scaleSeasonConditionalEffects } from './se
 import { boundBlessingStacks } from './seasonBlessings.js';
 import { ICE_LANCES_REBOUND_TEXT } from './seasonIceLancesShotgun.js';
 import { bindSupportTier } from './seasonSupportTier.js';
+import { activationFacts, isolatedSupportFacts, pendingSupportReason, supportClauseModel } from './seasonSupportConditions.js';
 
 export const CLOCKWORK_CORE_ID = "supports-ss14-clockwork-core";
 export const ICE_CASCADE_ID = "supports-ss14-current-ring-of-ice-cascade-noble";
@@ -162,7 +163,7 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
   base.tier = binding?.tier ?? record.supportTiers?.find(t => record.calculationDetail?.includes(t.text))?.tier;
   const rolled = resolveSeasonSupportRolls(selected, binding?.rolls);
   base.controls = rolled.controls;
-  base.conditionControls = /^\+[\d.]+ % additional Hit Damage \(multiplies\) for the supported skill for every Jump$/mu.test(selected.tlidbText.en.detail)
+  base.conditionControls = record.sourceRecordKey==='Ice_Lances_Bounce_Noble' && /^\+[\d.]+ % additional Hit Damage \(multiplies\) for the supported skill for every Jump$/mu.test(selected.tlidbText.en.detail)
     ? [{ key: "jumpsBeforeHit", label: "계산 대상 적중 전 점프 횟수", min: 0, max: 100, integer: true, value: binding?.conditions?.jumpsBeforeHit ?? "" }] : [];
   const rebound = record.sourceRecordKey === 'Ice_Lances_Rebound_Magnificent'
     && record.sourceSeasonEvidence?.actualSeason === 14 && record.sourceSeasonEvidence?.verificationComplete
@@ -216,12 +217,21 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
     if(noMana&&lines.includes(lunarSeal))base.sealedManaPercent=10;
   }
   if (rolled.blockers.length) return { ...base, blockers: rolled.blockers };
-  if (activation) return {...base, blockers:[base.unsupportedReason]};
+  if (activation) {
+    const detail=rolled.item.tlidbText.en.detail;
+    const medium=verified && supportClauseModel(record,[{sourceText:detail}],binding,build);
+    // A tier can determine the modifier on the next cast without providing
+    // evidence that it happens, hits this target, or repeats at that rate.
+    return {...base, conditionControls:medium?.controls??[],
+      supportFacts:verified?[...activationFacts(detail),...medium?.facts??[]]:[],
+      blockers:[base.unsupportedReason,...(medium?.missing?[medium.missing]:[])]};
+  }
   if (verified && ['Seal_Conversion','Precise_Seal_Conversion'].includes(record.sourceRecordKey)) {
     const lines=rolled.item.tlidbText.en.detail.split('\n').map(line=>line.trim());
     if (lines.includes('Replaces Sealed Mana of the supported skill with Sealed Life')
       && lines.some(line=>/^-[\d.]+\s*% additional Sealed Mana Compensation for the supported skill$/u.test(line))) {
-      return {...base, sealConversionUnresolved:true,
+      return {...base, sealConversionUnresolved:true,unsupportedReason:SEAL_CONVERSION_UNRESOLVED,
+        supportFacts:isolatedSupportFacts(record,support.level,rolled.item.tlidbText.en.detail,selected.tlidbText.en.detail),
         blockers:[SEAL_CONVERSION_UNRESOLVED]};
     }
   }
@@ -239,6 +249,25 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       parsed.effects.push({stat:'supported-skill-damage',operation:'more',unit:'percent',value:20,sourceText:supportLevelFiveDamage});
   };
   if (verified && hasLevelFiveDamage && verifiedLevelFiveDamage.has(record.sourceRecordKey)) addLevelFiveDamage();
+  const rule=verified && supportClauseModel(record,parsed.blockers,binding,build);
+  if(rule) {
+    base.conditionControls.push(...rule.controls);
+    base.supportFacts=rule.facts;
+    rule.handled.forEach(text=>handled.add(text));
+    if(rule.unsupported)base.unsupportedReason=rule.unsupported;
+    if(rule.missing)conditionBlockers.push(rule.missing);
+    mechanics.push(...rule.mechanics);
+    parsed.effects.push(...rule.effects);
+    // SS14 records sometimes omit the level-five modifier from the tier table.
+    // Compare the unrolled lines: a tier roll of 20 is still a separate bonus.
+    if(support.level===5) {
+      for(const [line,stat] of [[supportLevelFiveDamage,'supported-skill-damage'],
+        ['+20 % additional damage for Minions summoned by the supported skill','minion-damage']]) {
+        if(record.detail.split('\n').includes(line) && !selected.tlidbText.en.detail.split('\n').includes(line))
+          parsed.effects.push({stat,operation:'more',unit:'percent',value:20,sourceText:line});
+      }
+    }
+  }
   // The SS14 level-5 cards state a fixed +20% independently of the tier line.
   // Kill repeats are already observed in repeatHits. Never apply the chance
   // a second time, or recursively roll hits created by Cascade.
@@ -458,13 +487,19 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
   }
   parsed.blockers = parsed.blockers.filter(b => !handled.has(b.sourceText));
   parsed.effects=parsed.effects.filter(e=>!unresolvedEffects.has(e)||!handled.has(e.sourceText));
-  if (conditionBlockers.length) return { ...base, blockers: conditionBlockers, evidenceBlockers: parsed.blockers };
+  if(verified&&parsed.blockers.length&&!rule&&pendingSupportReason(record.sourceRecordKey)){
+    base.unsupportedReason=pendingSupportReason(record.sourceRecordKey);
+    base.supportFacts=isolatedSupportFacts(record,support.level,rolled.item.tlidbText.en.detail,selected.tlidbText.en.detail);
+  }
+  if(base.unsupportedReason)return {...base,blockers:[base.unsupportedReason,...new Set(conditionBlockers)],evidenceBlockers:parsed.blockers};
+  if (conditionBlockers.length) return { ...base, blockers: [...new Set(conditionBlockers)], evidenceBlockers: parsed.blockers };
   if (!getCurrentTlidbSupportCompatibility(item, { season: "SS14" }) || parsed.blockers.length || !parsed.effects.length) {
     const reason = !getCurrentTlidbSupportCompatibility(item,{season:'SS14'}) ? '보조의 장착 호환 규칙 미지원'
       : parsed.blockers.some(b=>/\b(?:triggers?|triggered)\b/iu.test(b.sourceText)) ? '보조의 추가 발동 계산 미지원'
       : parsed.blockers.some(b=>/per-unit|conditional|capped/u.test(b.reason)) ? '보조의 조건·중첩 계산 미지원'
       : '보조 효과 계산 미지원';
-    return { ...base, unsupportedReason:reason, blockers:[reason], evidenceBlockers: parsed.blockers };
+    const message=pendingSupportReason(record.sourceRecordKey)??reason;
+    return { ...base, unsupportedReason:message, blockers:[message], evidenceBlockers: parsed.blockers };
   }
   return { ...base, effects: parsed.effects, mechanics, progressionReceipt: resolved.receipt ?? null };
 }

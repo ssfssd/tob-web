@@ -374,9 +374,15 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       && channelLimits[0].operation === "set" && Number.isInteger(channelLimits[0].value) && channelLimits[0].value > 0
       ? channelLimits[0].value : null;
     const cascadeHits=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='ice-ring-cascade')?.hitsPerSecond;
+    const blastHitChance=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='fire-burst-repeat-hit')?.value;
     const supportBurstHit=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='support-burst-hit')?.value;
+    const multi=linkedSupports.flatMap(c=>c.mechanics??[]).filter(m=>m.kind.startsWith('multistrike-'));
     return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported, shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost, cascadeHits,
-      supportBurstHit,
+      supportBurstHit,blastHitChance,
+      ...(multi.length && {supportMultistrike:{
+        chance:multi.filter(m=>m.kind==='multistrike-chance').reduce((s,m)=>s+m.value,0),
+        increment:multi.filter(m=>m.kind==='multistrike-increment').reduce((s,m)=>s+m.value,0),
+      }}),
       values: { dps: supported ? alternatingHitDps??evaluation.totalDps : null, unmodifiedDps: Number.isFinite(entry.values.baseDps) ? entry.values.baseDps : null },
       igniteSupportEffects: supportEffects.filter(e => ['supported-skill-damage', 'supported-skill-fire-damage',
         'supported-skill-elemental-damage', 'supported-skill-ailment-damage', 'supported-skill-damage-over-time'].includes(e.stat))

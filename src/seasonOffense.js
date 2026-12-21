@@ -144,6 +144,11 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
     }
     const luck = (veryLucky ? 2 : lucky ? 1 : 0) - (unlucky ? 1 : 0);
     const criticalHitMore = effects.filter(e => e.stat === "critical_hit_damage" || e.stat === 'projectile_critical_hit_damage' && tags.has('projectile'));
+    for(const support of components.filter(c=>c.category==='supports')) {
+      for(const link of support.calculations??[])if(link.rowIndex===row.rowIndex)
+        for(const m of link.mechanics??[])if(m.kind==='critical-hit-only')
+          criticalHitMore.push({...m,operation:'more'});
+    }
     if (criticalHitMore.some(e => e.operation !== "more" || !finite(e.value) || e.value < 0 || e.target || e.condition)) criticalBlockers.push("크리티컬 명중 전용 추가 배율 미확인");
     const criticalOnlyMultiplier = criticalHitMore.reduce((n, e) => n * (1 + e.value / 100), 1);
     const calculateCritical = baseRating => {

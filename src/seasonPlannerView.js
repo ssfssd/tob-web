@@ -323,7 +323,7 @@ export function renderSkillCandidateResult(s) {
   const detailsPreview=inlineDps?{...preview,skillDpsChanges:preview.skillDpsChanges.filter(row=>row!==inlineDps)}:preview;
   const routeChanges=renderDamageRouteChanges(preview?.damageRoutes,{role:'candidate-damage-route-changes'});
   return renderRemovedSkillSupports(removed)+skillCandidateComparison(s,id,entry,inlineDps,basis)
-    +(support&&entry?.unsupportedReason?`<p data-role="support-unsupported">${esc(entry.unsupportedReason)}</p>`:'')
+    +(support?renderSupportFacts(entry):'')
     +(support?appliedSkillLevel(entry):renderSkillLevelStats(entry,preview?.skill?.growthMultiplier))
     +(activation?renderBuffActivation(activation,activation.value,{binding:'data-role="candidate-aura-activation" data-candidate-aura-activation'}):'')
     +(id?`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(id,entry,support,s.picker.levels?.[id])}</div>`:'')
@@ -334,6 +334,12 @@ export function renderSkillCandidateResult(s) {
       +(routeChanges?'':renderElixirDamageRoutes(preview.skill?.elixirDamageRoutes,'candidate')
         ||renderWeaponDamageRoutes(preview.skill?.weaponDamageRoutes,'candidate')
         ||renderSkillConversion(preview.skill?.conversion,'candidate'))}):'');
+}
+function renderSupportFacts(entry) {
+  const rows=entry?.supportFacts??[];
+  return (entry?.unsupportedReason?`<p data-role="support-unsupported">${esc(entry.unsupportedReason)}</p>`:'')
+    +(rows.length?`<div class="support-facts" aria-label="보조 조건별 수치">${rows.map(({label,value,unit})=>
+      `<div><span>${esc(label)}</span><strong>${esc(Number(value.toFixed(5)).toLocaleString('ko-KR',{maximumFractionDigits:5}))}${esc(unit)}</strong></div>`).join('')}</div>`:'');
 }
 function renderCandidateSupportOptions(picker,id){
   const entry=picker?.preview?.skill?.entry;
@@ -960,7 +966,7 @@ function slotEditor(s) {
       const move=destinations?`<details data-role="skill-swap-options"><summary>보조 칸 이동</summary><div class="native-slot-actions">${destinations}</div></details>`:'';
       return `${actions}${move}<fieldset><legend class="panel-heading-accessible">보조 ${c + 1}</legend>${field(`보조 ${c + 1} 레벨`, "support-level", row.supports[c].level, `data-row="${index}" data-support="${c}" min="1" max="100" step="1"`)}
         <div data-role="equipped-skill-level-stats">${renderEquippedSkillStats(s)}</div>
-        ${calculation?.unsupportedReason?`<p data-role="support-unsupported">${esc(calculation.unsupportedReason)}</p>`:''}
+        ${renderSupportFacts(calculation)}
         ${calculation?.tiers?.length ? `<label>옵션 등급<select data-season-edit="support-tier" data-row="${index}" data-support="${c}">${calculation.tier == null ? '<option value="" selected disabled>등급 선택</option>' : ""}${calculation.tiers.map(t => `<option value="${t.tier}"${t.tier === calculation.tier ? " selected" : ""}>T${t.tier}</option>`).join("")}</select></label>` : ""}
         ${(calculation?.controls ?? []).map((control, n) => field(`${current===MOON_LUNAR_RING_ID?'환형 공격 발동 확률':`보조 옵션 ${n + 1}`} (${control.min}~${control.max})`, "support-roll", control.value,
           `data-row="${index}" data-support="${c}" data-key="${esc(control.key)}" min="${control.min}" max="${control.max}" step="any"`)).join("")}

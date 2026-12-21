@@ -106,7 +106,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       if(!deferredEffect)for(const reason of linked.blockers)fail(row,reason);
       if(checkSeasonSupportHost(support.supportId,card,{values:{}},index)!==true)fail(row,'버프와 보조 스킬의 호환 조건을 확인하세요.');
       for(const effect of linked.effects) {
-        if(!['mana-cost-multiplier','supported-skill-area','supported-skill-aura-effect','supported-skill-sealed-mana-compensation'].includes(effect.stat)
+        if(!['mana-cost-multiplier','supported-skill-area',aura?'supported-skill-aura-effect':'supported-skill-warcry-effect','supported-skill-sealed-mana-compensation'].includes(effect.stat)
           || !Number.isFinite(effect.value) || effect.condition || effect.per || effect.target
           || !(['add','set'].includes(effect.operation) || effect.stat==='supported-skill-aura-effect' && effect.operation==='more')) fail(row,`이 버프에 연결되지 않은 보조 효과: ${effect.sourceText}`);
         else supports.push({...effect,receipt:linked.receipt});
@@ -115,7 +115,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     if(!active){row.inactive.push({reason:'버프 미적용 상태'});continue;}
     const supportAmount=stat=>supports.filter(e=>e.stat===stat&&e.operation!=='more').reduce((n,e)=>n+e.value,0);
     const supportMore=aura?supports.filter(e=>e.stat==='supported-skill-aura-effect'&&e.operation==='more').reduce((n,e)=>n*(1+e.value/100),1):1;
-    const multiplier=(1+(amount(stat)+(aura?supportAmount('supported-skill-aura-effect'):0))/100)*supportMore;
+    const multiplier=(1+(amount(stat)+supportAmount(aura?'supported-skill-aura-effect':'supported-skill-warcry-effect'))/100)*supportMore;
     if(multiplier<0)fail(row,'오라·함성 효과 배율이 음수입니다.');
     const stacks=aura?1:netherCondition(row,build,`warcry-enemies-${index}`,`${row.name} 영향을 받은 적 수`,8);
     for(let line of effectLines) {

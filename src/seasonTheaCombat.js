@@ -1,4 +1,12 @@
 import { SS14_THEA_COMBAT as rules } from "./data/ss14TheaCombat.generated.js";
+// Build fields remain pre-support values. Event generation and the rate
+// budget must see exactly the same row-local modifiers.
+function withMultistrike(input,row) {
+  const m=row.combat?.supportMultistrike;
+  if(!input||!m)return input;
+  return {...input,multistrikeChance:input.multistrikeChance+m.chance,
+    multistrikeIncrement:input.multistrikeIncrement+m.increment};
+}
 import { bindTheaState } from "./seasonTheaState.js";
 import { SS14_EXTENSION_NATIVE } from "./data/ss14ExtensionNative.generated.js";
 import { createOmenAccumulator } from "./seasonOmen.js";
@@ -193,7 +201,10 @@ export function createTheaCombatTimeline(build, report, getReport, { seconds, wa
       e.start + Math.floor((time - e.start + eps) / e.interval) * e.interval + e.duration > time + eps
         ? e.start + Math.floor((time - e.start + eps) / e.interval) * e.interval + e.duration : Infinity)));
   const enemy = build.ss14Inputs.dps.enemy;
-  const config = build.ss14Inputs.dps.skills;
+  const config = {...build.ss14Inputs.dps.skills};
+  for(const row of report.fullDps.rows) {
+    if(row.combat?.supportMultistrike)config[row.rowIndex]=withMultistrike(config[row.rowIndex],row);
+  }
   let numbedEnabled = combatNumbedEnabled(build, report);
   const mechanics = report.componentProjection.rows.flatMap(r => r.mechanics ?? []);
   const has = kind => mechanics.some(m => m.kind === kind);
@@ -961,7 +972,7 @@ export function calculateTheaCombatAverage(build, report, calculateState, simula
   // Replacing a skill clears its combat inputs. Report those blockers before estimating simulation work.
   if (!blockers.length) {
     const rates = report.fullDps.rows.reduce((n, r) => {
-      const b = build.ss14Inputs.dps.skills[r.rowIndex];
+      const b = withMultistrike(build.ss14Inputs.dps.skills[r.rowIndex],r);
       const modules = r.moduleTimeline ? (r.minionSkills ?? []).reduce((sum, a, i) => sum + (a.persistent ? 0 : b[`moduleRate${i}`] * (1 + (r.moduleHitEvents ? a.hitCount : 0))), 0) * b.minionCount : 0;
       const hits = r.shotgun?.hits ?? 1;
       const nether = (r.nether?.events ?? []).reduce((v, e) => v + e.rate * e.count * (1 + hits), 0);

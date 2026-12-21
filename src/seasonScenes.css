@@ -1,4 +1,7 @@
 /* SS14 editor scenes. The build controls and DPS inspector share the remaining space. */
+.support-facts {display:grid;gap:4px;min-width:0;padding:6px 0;font-size:13px}
+.support-facts>div {display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:space-between;overflow-wrap:anywhere}
+.support-facts strong {color:#ffd990;font-variant-numeric:tabular-nums}
 html:has(.season-native),body:has(.season-native) { min-width: 0; }
 .season-native[data-role="ss14-main-editor"] {
   --scene-gold: #e6e6ea;

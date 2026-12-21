@@ -134,8 +134,8 @@ export const SEASON_DPS_SKILL_FIELDS = {
   moonNormalMainShare: { label: '일반 공격의 메인 무기 관측 비중 (%)', min:0, max:100 },
   moonBurstMainShare: { label: '매직 버스트의 메인 무기 관측 비중 (%)', min:0, max:100,
     hint:'버스트를 연 첫 공격과 추가 공격을 모두 포함합니다.' },
-  multistrikeChance: { label: "연속 공격 확률 (%)", min: 0, max: 1000 },
-  multistrikeIncrement: { label: "계시 보너스 전 연속 공격 대미지 증가량 (%)", min: 0, max: 1000 },
+  multistrikeChance: { label: "보조 제외 연속 공격 확률 (%)", min: 0, max: 1000 },
+  multistrikeIncrement: { label: "보조·계시 제외 연속 공격 대미지 증가량 (%)", min: 0, max: 1000 },
   resourceAttacks: { label: "자원이 허용하는 연속 공격 수 (0은 제한 없음)", min: 0, max: 100, integer: true },
   movementAttacks: { label: "이동·다른 행동 전 연속 공격 수 (0은 중단 없음)", min: 0, max: 100, integer: true },
   repeatHits: { label: "처치 재발동의 대상 적중 횟수 (초당)", min: 0, max: 1000 },
@@ -840,6 +840,11 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         : effect)));
   const effects = [...report.componentProjection.effects, ...gearEffects];
   const blockers = coverage(build, report, effects, gearEffects);
+  const reapedTargets=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+    .filter(link=>!link.blockers.length).flatMap(link=>link.mechanics??[])
+    .filter(m=>m.kind==='reaped-target-more'&&m.value>0);
+  if(reapedTargets.length>1)blockers.push('동일한 화염 영역 디버프의 중첩 계산 미지원');
+  else if(reapedTargets.length)effects.push({...reapedTargets[0],stat:'enemy_all_damage_taken',operation:'more',unit:'percent'});
   const fixedErosion=fixedSeasonErosionResistance(effects);
   if(fixedErosion===null)blockers.push('대상 부식 저항 고정 효과의 수치 또는 적용 우선순위를 확인할 수 없습니다.');
   blockers.push(...logReviewRows(build).filter(r => !r.confirmed).map(r => `로그에 없는 ${r.label} 구성을 편집한 뒤 확인하세요.`));
@@ -886,7 +891,6 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     rows.forEach(e => consumed.add(e)); return rows.length > 0;
   };
   const veryLucky = lucky("damage_very_lucky"); const normalLucky = lucky("damage_lucky"); const unlucky = lucky("damage_unlucky");
-  const luck = (veryLucky ? 2 : normalLucky ? 1 : 0) - (unlucky ? 1 : 0);
   if ((normalLucky || veryLucky || unlucky) && !body(rules, "Lucky").includes("cancel into Lucky")) blockers.push("SS14 대미지 행운·불운 상쇄 공식 미확인");
   for (const e of special) if (!consumed.has(e)) blockers.push(`계산되지 않은 특수 효과: ${e.sourceText ?? e.stat}`);
   let burstUsers = 0;
@@ -927,10 +931,18 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   const rows = report.coupledSkills.rows.map(direct => {
     const burstHitMore = globalBurstHitMore * (1+(direct.supportBurstHit??0)/100);
     const reasons = [...direct.blockers];
+    const linkedMechanics=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+      .filter(link=>link.rowIndex===direct.rowIndex).flatMap(link=>link.mechanics??[]);
+    const skillLucky=linkedMechanics.some(m=>m.kind==='skill-lucky');
+    if(skillLucky&&!body(rules,'Lucky').includes('cancel into Lucky'))reasons.push('스킬 대미지 행운 계산 근거 미확인');
+    const luck=(veryLucky?2:normalLucky||skillLucky?1:0)-(unlucky?1:0);
+    const afflictionEffect=netherAfflictionEffect(effects)*linkedMechanics
+      .filter(m=>m.kind==='support-affliction-effect').reduce((n,m)=>n*(1+m.value/100),1);
     const record = SS14_CARDS_EN.records[direct.id];
     const entry = report.components.filter(c => c.category === "skills").flatMap(c => c.calculations ?? []).find(c => c.rowIndex === direct.rowIndex);
     const offense = report.offense.rows.find(r => r.rowIndex === direct.rowIndex);
     const b = input?.skills?.[direct.rowIndex];
+    if(direct.supportMultistrike&&!combat)reasons.push('연속 공격 보조의 추가 공격은 티아 복합 전투에서만 계산합니다.');
     const skillName=SS14_CARDS.records[direct.id]?.name??'선택 스킬';
     const basis = direct.offenseBasis;
     const alternating = Boolean(basis?.weaponHands);
@@ -1223,7 +1235,18 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const manualDps = ordinaryHit * shotgun.multiplier * ordinaryRate;
     // The activating manual cast also receives Spell Burst-only damage.
     const burstDps = burstHit * shotgun.multiplier * burstRate * burstHitMore * waxBurstMultiplier;
-    const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : 0);
+    // Violent Blast triggers once per original crit against this target. The
+    // triggered cast can crit for damage but cannot produce another trigger.
+    let blastRepeats=0;
+    if(direct.blastHitChance!==undefined){
+      const critical=offense?.values.effectiveCriticalChance;
+      if(direct.id!=='skills-tlidb-com-cn-fire-burst'||combat||timed||burstRate>0||heroRate>0||autoNetherBurst
+        ||shotgun.hits!==1||observedHits||heroMechanics.some(m=>m.kind==='nether-core-trigger'))
+        reasons.push('폭열과 다른 발동의 적중 순서 계산 미지원');
+      else if(!finite(critical))reasons.push('폭열의 크리티컬 확률을 확인하세요.');
+      else blastRepeats=ordinaryRate*(hitChance/100)*(critical/100)*(direct.blastHitChance/100);
+    }
+    const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : blastRepeats);
     const heroDps = hit * shotgun.multiplier * heroRate * burstHitMore;
     let dotDps = 0, lightningDotDps = 0, lightningReapingDps = 0, frostDps = 0, frostActiveDps = 0;
     const damageByType={}, persistentByType={};
@@ -1234,7 +1257,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     };
     const fixedNumbedBonus = report.componentProjection.fixedNumbed?.bonus ?? 0;
     const affliction=input?.enemy?.affliction??0;
-    const afflictionMultiplier = 1 + affliction / 100 * netherAfflictionEffect(effects);
+    const afflictionMultiplier = 1 + affliction / 100 * afflictionEffect;
     const dotDefense = parts => ({affliction,afflictionMultiplier,resistances:[...new Set(parts.map(p=>p.type))]
       .flatMap(type=>{const resistance=resistanceBreakdown(type);return resistance?[{type,...resistance}]:[];})});
     let dotBreakdown;
@@ -1313,7 +1336,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if (!times) reasons.push(`${label} 미입력`);
         else if (times.some(time=>time>=seconds+warmup-1e-8)) reasons.push(`${label}은 측정 종료 전이어야 합니다.`);
         else if (times.some((time,i)=>time*manualRate+1e-8<i+1)) reasons.push(`${label}에 해당하는 일반 시전 횟수가 부족합니다.`);
-        else if (times.length && (b?.multistrikeChance > 0 || report.componentProjection.rows.some(row=>
+        else if (times.length && (b?.multistrikeChance > 0 || direct.supportMultistrike?.chance>0 || report.componentProjection.rows.some(row=>
           row.mechanics?.some(m=>m.kind==='thea-combat-event' && m.castBonus==='attack'))))
           reasons.push('균열을 만든 시점의 연속 공격 배율 또는 공격 발동 효과가 필요한 경우에는 균열 후속 적중을 계산할 수 없습니다.');
         hits = times?.filter(time=>time>=warmup).length / seconds;
@@ -1440,6 +1463,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       manualLifePerSecond:zeroCost?0:rateKnown?round(cost.life*resourceRate):null,
       pools, mechanics: entry?.mechanics ?? [],
       combat: combat ? { tags, rate: basis?.rate, increasedAttackSpeed: evaluationAttackSpeed(direct.trace), luck,
+        supportMultistrike:direct.supportMultistrike,
         elixirScorch: report.componentProjection.rows.some(r => r.mechanics?.some(m => m.kind === "elixir-scorch")),
         attributeMultiplier: offense?.values.attributeMultiplier, critical: offense?.values, landedHit, landedByType, takenMultiplier, penetration,
         numbedHitBonus: observedNumbedShare>0
@@ -1451,7 +1475,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         numbedDotWithoutAffliction: lightningDotDps * observedNumbedShare / afflictionMultiplier,
         frostWithoutAffliction: frostActiveDps / afflictionMultiplier,
         ...(frostActive && { frostSource: JSON.stringify([frost.dotPools, offense?.values.attributeMultiplier]) }),
-        afflictionEffect: netherAfflictionEffect(effects),
+        afflictionEffect,
         igniteSupportEffects: direct.igniteSupportEffects, effects } : undefined };
   });
   const manualResources=manualResourceBalance(rows,report.character?.survival?.manaScenarios??[],input?.skills);

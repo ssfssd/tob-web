@@ -328,6 +328,7 @@ function validDocument(document) {
           ? binding.itemId!==ICE_CORROSION_ID || !Number.isInteger(v) || v<0 || v>(k==='frostTerraCount'?100:1)
           : k==='cascadeHits' ? binding.itemId!==ICE_CASCADE_ID || !Number.isFinite(v) || v<0 || v>1000
           : isRecentDamageCondition(k) ? v!==0&&v!==1
+          : /^snapshot-20\d\d$/u.test(k) ? !Number.isFinite(v) || v<0 || v>1000000000
           : !(k === "jumpsBeforeHit" || k === 'sameTargetHits' || k === 'beamTargetCount' || /^repeat(?:Jump|DelayMs)-[1-9]\d?$/u.test(k) || /^snapshot-\d+$/u.test(k))
           || k === 'beamTargetCount' && (v !== 1 && v !== 2)
           || !Number.isInteger(v) || v < (k === 'sameTargetHits' || k.startsWith('repeatJump-') ? 1 : 0)
