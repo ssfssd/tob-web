@@ -1,6 +1,23 @@
 // Observations describe attacks reaching ONE target before the hit roll.
 // Cast rate and mana cost remain separate. No propagation to other targets.
 export const observedStrikeFields={
+  cloudHits:{label:'모든 구름에서 대상에 닿는 공격 / 초 (유지 시간·중첩 갱신 반영)',min:0,max:1000},
+  sparkHits:{label:'원래 투사체 한 발이 대상에 닿은 횟수',min:0,max:100,integer:true},
+  chainCurses:{label:'사슬 적중 직전 대상에게 걸린 저주 수',min:0,max:100,integer:true},
+  fangForm:{label:'이번 시전에서 적중하는 송곳니',min:0,max:1,integer:true,choices:[[0,'소형'],[1,'대형']]},
+  fangBonus:{label:'추가 투사체 수 (기본 발사 수 제외)',min:0,max:100,integer:true},
+  volleyContacts:{label:'한 번의 발사에서 같은 적에 닿은 투사체 수',min:1,max:100,integer:true},
+  volleySize:{label:'한 번에 실제 발사한 투사체 수',min:1,max:100,integer:true},
+  icicleWaves:{label:'시전당 대상에 닿는 눈보라 웨이브 수',min:0,max:100,integer:true},
+  blizzardDebuff:{label:'적중 전에 눈보라 냉기 디버프 적용',min:0,max:1,integer:true,choices:[[0,'없음'],[1,'적용 중']]},
+  starWaves:{label:'대상에 닿은 기본 혜성 웨이브 / 초 (추가 발동 제외)',min:0,max:100},
+  cometHits:{label:'한 웨이브에서 대상에 닿은 혜성 수',min:1,max:3,integer:true},
+  currentWaves:{label:'대상에 닿은 전류 횟수 / 초',min:0,max:100},
+  currentTargets:{label:'전류에 적중한 적 수 (자신·소환체 제외)',min:1,max:12,integer:true},
+  currentAllies:{label:'전류에 적중한 자신·소환체 수',min:0,max:11,integer:true},
+  ashHits:{label:'시전당 실제로 적중한 재 폭발 수',min:0,max:100,integer:true},
+  largeOrb:{label:'대상에 닿은 화염구',min:0,max:1,integer:true,choices:[[0,'대형 화염구'],[1,'소형 화염구 한 발']]},
+  chainContact:{label:'첫 화살과 번개가 같은 적에 적중',min:0,max:1,integer:true,choices:[[0,'한 번만 적중'],[1,'중복 적중']]},
   shieldContacts:{label:'시전당 대상에 닿는 방패 수',min:0,max:3,integer:true},
   stormStrikes:{label:'대상에 닿는 낙뢰 횟수 / 초',min:0,max:80},
   bladeContacts:{label:'대상에 닿는 칼날 횟수 / 초',min:0,max:4},
@@ -10,6 +27,9 @@ export const observedStrikeFields={
   singleBladeStrikes:{label:'단일 투사체 경로의 대상 공격 횟수 / 초',min:0,max:1000},
   bladeOverlap:{label:'같은 시전의 다른 투사체도 대상에 적중',min:0,max:1,choices:[[0,'아니요'],[1,'예']]},
   sentryStrikes:{label:'보초병 공격 횟수 / 초 (거리 반영, 보조 빈도 제외)',min:0,max:1000},
+  coreContacts:{label:'보초병 공격 한 번에 같은 적에 닿은 번개 수',min:1,max:100,integer:true},
+  coreNearby:{label:'보초병과의 거리',min:0,max:1,integer:true,choices:[[0,'10m 초과'],[1,'10m 이내']]},
+  coreFrozen:{label:'적중 시 대상이 동결 상태',min:0,max:1,integer:true,choices:[[0,'아니요'],[1,'예']]},
   overflowSplits:{label:'보조를 제외한 분열 수',min:0,max:1000,integer:true},
   secondaryKill:{label:'다른 적 처치로 발생한 후속 공격',min:0,max:1,choices:[[0,'없음'],[1,'있음']]},
   overlappingShots:{label:'한 번에 대상에 닿는 투사체 수',min:1,max:100,integer:true},
@@ -33,6 +53,40 @@ export const observedStrikeFields={
 
 const channelBonus='This skill 21.5 % additional damage for every +1 additional Max Channeled Stack(s)';
 const profiles={
+  Thundercloud:{field:'cloudHits',lines:['Thundercloud Duration +2.5 s for every stack.',
+    'Thundercloud attacks up to 3 targets.','+1 Jumps for the skill',"Thundercloud's Attack Frequency reaches max at 9 channeled stacks"]},
+  Sparkle:{field:'sparkHits',perCast:true,lines:['Projectiles hit once every 0.25s','Projectile Duration: 1.5s']},
+  Shackles_of_Malice:{field:'chainCurses',perCast:true,lines:['Malice Chain:','Explosion:',
+    'The explosion removes all Curse Effects from the enemy hit by the chain',
+    'For every 1 Curse Effect inflicted on the enemy hit by the chain, the explosion 25% additional Hit Damage (multiplies)']},
+  Hounds_Fangs:{phase:'spell-physical-damage',phaseField:'fangForm',checks:['fangBonus'],lines:[
+    'Max Bite Charge: 15 stacks','+8 % additional Damage for every +1 Projectile Quantity of this skill']},
+  Lightning_Shot:{checks:['chainContact'],lines:['The enemy deals 334% Weapon Damage.',
+    'The skill fires 1 Projectile in its base state.','Deals 334% Weapon Attack Damage.']},
+  Psionic_Missile:{field:'volleyContacts',perCast:true,checks:['volleySize'],lines:[
+    "This skill's Shotgun Effect falloff coefficient is 80%","Projectiles of this skill cannot Penetrate , Jump , Return, or Recall"]},
+  Rain_of_Arrows:{field:'volleyContacts',perCast:true,checks:['volleySize'],bonus:'barrageSpeed',lines:[
+    'Projectile Quantity of this skill +14',
+    "25 % of bonuses to Projectile Speed for this skill (up to 200 % ) also apply to this skill's additional damage",
+    'The Projectiles shot by the skill can hit the same enemy.',"The skill's Shotgun Effect falloff coefficient is 70%."]},
+  Blizzard:{field:'icicleWaves',perCast:true,checks:['blizzardDebuff'],lines:['Drops 1 wave of Blizzard in its base state',
+    '+2 total waves of the skill',"+10 % additional Cold Damage taken","This skill's Drop Speed is affected by Cast Speed, up to +100%, but never slower than base speed"]},
+  Fallen_Star:{field:'starWaves',bonus:'terraCharges',checks:['cometHits'],lines:[
+    '80 % of the damage increase per Barrage Wave of this skill is also applied to Comet\'s Hit Damage',
+    'Rains down a wave of Comets every 0.8 s. This interval is affected by Cast Speed','Each wave rains down 3 Comet(s)',
+    "This skill's Shotgun Effect falloff coefficient is 70%",'The maximum stacks of Terra Charge are 1','Gain 1 stack of Terra Charge per 0.5 s',
+    '+26 % additional damage for the skill for every Terra Charge consumed']},
+  Storm_Field:{field:'currentWaves',bonus:'terraCharges',checks:['currentTargets','currentAllies'],lines:[
+    'Currents Generation Interval: 0.8 s (affected by Cast Speed)',
+    'Additional Hit Damage Boost per Target Hit by Currents: 3% . Stacks up to 8 time(s)',
+    'The maximum stack of Terra Charge is 1 .','Gain 1 stack of Terra Charge per 0.5 second.',
+    '+26 % additional damage for the skill for every Terra Charge consumed',
+    'Deals 137-254 Spell Lightning Damage','Deals 205-380 Spell Lightning Damage']},
+  Blazing_Meteor:{checks:['ashHits'],lines:['Deals 322-483 Spell Fire Damage',
+    'Causes 1 explosion that deals 431-646 Spell Fire Damage. Disappears after taking 1 hit',
+    'Projectiles from this skill cannot return']},
+  Split_Firebolt:{checks:['largeOrb'],lines:['+1 Penetration for the small fireballs split off from this skill',
+    'On hit, the fireball forks into 3 small fireballs','Small Fireballs launched by this skill cannot return or be Recalled']},
   Frost_Spike:{checks:['spikeFrostbite','spikeContact'],lines:['Fires 2 Projectiles in its base state',
     '+1 Projectile Quantity when this skill hits an enemy with at least 60 Frostbite Rating',
     '+10 % additional damage when this skill hits an enemy with at least 30 Frostbite Rating',
@@ -107,6 +161,12 @@ const profiles={
     'The Beams fired by this skill are not affected by Beam Length bonuses',
     "100 % of the bonuses and additional bonuses for the skill's Beam Length is also applied to the skill's Skill Area",
     'No more Thunderbolts will be generated after reaching the upper limit.']},
+  Thunder_Core:{field:'sentryStrikes',checks:['coreNearby','coreContacts'],lines:["Skill's max base Sentry quantity is 1",'Deals damage once every 1 s.',
+    'If the player is within 10m from the Sentry, the skills cast by the Sentry can Jump at the same enemy repetitively.',
+    "The skill's Shotgun Effect falloff coefficient is 70%."]},
+  Frost_Core:{field:'sentryStrikes',checks:['coreNearby','coreFrozen'],lines:["Skill's max base Sentry quantity is 1",'Deals damage once every 1 s.',
+    'If you are within 10m from the Sentry placed by the skill, the Sentry deals +32 % additional damage to Frozen enemies',
+    'Projectiles fired by the skill are not affected by Projectile Quantity bonuses.']},
   Flame_Core:{field:'sentryStrikes',lines:['Flame Core deals damage 1 time every 1 s.',"Skill's max base Sentry quantity is 1",
     'If you are within 10m from the Sentry placed by the skill, the Sentry has +20 % additional Cast Frequency']},
   Howling_Gale:{field:'windStrikes',bonus:'additionalChannelStacks',lines:[channelBonus,
@@ -119,6 +179,17 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
   if(!profile||!profile.lines.every(line=>locale.detail.includes(line)))return;
   const {field,perCast,bonus}=profile;
   const lines=new Set(profile.lines);
+  if(locale.sourceRecordKey==='Storm_Field'||locale.sourceRecordKey==='Split_Firebolt'){
+    const storm=locale.sourceRecordKey==='Storm_Field';
+    const index=storm||!options.combat?.largeOrb?0:2;
+    for(const end of ['min','max']){
+      const stat='spell-'+(storm?'lightning':'fire')+'-damage-'+end;
+      const rolls=parsed.effects.filter(e=>e.stat===stat);
+      if(rolls.length!==(storm?2:3))return;
+      parsed.effects=parsed.effects.filter(e=>e.stat!==stat||e===rolls[index]);
+    }
+    if(index===2)parsed.missingAddedDamageEffectiveness=true;
+  }
   if(field==='glacialSpikes'){
     lines.add(profile.lines.slice(1).join('\\n'));
     // The activation buff is projected once for the summoner's entire build.
@@ -131,7 +202,7 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
       parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:4*Math.floor(shotFervor/10)*scale,sourceText:profile.lines[3]});
   }
   if(profile.phase){
-    const phase=options.combat?.hitPhase;
+    const phase=options.combat?.[profile.phaseField??'hitPhase'];
     const stats=profile.phase.startsWith('spell')?[profile.phase+'-min',profile.phase+'-max']:[profile.phase];
     const pairs=stats.map(stat=>parsed.effects.filter(e=>e.stat===stat));
     if(!pairs.every(pair=>pair.length===2&&pair.every(e=>Number.isFinite(e.value))))return;
@@ -139,7 +210,7 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     // actual overlap/order and a second added-damage effectiveness receipt.
     const omitted=pairs.map(pair=>pair[phase===1?0:1]);
     parsed.effects=parsed.effects.filter(e=>!omitted.includes(e));
-    mechanics.push({kind:'strike-route',field:'hitPhase',sourceText:pairs.flat().map(e=>e.sourceText).join('\n'),
+    mechanics.push({kind:'strike-route',field:profile.phaseField??'hitPhase',sourceText:pairs.flat().map(e=>e.sourceText).join('\n'),
       sourceUrl:locale.sourceUrl,sourcePageSha256:locale.sourcePageSha256});
     if(phase===1)parsed.missingAddedDamageEffectiveness=true;
   }
@@ -155,7 +226,12 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
   }
   const source={sourceText:[...lines].join('\n'),sourceUrl:locale.sourceUrl,sourcePageSha256:locale.sourcePageSha256};
   parsed.blockers=parsed.blockers.filter(b=>!lines.has(b.sourceText));
-  parsed.effects=parsed.effects.filter(e=>!profile.lines.includes(e.sourceText)||e.stat==='skill-duration');
+  parsed.effects=parsed.effects.filter(e=>!profile.lines.includes(e.sourceText)||e.stat==='skill-duration'
+    ||locale.sourceRecordKey==='Storm_Field'&&e.stat.startsWith('spell-lightning-damage-')
+    ||locale.sourceRecordKey==='Blazing_Meteor'&&e.stat.startsWith('spell-fire-damage-')
+    ||locale.sourceRecordKey==='Lightning_Shot'&&e.stat==='weapon-attack-damage-coefficient');
+  if(profile.phaseField==='fangForm'&&options.combat?.fangBonus>0)
+    parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:8*options.combat.fangBonus,sourceText:profile.lines[1]});
   if(locale.sourceRecordKey==='Frost_Spike'&&options.combat){
     const rating=options.combat.spikeFrostbite;
     // Only the card's explicit +1 is additional. The two base projectiles are not a bonus.
@@ -173,7 +249,8 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     parsed.blockers.push({...source,reason:'ss14-combat-state-required'});
     return;
   }
+  const speedRatio=options.linkedMechanics?.find(m=>m.kind==='rain-speed-ratio')?.value??25;
   const value=({overflowSplits:30*Math.max(0,count-3),terraCharges:26*count,additionalChannelStacks:21.5*count,
-    queuedBolts:Math.min(24,4*count),barrageSpeed:Math.min(200,count)*.25,extraPierces:(2+count)*7})[bonus];
+    queuedBolts:Math.min(24,4*count),barrageSpeed:Math.min(200,count)*speedRatio/100,extraPierces:(2+count)*7})[bonus];
   parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value,sourceText:source.sourceText});
 }

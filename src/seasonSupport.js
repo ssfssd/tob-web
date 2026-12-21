@@ -14,6 +14,7 @@ import { boundBlessingStacks } from './seasonBlessings.js';
 import { ICE_LANCES_REBOUND_TEXT } from './seasonIceLancesShotgun.js';
 import { bindSupportTier } from './seasonSupportTier.js';
 import { activationFacts, isolatedSupportFacts, pendingSupportReason, supportClauseModel } from './seasonSupportConditions.js';
+import { activationFlow } from './seasonActivationFlows.js';
 
 export const CLOCKWORK_CORE_ID = "supports-ss14-clockwork-core";
 export const ICE_CASCADE_ID = "supports-ss14-current-ring-of-ice-cascade-noble";
@@ -220,10 +221,26 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
   if (activation) {
     const detail=rolled.item.tlidbText.en.detail;
     const medium=verified && supportClauseModel(record,[{sourceText:detail}],binding,build);
+    const facts=verified?[...activationFacts(detail),...medium?.facts??[]]:[];
+    const flow=verified&&activationFlow({record,detail,build,base,binding,medium,facts,
+      willpower(level){
+        const source=seasonSupportItem('supports-tlidb-com-cn-willpower',records);
+        if(source?.tlidbText.en.season!=='SS14'||source.tlidbText.en.sourceRecordKey!=='Willpower')return;
+        const result=resolveSeasonSkillLevel(source,level);
+        if(!result.blockers.length)return result.item.tlidbText.en;
+      }});
+    if(flow)return flow;
+    if(build&&verified){
+      const trigger=record.sourceRecordKey.slice('Activation_Medium_'.length);
+      if(['Rhythm','Instruction'].includes(trigger)&&!facts.some(f=>f.label==='발동 간격'))
+        base.unsupportedReason='촉발체의 이 등급에 발동 간격 원문이 없어 자동 발동 계산 미지원';
+      if(trigger==='Tangle')base.unsupportedReason='촉발체로 생성한 부착의 대상별 시전 주기와 중복 적중 미지원';
+      if(trigger==='Preparation')base.unsupportedReason='촉발체의 준비 완료 후 시전 조건과 효과 적용 시점 미지원';
+    }
     // A tier can determine the modifier on the next cast without providing
     // evidence that it happens, hits this target, or repeats at that rate.
     return {...base, conditionControls:medium?.controls??[],
-      supportFacts:verified?[...activationFacts(detail),...medium?.facts??[]]:[],
+      supportFacts:facts,
       blockers:[base.unsupportedReason,...(medium?.missing?[medium.missing]:[])]};
   }
   if (verified && ['Seal_Conversion','Precise_Seal_Conversion'].includes(record.sourceRecordKey)) {

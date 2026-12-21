@@ -1,6 +1,6 @@
 import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdvisor.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
-import { labeledGearRolls, renderNearbyEnemyField, renderSeasonDpsField, renderFixedNumbedField, usesTargetNumbedInput, renderObservedManaInput } from './seasonWorkspaceView.js';
+import { labeledGearRolls, renderNearbyEnemyField, renderSeasonDpsField, renderFixedNumbedField, usesTargetNumbedInput, renderObservedManaInput, seasonDpsInputRows } from './seasonWorkspaceView.js';
 import { nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { blessingConditionValue, boundBlessingStacks } from './seasonBlessings.js';
 import { inputDestinations, seasonConditionControlLabel } from './seasonInputRequirements.js';
@@ -217,6 +217,7 @@ function effectConditionFields(s, hasEffectOverrides) {
 }
 
 function skillConditionKeys(s, index, id) {
+  if(seasonSkillSlotCalculation(s.report,index)?.mechanics?.some(m=>m.utility==='thunderlight'))return ['thunderArea'];
   if (index >= 5 || !s.report.coupledSkills.rows.some(row => row.rowIndex === index && row.id === id)) return [];
   const entry = seasonSkillSlotCalculation(s.report,index);
   if (!entry || entry.mechanics?.some(m => m.kind === 'utility-skill')) return [];
@@ -314,7 +315,7 @@ export function renderResultConditions(s) {
       ${slots.map(({rowIndex,itemId,overlap,fixed})=>renderSeasonDpsField(`${rowIndex}:reapingOverlap`,{...SEASON_DPS_SKILL_FIELDS.reapingOverlap,
         label:`${rowIndex+1}번 칸 · ${SS14_CARDS.records[itemId]?.name??name} 수확 시 적용 비율 (%)`},overlap??'','수확 배정',{fixedValue:fixed?'100% 자동':undefined})).join('')}</fieldset>`;
   }).join('');
-  const skillFields = s.report.coupledSkills.rows.filter(row => row.rowIndex < 5).map(row => {
+  const skillFields = seasonDpsInputRows(s.report).filter(row => row.rowIndex < 5).map(row => {
     const component = s.report.components.find(c => c.category === 'skills' && c.id === row.id);
     const keys = skillConditionKeys(s,row.rowIndex,row.id).filter(key=>!(key==='useShare'&&showShares)
       &&!(key==='dotWindows'&&groupedWindowRows.has(row.rowIndex))&&!sharedDots.some(group=>

@@ -1,4 +1,5 @@
 import { SS14_DPS_RULES } from "./data/ss14DpsRules.generated.js";
+import { resolveImpactGroup } from './seasonImpactGroups.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
@@ -124,6 +125,7 @@ export const SEASON_DPS_SKILL_FIELDS = {
   ...SEASON_MINION_FIELDS,
   ...MODULE_FIELDS,
   useShare: { label: "시전 시간 배분 (%)", min: 0, max: 100 },
+  thunderArea:{label:'번개의 속박 영역 버프',min:0,max:1,integer:true,choices:[[0,'영역 밖'],[1,'영역 안 · 행운 적용']]},
   hitChance: { label: "대상 적중률 (%)", min: 0, max: 100 },
   castRate: { label: "초당 일반 시전 횟수", min: 0, max: 100 },
   summonCastRate: { label: "초당 직접 소환 횟수", min: 0, max: 100 },
@@ -335,6 +337,7 @@ const timedFissure = build => theaCombatEnabled(build) && build?.ss14Inputs?.the
 const validValue = (field, value) => field && (field.windows ? !!dotWindowRanges(value) : field.times ? !!observedTimeList(value, field.allowZero)
   : typeof value === "number" && finite(value) && value >= field.min && value <= field.max && (!field.integer || Number.isInteger(value)) && (!field.choices || field.choices.some(([v]) => v === value)));
 export function seasonDpsSkillFieldKeys(entry, id, build) {
+  if(entry?.mechanics?.some(m=>m.utility==='thunderlight'))return ['thunderArea'];
   const slots = build?.skills?.active;
   const index = entry?.rowIndex ?? slots?.findIndex(s => s?.skillId === id);
   const module = seasonModuleProfile(id), minion = seasonMinionProfile(id);
@@ -348,6 +351,8 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
   const reapingOnly = entry?.damageCapabilities?.dot && !entry.damageCapabilities.hit
     && entry.mechanics?.some(m => m.kind === "wilting-beam-reaping");
   const keys = ["useShare", ...(reapingOnly ? [] : ["hitChance"])];
+  if(id==='skills-tlidb-com-cn-electrifying-shot'&&slots?.[index]?.supports?.[2]?.supportId==='supports-ss14-current-electrifying-shot-close-range-magnificent')
+    keys.push('volleySize','volleyContacts');
   if (index === 0) {
     if (build?.gear?.slots?.some(s => s?.itemId === "gear-ss14-on-the-sublime")) keys.push("recentSpellProjectiles");
     if (build?.gear?.slots?.some(s => s?.itemId === "gear-tlidb-com-cn-glorious-journey")) keys.push("incomingHits");
@@ -671,8 +676,10 @@ function coverage(build, report, effects, gearEffects) {
     }))continue;
     if (row.category === "skills" && row.calculations?.every(e => e.mechanics?.some(m => m.kind === "utility-skill"))) {
       for (const entry of row.calculations) for (const support of report.components.filter(c => c.category === "supports"))
-        for (const linked of support.calculations?.filter(e => e.rowIndex === entry.rowIndex) ?? [])
+        for (const linked of support.calculations?.filter(e => e.rowIndex === entry.rowIndex) ?? []){
           if (checkSeasonSupportHost(support.id, SS14_CARDS_EN.records[row.id], entry, entry.rowIndex) !== true) blockers.push("보조 스킬과 회복·이동 스킬의 호환 조건을 확인하세요.");
+          if(!row.reasons?.length&&support.status==='mapped')blockers.push(...linked.blockers);
+        }
       continue;
     }
     if (row.category === "skills" && report.componentProjection.rows.some(r => r.elixirState && r.receipt && (r.itemId === row.id || row.paths.length && row.paths.every(p => p === `${r.path}.skillId`)))) {
@@ -930,7 +937,29 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if (rows.some(e => e.operation !== "set" || ![1, true].includes(e.value))) blockers.push("대미지 행운·불운 효과 값 미확인");
     rows.forEach(e => consumed.add(e)); return rows.length > 0;
   };
-  const veryLucky = lucky("damage_very_lucky"); const normalLucky = lucky("damage_lucky"); const unlucky = lucky("damage_unlucky");
+  const sentries=report.components.filter(c=>c.category==='skills').flatMap(c=>c.calculations??[])
+    .filter(e=>e.mechanics?.some(m=>m.utility==='thunderlight'));
+  let thunderLucky=false;
+  for(const sentry of sentries){
+    const state=input?.skills?.[sentry.rowIndex];
+    const attached=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+      .filter(link=>link.rowIndex===sentry.rowIndex).flatMap(link=>link.mechanics??[]);
+    const deployment=attached.find(m=>m.kind==='sentry-trigger');
+    if(deployment&&deployment.deploymentDelta+1+(attached.some(m=>m.kind==='sentry-frequency')?1:0)<1)
+      blockers.push('보초병 동시 설치 수가 1기 미만입니다.');
+    if(deployment&&deployment.value>1/3+1e-8)blockers.push('번개의 속박 기본 쿨타임을 넘는 발동은 미지원입니다.');
+    if(sentry.bindingChanged||!state||state.itemId!==sentry.itemId||state.sourcePageSha256!==sentry.receipt?.sourcePageSha256||![0,1].includes(state.thunderArea))
+      blockers.push('번개의 속박 영역 버프 적용 여부를 선택하세요.');
+    else if(state.thunderArea===1)thunderLucky=true;
+    for(const c of report.components.filter(c=>c.category==='supports'))for(const link of c.calculations??[])
+      if(link.rowIndex===sentry.rowIndex&&!['Sentry_Modification','Multifaceted_Guard','Activation_Medium_Sentry'].includes(link.receipt?.sourceRecordKey))
+        blockers.push('번개의 속박에 연결된 보조의 버프 적용 범위 미지원');
+  }
+  if(thunderLucky&&(combat||report.componentProjection.fixedNumbed?.bonus>0||input?.enemy?.numbedStacks>0))
+    blockers.push('번개의 속박 마취 효과는 SS14 요약 10.5%와 상세 20%가 달라 미지원입니다.');
+  if(thunderLucky&&report.coupledSkills.rows.some(r=>seasonMinionProfile(r.id)||seasonModuleProfile(r.id)))
+    blockers.push('소환체별 번개의 속박 영역 진입 여부 미지원');
+  const veryLucky = lucky("damage_very_lucky"); const normalLucky = lucky("damage_lucky")||thunderLucky; const unlucky = lucky("damage_unlucky");
   if ((normalLucky || veryLucky || unlucky) && !body(rules, "Lucky").includes("cancel into Lucky")) blockers.push("SS14 대미지 행운·불운 상쇄 공식 미확인");
   for (const e of special) if (!consumed.has(e)) blockers.push(`계산되지 않은 특수 효과: ${e.sourceText ?? e.stat}`);
   let burstUsers = 0;
@@ -992,7 +1021,17 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const b = input?.skills?.[direct.rowIndex];
     const skillName=SS14_CARDS.records[direct.id]?.name??'선택 스킬';
     const basis = direct.offenseBasis;
-    const strikes=entry?.mechanics?.find(m=>m.kind==='observed-strikes');
+    const closeShot=record?.sourceRecordKey==='Electrifying_Shot'&&linkedMechanics.some(m=>m.kind==='shot-falloff');
+    const strikes=closeShot?{field:'volleyContacts',perCast:true}:entry?.mechanics?.find(m=>m.kind==='observed-strikes');
+    if(closeShot)for(const key of ['volleyContacts','volleySize'])
+      if(!validValue(SEASON_DPS_SKILL_FIELDS[key],b?.[key]))reasons.push(SEASON_DPS_SKILL_FIELDS[key].label+' 미입력');
+    if(b?.chainContact===1&&record?.sourceRecordKey==='Lightning_Shot')reasons.push('첫 화살과 번개의 중복 적중 순서 미지원');
+    if(record?.sourceRecordKey==='Blizzard'&&report.coupledSkills.rows.length>1)
+      reasons.push('눈보라 디버프를 공유하는 다른 스킬의 적중 시점 미지원');
+    if(record?.sourceRecordKey==='Thundercloud'&&linkedMechanics.some(m=>m.kind==='cloud-numbed')&&!report.componentProjection.fixedNumbed)
+      reasons.push('구름 공격 직전 대상의 마취 중첩을 입력하세요. 마취가 없으면 0을 입력하세요.');
+    const wavePen=linkedMechanics.find(m=>m.kind==='wave-penetration');
+    const waveCount=3+(linkedMechanics.find(m=>m.kind==='extra-waves')?.value??0);
     if(linkedMechanics.some(m=>m.kind==='sentry-frequency')&&strikes?.field!=='sentryStrikes')
       reasons.push('이 보초병의 개별 공격 빈도 계산은 미지원입니다.');
     if(linkedMechanics.some(m=>m.kind==='focus-speed'||m.kind==='focus-buff')&&strikes?.field!=='glacialSpikes')
@@ -1261,7 +1300,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       if(report.beforeDefense||type==='physical')return null;
       const fixed = type==='erosion' && finite(fixedErosion) ? fixedErosion : undefined;
       const base = fixed??input?.enemy?.[type];
-      const spell = tags.includes('Spell')&&['fire','cold','lightning'].includes(type)?spellElementalPenetration:0;
+      const spell = (tags.includes('Spell')&&['fire','cold','lightning'].includes(type)?spellElementalPenetration:0)
+        +(type==='cold'&&wavePen?wavePen.value*waveCount:0)
+        +(type==='erosion'?(linkedMechanics.find(m=>m.kind==='curse-penetration')?.value??0)*(elemental+spellElementalPenetration)/100:0);
       const scorch = combatState.scorched ? build.ss14Inputs.theaEvents.scorchResistance : 0;
       return {base,fixed:fixed!==undefined,penetration:penetration[type],spell,scorch,effective:base-scorch-penetration[type]-spell};
     };
@@ -1330,6 +1371,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       if(combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||heroMechanics.some(m=>m.kind==='nether-core-trigger'))
         reasons.push('개별 타격 시각이 필요한 복합 발동과 관측 공격 횟수의 결합은 미지원입니다.');
       targetRate=b?.[strikes.field]*(strikes.perCast?ordinaryRate:1);
+      targetRate=resolveImpactGroup({key:record.sourceRecordKey,b,rate:targetRate,casts:ordinaryRate,
+        links:linkedMechanics,hitChance,reasons,maxBurst,
+        secondaryUnsupported:!!direct.addedDamageSources?.length||luck!==0||pools.length!==1||
+          direct.trace?.some(e=>/maximum|minimum/u.test(e.stat))});
       if(strikes.field==='windStrikes')targetRate*=1+(linkedMechanics.find(m=>m.kind==='gale-frequency')?.value??0)/100;
       if(strikes.field==='windStrikes')targetRate*=1+(globalLinks.find(m=>m.kind==='in-gale-speed')?.value??0)/100;
       if(strikes.field==='sentryStrikes')targetRate*=1+(linkedMechanics.find(m=>m.kind==='sentry-frequency')?.value??0)/100;
@@ -1343,6 +1388,39 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       }
       if(targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
     }
+    if(record?.sourceRecordKey==='Hounds_Fangs'){
+      const window=linkedMechanics.find(m=>m.kind==='fang-window');
+      const elite=linkedMechanics.find(m=>m.kind==='fang-elite');
+      if(window&&window.value!==b?.fangForm)reasons.push('충전 전환 시간과 송곳니 형태가 일치하지 않습니다.');
+      if(b?.fangForm===1){
+        if(direct.addedDamageSources?.length)reasons.push('대형 송곳니의 추가 대미지 효율 미지원');
+        if(elite&&!elite.value)reasons.push('대형 송곳니가 적중할 수 있는 강적을 선택하세요.');
+        targetRate*=1+(elite?.value??0)/100;
+      }
+    }
+    if(record?.sourceRecordKey==='Blazing_Meteor'&&b?.ashHits>0){
+      if(direct.addedDamageSources?.length||luck!==0||pools.length!==1||combat||heroRate||burstRate||hitChance!==100
+        ||direct.trace?.some(e=>/maximum|minimum|projectile-damage/u.test(e.stat)))
+        reasons.push('재 폭발의 별도 계수·적중 순서 미지원');
+      else targetRate*=1+b.ashHits*(431+646)/(322+483);
+    }
+    const medium=linkedMechanics.find(m=>m.kind==='direct-trigger');
+    if(medium){
+      if(combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||hasDot||sequence||strikes||shotgun.hits>1
+        ||heroMechanics.some(m=>m.kind==='nether-core-trigger')||b?.repeatHits>0||cascadeHits>0)
+        reasons.push('촉발체와 다른 발동의 중복 적중 순서 미지원');
+      if(medium.manual===undefined&&ordinaryRate>0)
+        reasons.push('촉발체만 사용할 때 직접 시전 시간 배분을 0%로 선택하세요.');
+      if(medium.autoUse&&medium.value>basis?.rate+1e-8)
+        reasons.push('자동 사용 횟수가 현재 공격·시전 속도를 초과합니다.');
+      if(medium.burst){
+        if(!eligibleBurst||maxBurst<=0)reasons.push('매직 버스트가 가능한 스킬과 최대 중첩이 필요합니다.');
+        if(medium.value>burstSpeed*burstMore/2+1e-8)reasons.push('실제 발동 횟수가 매직 버스트 완충 속도를 초과합니다.');
+        if(medium.value>0)burstUsers++;
+      }
+      targetRate*=1+(medium.manual??0)/100;
+    }
+    const triggeredDps=medium?hit*medium.value*(1+medium.bonus/100)*(medium.burst?(1+maxBurst)*burstHitMore:1):0;
     const manualDps = ordinaryHit * shotgun.multiplier * targetRate;
     // The activating manual cast also receives Spell Burst-only damage.
     const burstDps = burstHit * shotgun.multiplier * burstRate * burstHitMore * waxBurstMultiplier;
@@ -1357,7 +1435,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       else if(!finite(critical))reasons.push('폭열의 크리티컬 확률을 확인하세요.');
       else blastRepeats=ordinaryRate*(hitChance/100)*(critical/100)*(direct.blastHitChance/100);
     }
-    const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : blastRepeats);
+    const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : blastRepeats)+triggeredDps;
     const heroDps = hit * shotgun.multiplier * heroRate * burstHitMore;
     let dotDps = 0, lightningDotDps = 0, lightningReapingDps = 0, frostDps = 0, frostActiveDps = 0;
     const damageByType={}, persistentByType={};
@@ -1571,6 +1649,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       ...(dotWindows && {dotWindows}),
       ...(fissureResult && {fissure:fissureResult}),
       ...(strikes&&{observedStrikes:{field:strikes.field,targetRate}}),
+      ...(medium&&{activation:{rate:medium.value,bonus:medium.bonus,dps:reasons.length?null:round(triggeredDps)}}),
       ...(sequence&&{sequence}),
       ...(!reasons.length && pools.length && !weaponHands && { hitBreakdown:{
         mitigatedMean:round((min+max)/2*takenMultiplier),

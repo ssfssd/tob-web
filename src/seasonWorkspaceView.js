@@ -462,6 +462,11 @@ export function renderFixedNumbedField(build,report,value) {
     && !relevantDps)return '';
   return renderSeasonDpsField('enemy:numbedStacks',SEASON_DPS_ENEMY_FIELDS.numbedStacks,value??'','전투 조건');
 }
+export function seasonDpsInputRows(report){
+  const sentries=report.components.filter(c=>c.category==='skills').flatMap(c=>(c.calculations??[])
+    .filter(e=>e.mechanics?.some(m=>m.utility==='thunderlight')).map(e=>({id:c.id,rowIndex:e.rowIndex})));
+  return [...report.coupledSkills.rows,...sentries];
+}
 function dpsControls(document, report, formValues, showDummy = false, {skillRows}={}) {
   const build = document.targetBuild;
   const input = document.targetBuild.ss14Inputs.dps;
@@ -469,7 +474,7 @@ function dpsControls(document, report, formValues, showDummy = false, {skillRows
     formValues[`dps-input:${key}`] ?? value ?? "", "SS14 DPS", limits);
   const targetInputs=`<fieldset><legend>대상</legend>${Object.keys(SEASON_DPS_ENEMY_FIELDS).filter(key=>key!=='numbedStacks').map(key => field(`enemy:${key}`, seasonDpsEnemyFieldDefinition(build,key), input?.enemy?.[key])).join("")}
     ${renderFixedNumbedField(build,report,formValues['dps-input:enemy:numbedStacks']??input?.enemy?.numbedStacks)}</fieldset>`;
-  const skillInputs=report.coupledSkills.rows.filter(row=>!skillRows||skillRows.includes(row.rowIndex)).map(r=>{
+  const skillInputs=seasonDpsInputRows(report).filter(row=>!skillRows||skillRows.includes(row.rowIndex)).map(r=>{
     const entry=report.components.filter(c=>c.category==='skills').flatMap(c=>c.calculations??[]).find(c=>c.rowIndex===r.rowIndex);
     const dpsRow=report.fullDps.rows.find(row=>row.rowIndex===r.rowIndex);
     const minionMaximum=dpsRow?.minionMaximum;

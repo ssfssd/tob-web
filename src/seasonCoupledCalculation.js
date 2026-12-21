@@ -57,7 +57,7 @@ export const seasonDpsSpecialStat = stat => outsideScope.has(stat) && /lucky|pen
   && !stat.startsWith("critical_") && !SEASON_MINION_STATS.has(stat);
 export const seasonDirectDamageStat = stat => Object.hasOwn(damageStats, stat);
 
-export function calculateSeasonCoupledSkills(components, skills, componentProjection = { effects: [], rows: [] }, build = {}, {mana:maxMana,sealedMana,life:maxLife} = {}) {
+export function calculateSeasonCoupledSkills(components, skills, componentProjection = { effects: [], rows: [] }, build = {}, {mana:maxMana,sealedMana,life:maxLife,dexterity} = {}) {
   const gear = components.filter((row) => row.category === "gear").flatMap((row) =>
     (row.calculations ?? []).map(entry => ({ ...entry, itemId: row.id, itemName: row.name })));
   const blockers = [...(componentProjection.globalBlockers ?? [])];
@@ -292,6 +292,16 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         && !(effect.stat === "skill-attack-speed" && !tags.has("attack")) && !(effect.stat === "skill-cast-speed" && !tags.has("spell")))
         .map(effect=>moonStrike&&effect.stat==='skill-spell-damage'?{...effect,stat:'skill-damage'}:effect);
       const applicable=applicableEffects(tags,{observedReaping,core,moonStrike});
+      const threshold=linkedMechanics.find(m=>m.kind==='chain-dex');
+      if(threshold){
+        const bonus=linkedMechanics.find(m=>m.kind==='chain-more');
+        if(!Number.isFinite(dexterity)||!bonus)reasons.push('번개 사슬의 민첩 조건을 확인하세요.');
+        else if(dexterity>=threshold.value)
+          applicable.push({stat:'skill-damage',operation:'more',unit:'percent',value:bonus.value,sourceText:bonus.sourceText});
+      }
+      const large=linkedMechanics.find(m=>m.kind==='large-fireball-more');
+      if(large&&build.ss14Inputs?.dps?.skills?.[entry.rowIndex]?.largeOrb===0)
+        applicable.push({stat:'skill-hit-damage',operation:'more',unit:'percent',value:large.value,sourceText:large.sourceText});
       for(const link of linkedSupports){
         const shell=link.mechanics?.find(m=>m.kind==='single-shell');
         if(shell)applicable.push({stat:'cooldown',operation:'set',unit:'seconds',value:shell.value,sourceText:shell.sourceText});

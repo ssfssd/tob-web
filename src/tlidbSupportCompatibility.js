@@ -72,6 +72,21 @@ export function getCurrentTlidbSupportCompatibility(item, { season = CURRENT_SEA
 
   function parseAllowedBody(rawBody) {
     const body = rawBody.replace(/[.]$/u, "").trim();
+    if(season==='SS14'&&item.tlidbText?.en?.sourceRecordKey?.startsWith('Activation_Medium_')){
+      const list=body.match(/^(Empower, Defensive, Restoration, Curse, (?:Mobility, )?(?:Warcry, )?and Elixir) Skills$/u);
+      if(list){
+        for(const tag of list[1].replace(', and ', ', ').split(', '))requiredTagGroups.push([...SUPPORT_TAG_GROUPS[tag]]);
+        return true;
+      }
+      const types=body.match(/^(Attack Skills and Spell|Attack|Spell) Skills that deal damage$/u);
+      if(types){
+        for(const type of types[1].split(' Skills and '))requiredTagGroups.push([...SUPPORT_TAG_GROUPS[type]]);
+        requiresDamage=true;return true;
+      }
+      if(body==='Spell Skills that deal damage or skills that can activate Spell Burst'){
+        requiredTagGroups.push(['spell'],['can_activate_spell_burst']);requiresDamage=true;return true;
+      }
+    }
     if (/^any skills?$/iu.test(body)) return true;
     if (/^skills that deal damage$/iu.test(body)) {
       requiresDamage = true;
