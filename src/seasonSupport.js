@@ -266,7 +266,10 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       parsed.effects.push({stat:'supported-skill-damage',operation:'more',unit:'percent',value:20,sourceText:supportLevelFiveDamage});
   };
   if (verified && hasLevelFiveDamage && verifiedLevelFiveDamage.has(record.sourceRecordKey)) addLevelFiveDamage();
-  const rule=verified && supportClauseModel(record,parsed.blockers,binding,build);
+  // A channel reset is not a free hit. Without the host's final-strike
+  // observations the isolated card can only expose its tier and level facts.
+  const needsChannelHost=record.sourceRecordKey==='Savage_Charge_Raid_Noble'&&!build?.skills?.active?.[rowIndex]?.skillId;
+  const rule=verified&&!needsChannelHost&&supportClauseModel(record,parsed.blockers,binding,build);
   if(rule) {
     base.conditionControls.push(...rule.controls);
     base.supportFacts=rule.facts;

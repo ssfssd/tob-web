@@ -68,7 +68,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   for(const [index,slot] of slots.entries()) {
     const card=SS14_CARDS_EN.records[slot?.skillId];
     const magus=/^Summon_(?:Frost|Thunder|Rock|Fire)_Magus$/u.test(card?.sourceRecordKey)&&card.season==='SS14';
-    const focus=card?.sourceRecordKey==='Ice_Focus'&&card.season==='SS14';
+    const focus=['Ice_Focus','Thunder_Focus'].includes(card?.sourceRecordKey)&&card.season==='SS14';
     const reserveOnly=magus||focus;
     if(!card||!reserveOnly&&!card.tags?.some(t=>['Aura','Warcry'].includes(t)))continue;
     const aura=card.tags.includes('Aura'),stat=aura?'aura_effect':'warcry_effect';
@@ -128,11 +128,11 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     }
     if(!active){row.inactive.push({reason:'버프 미적용 상태'});continue;}
     if(focus){
-      const m=resolvedText.match(/Activates Focus and gains a buff:\n([\d.]+) % additional Cold Damage\n/u);
-      if(!m)fail(row,'주입의 냉기 대미지 효과 미지원');
+      const m=resolvedText.match(/Activates Focus and gains a buff:\n([\d.]+) % additional (Cold|Lightning) Damage\n/u);
+      if(!m||m[2]!== (card.sourceRecordKey==='Ice_Focus'?'Cold':'Lightning'))fail(row,'주입의 원소 대미지 효과 미지원');
       else {
         const sum=kind=>focusBonuses.filter(x=>x.kind===kind).reduce((n,x)=>n+x.value,0);
-        push(row,'cold_damage',Number(m[1])*(1+sum('focus-buff')/100),'more',m[0]);
+        push(row,m[2].toLowerCase()+'_damage',Number(m[1])*(1+sum('focus-buff')/100),'more',m[0]);
         if(resolvedText.includes('Gains 30 Focus Pts')&&resolvedText.includes('consumes 45 Focus Pts')
           &&resolvedText.includes('Focus Pts gained, up to +200%'))
           row.mechanics.push({kind:'focus-points',perHit:30*(1+Math.min(200,sum('focus-speed'))/100),

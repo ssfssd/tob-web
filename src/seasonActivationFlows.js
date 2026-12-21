@@ -41,8 +41,8 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
     if(!valid)blockers.push(label+' 입력 필요');
     return valid?v:null;
   };
-  const observed=(label,interval)=>{
-    const v=read(0,label+' · 실제 발동 횟수 / 초',interval>0?1/interval:1000);
+  const observed=(label,interval,field=0)=>{
+    const v=read(field,label+' · 실제 발동 횟수 / 초',interval>0?1/interval:1000);
     if(v!==null)fact('관측 발동 빈도',v,'회/초');
     return v;
   };
@@ -77,8 +77,29 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
     }
   }else if(host==='skills-tlidb-com-cn-ring-of-ice'||host==='skills-tlidb-com-cn-overstrike'){
     let bonus=0,interval=known('발동 간격'),manual=known('직접 사용 시 추가 대미지');
-    let label;
-    if(key==='Still_Attack'&&host==='skills-tlidb-com-cn-overstrike'&&known('대상 거리 상한')===25){
+    let label,rateField=0;
+    if(key==='Preparation'&&host==='skills-tlidb-com-cn-ring-of-ice'&&known('준비 간격')>0){
+      // https://tlidb.com/en/Preparation — one use when ready. Ring of Ice
+      // has no cooldown. Other hosts must account for the cooldown queue.
+      add('prepare-cast',known('준비 간격'));
+      fact('스탠바이 발동 빈도',1/known('준비 간격'),'회/초');
+    }else if(key==='Preparation'&&host==='skills-tlidb-com-cn-ring-of-ice'&&base.tier===0&&binding.tier===0
+      &&record.supportTiers?.some(t=>t.tier===0&&t.text.includes('Cooldown Recovery Speed')&&t.text.includes('Duration')&&!t.text.includes('Prepares'))){
+      const rate=observed('T0 촉발체 · 준비 간격 자동 계산 미지원',undefined,6);
+      if(rate!==null)add('direct-trigger',rate,{manual:0,bonus:0});
+    }else if(key==='Tangle'&&host==='skills-tlidb-com-cn-ring-of-ice'&&interval>0
+      &&Number.isFinite(known('추가 대미지'))&&detail.includes('The supported skill is cast as a Spell Tangle')){
+      // https://tlidb.com/en/Tangle — the spell interval drives each active
+      // Tangle. The creation interval is not the spell's hit interval.
+      const count=read(4,'대상에 동시에 부착된 수 (기본 상한 2)',4,true);
+      const uptime=read(5,'부착 유지율 (%)',100);
+      if(count!==null&&uptime!==null){
+        if(!count&&uptime>0)blockers.push('부착 수가 0이면 유지율은 0%여야 합니다.');
+        add('tangle-active',count);
+        add('tangle-uptime',uptime);
+      }
+      more('supported-skill-damage',known('추가 대미지'));
+    }else if(key==='Still_Attack'&&host==='skills-tlidb-com-cn-overstrike'&&known('대상 거리 상한')===25){
       if(slot.supports.some(s=>s?.supportId==='supports-tlidb-com-cn-willpower'))return null;
       const level=known('의지력 레벨');
       const source=Number.isInteger(level)&&willpower(level);
@@ -94,9 +115,15 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
       label='25m 이내 완충 후 실제 매직 버스트 활성화';
       bonus=known('매직 버스트 적중 대미지');
     }else if(key==='Rhythm'||key==='Instruction'){
-      if(!interval||manual===undefined)return null;
+      if(manual===undefined)return null;
       bonus=known('다음 발동 대미지 보너스');
-      label='가장 가까운 대상 '+known('대상 거리 상한')+'m 이내';
+      if(interval>0&&known('대상 거리 상한')>0)label='가장 가까운 대상 '+known('대상 거리 상한')+'m 이내';
+      else if(base.tier===0&&binding.tier===0&&medium&&manual===-80){
+        // Neither T0 row specifies a trigger interval. Never reuse a rate
+        // recorded against the bounded T1–T3 intervals or infer one.
+        label='T0 촉발체 · 간격 자동 계산 미지원';
+        rateField=3;
+      }else return null;
     }else if(key==='Track'&&interval){
       label='고정한 대상 한 명 · '+known('대상 거리 상한')+'m 이내';
     }else if(key==='Motionless'&&detail.includes('nearest enemy within 25m while standing still')){
@@ -114,10 +141,12 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
       }
       label='가장 가까운 대상 '+known('대상 거리 상한')+'m 이내';
     }else return null;
-    const rate=observed(label,interval);
-    if(rate!==null&&Number.isFinite(bonus))add('direct-trigger',rate,{bonus,manual,
-      burst:key==='Burst_Activation',autoUse:['Motionless','Root_Attack','Still_Attack'].includes(key)});
-    else if(!blockers.length)issues('촉발체의 추가 대미지 수치 미지원');
+    if(label){
+      const rate=observed(label,interval,rateField);
+      if(rate!==null&&Number.isFinite(bonus))add('direct-trigger',rate,{bonus,manual,
+        burst:key==='Burst_Activation',autoUse:['Motionless','Root_Attack','Still_Attack'].includes(key)});
+      else if(!blockers.length)issues('촉발체의 추가 대미지 수치 미지원');
+    }
   }else return null;
   return {...base,mechanics,effects,conditionControls:controls,supportFacts:facts,unsupportedReason:undefined,blockers};
 }

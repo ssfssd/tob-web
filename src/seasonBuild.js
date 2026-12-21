@@ -346,8 +346,11 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
   const gearEffects = components.filter(c => c.category === "gear").flatMap(c => c.calculations ?? []).flatMap(entry=>
     validSeasonGearEffects(entry).map(effect=>({...effect,path:`gear.slots.${entry.slotIndex}`})));
   const gearNumbedEffect=netherSum(gearEffects.filter(e=>e.operation==='add_percent'&&e.unit==='percent'&&e.value>=0),"numbed_effect");
+  const spikeNumbed=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+    .filter(c=>!c.blockers.length).flatMap(c=>c.mechanics??[]).filter(m=>m.kind==='spike-numbed');
   const componentProjection = projectSeasonComponents(build, {
-    gearSealCompensation: netherSum(gearEffects, "sealed_mana_compensation"), gearLevelEffects: gearEffects, gearNumbedEffect,
+    gearSealCompensation: netherSum(gearEffects, "sealed_mana_compensation"), gearLevelEffects: gearEffects,
+    gearNumbedEffect:gearNumbedEffect+(spikeNumbed.length===1?spikeNumbed[0].value:0),
   });
   for(const component of components.filter(c=>c.category==='skills')) {
     const buffs=componentProjection.rows.filter(r=>r.itemId===component.id&&Number.isInteger(r.buffSkill));

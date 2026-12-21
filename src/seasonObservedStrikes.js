@@ -1,6 +1,30 @@
 // Observations describe attacks reaching ONE target before the hit roll.
 // Cast rate and mana cost remain separate. No propagation to other targets.
 export const observedStrikeFields={
+  focusDistance:{label:'주입을 획득한 이동 거리 / 초 (m)',min:0,max:1000},
+  focusAttacks:{label:'이동 스킬을 제외한 공격 사용 횟수 / 초',min:0,max:100},
+  focusTriggers:{label:'대상에 닿은 번개의 주입 발동 횟수 / 초 (후속타 제외)',min:0,max:100},
+  spikeWaves:{label:'한 번에 같은 적에 닿는 얼음 가시 웨이브 수',min:1,max:7,integer:true},
+  hammerHits:{label:'첫 강타도 같은 적에게 적중',min:0,max:1,integer:true,choices:[[0,'아니요'],[1,'예']]},
+  hammerExplosions:{label:'같은 적에 닿은 폭발 수 (투사체 직접 적중 제외)',min:0,max:9,integer:true},
+  hammerShots:{label:'같은 적에 닿은 투사체 수 (폭발 제외)',min:0,max:3,integer:true},
+  shadowContacts:{label:'본체 외에 같은 대상에 적중한 그림자 수',min:0,max:100,integer:true},
+  demolishCharge:{label:'이번 공격에서 파괴 충전 소모',min:0,max:1,integer:true,choices:[[0,'미소모'],[1,'소모']]},
+  comboChain:{label:'콤보 연속 사용 조건',min:0,max:1,integer:true,choices:[[0,'중단·다른 대상 포함 (미지원)'],[1,'시작기 2회와 피니시 1회 모두 같은 적에 적중']]},
+  tideWaves:{label:'대상에 닿는 급류 분출 횟수 / 초 (시전 속도 반영 후)',min:0,max:100},
+  slowStacks:{label:'적중 직전 대상의 감속 중첩',min:0,max:5,integer:true},
+  coldTorrents:{label:'한 번 분출할 때 같은 적에 닿는 급류 수',min:1,max:4,integer:true},
+  slashShare:{label:'실제 공격 중 슬래시 비율 (%)',min:0,max:100},
+  bladeBursts:{label:'슬래시 1회에 같은 적에게 추가 적중한 폭발 수',min:0,max:100,integer:true},
+  torrentContacts:{label:'슬래시 1회에 같은 적에 닿은 화염 수',min:1,max:100,integer:true},
+  torrentArea:{label:'스킬 범위 보너스 (%)',min:0,max:10000},
+  chargeContacts:{label:'채널링 중 대상에 닿는 돌진 횟수 / 초 (마지막 타격 제외)',min:0,max:100},
+  finishRate:{label:'최대 중첩에서 대상에 닿는 마지막 타격 / 초',min:0,max:100},
+  chargedFinish:{label:'마지막 타격에 파괴 충전 소모',min:0,max:1,integer:true,choices:[[0,'미소모'],[1,'소모']]},
+  pummelRate:{label:'채널링 종료 시 대상에 닿는 강타 횟수 / 초',min:0,max:100},
+  pummelStacks:{label:'강타 시 채널링 중첩 수',min:0,max:5,integer:true},
+  pummelCharged:{label:'강타 시 파괴 충전 소모',min:0,max:1,integer:true,choices:[[0,'미소모'],[1,'소모']]},
+  fieldContacts:{label:'생성된 전기장 하나당 대상에 닿는 횟수',min:0,max:100,integer:true},
   cloudHits:{label:'모든 구름에서 대상에 닿는 공격 / 초 (유지 시간·중첩 갱신 반영)',min:0,max:1000},
   sparkHits:{label:'원래 투사체 한 발이 대상에 닿은 횟수',min:0,max:100,integer:true},
   chainCurses:{label:'사슬 적중 직전 대상에게 걸린 저주 수',min:0,max:100,integer:true},
@@ -53,6 +77,85 @@ export const observedStrikeFields={
 
 const channelBonus='This skill 21.5 % additional damage for every +1 additional Max Channeled Stack(s)';
 const profiles={
+  Thunder_Focus:{field:'focusTriggers',checks:['focusDistance','focusAttacks'],lines:[
+    'For every 2 m moved, the skill gains 5 Focus Pts',
+    'After this skill reaches 100 Focus Pts, using a non-Mobility Attack Skill will consume 100 Focus Pts and trigger this skill in front of you']},
+  Thunder_Spike:{field:'shadowContacts',pair:[277],lines:[
+    "When the skill's Shadow Strike True Body hits an enemy, it inflicts 1 stack of Numbed on enemies within 1000 m of the enemy hit. Interval: 1 s",
+    "100 % of the increase or decrease on Skill Area is also applied to the Tracking Area of this skill's Shadows , up to 100 %"]},
+  Hammer_of_Ash:{field:'hammerHits',checks:['hammerExplosions','hammerShots','demolishCharge'],pair:[369],lines:[
+    "Projectile Quantity of this skill +2",
+    "Projectiles fired by this skill cannot Penetrate , Jump , or Return",
+    "The skill gains Demolisher Charge once every 3 s.",
+    "+215 % additional Hit Damage when the skill consumes Demolisher Charge",
+    "The skill's Shotgun Effect falloff coefficient is 70%."]},
+  Frost_Impact:{field:'spikeWaves',checks:['demolishCharge'],pair:[264],lines:[
+    "+30% additional Hit Damage (multiplies) for each wave of Ice Spikes.",
+    "+20% additional Skill Area for each wave of Ice Spikes.",
+    "This skill's Demolisher Charge Recovery Speed bonuses are also applied to Ice Spike generation interval.",
+    "This skill gains 1 Demolisher Charge",
+    "every 3 s.Converts 100 % of the skill's Physical Damage to Cold Damage",
+    "In any situation, when inflicting Freeze , if this skill doesn't have Demolisher Charge , it immediately gains Demolisher Charge . Interval: 3 s"]},
+  Crescent_Slash:{field:'comboChain',pair:[502,83,100],lines:[
+    '-25 % additional damage when this skill is triggered',
+    'Combo Finisher: Unleashes 3 sword slashes forward, dealing 100% Weapon Attack Damage.',
+    "+3 % Skill Area for this skill's Combo Starter per 1 Combo Point(s)",
+    "Deals 6 hit(s) of damage in total",
+    "-40 % additional Attack Speed for the Combo Starter 2 of this skill",
+    "When the Combo Starter of this skill hits, gains 1 stacks of Moon Halo",
+    "Deals an additional hit of damage for every Combo Point consumed, up to 4 additional hit(s)",
+    "-40 % additional Attack Speed for the Combo Finisher of this skill",
+    "+5 % Skill Area for this skill's Combo Finisher for every 1 Combo Point(s) consumed",
+    "+30 % Combo Finisher Amplification for this skill"]},
+  Tidewell:{field:'tideWaves',bonus:'terraCharges',checks:['slowStacks','coldTorrents'],lines:[
+    '+26 % additional damage for the skill for every Terra Charge consumed',
+    "Water Area: Inflicts Slow on enemies within every 1.5s",
+    "This skill deals +5 % additional Hit Damage to an enemy for every stack of Slow that enemy has",
+    "Erupts every 0.8 s. This interval is affected by Cast Speed",
+    "Each eruption fires 2 Torrent(s)",
+    "This skill's Shotgun Effect falloff coefficient is 70%",
+    "The maximum stacks of Terra Charge are 1",
+    "Gain 1 stack of Terra Charge per 0.5 s"]},
+  Serpent_Beam:{field:'comboChain',lines:[
+    "When defeating an enemy, this skill spreads Serpent Bind from the enemy to other enemies within 5 m",
+    "-15% Attack Speed, Cast Speed, and Movement Speed for the enemy on hit for 2 s",
+    "On hit, spreads the Serpent Bind from the target to other enemies within 5 m",
+    "This skill can refract 3 time(s) in its base state",
+    "+1 additional refraction(s) for this skill's Combo Starters per +1 Beam(s)",
+    "Deals damage to the target and all other enemies that have Serpent Bind",
+    "-33 % additional Cast Speed for the Combo Finisher of this skill",
+    "+30 % Combo Finisher Amplification for this skill",
+    "The Beam Quantity of this skill is not affected by the number of Beams"]},
+  Savage_Charge:{field:'chargeContacts',checks:['finishRate','chargedFinish'],pair:[57,570],lines:[
+    "When consuming Demolisher Charge , this skill deals +90% additional Hit Damage.",
+    "The skill gains Demolisher Charge once every 3 s.",
+    "+12 % Skill Area per channeled stack",
+    "The character will be forced to move forward when channeling the skill.",
+    "You can pass through enemies while channeling this skill"]},
+  Icy_Blade:{field:'slashShare',checks:['bladeBursts'],pair:[142,213],lines:[
+    "+100 % chance to grant 1 Steep Strike attempt(s) when this skill hits a Frozen enemy. Interval: 0.01s",
+    "The skill's Shotgun Effect falloff coefficient is 70%.",
+    "+100 % chance for this skill to gain 1 Steep Strike attempt(s) upon inflicting Freeze in any situation"]},
+  Charged_Pummel:{field:'pummelRate',checks:['pummelStacks','pummelCharged','fieldContacts'],pair:[438,22],lines:[
+    "When consuming Demolisher Charge , 70% additional Hit Damage for the Pummel per channeled stacks.",
+    "Each channeled stack grants +0.2 s Electric Field Duration.",
+    "The Electric Field deals damage once every 0.3 s",
+    "The skill gains Demolisher Charge once every 3 s.",
+    "Movement is not restricted when the skill is being channeled"]},
+  Focused_Slash:{field:'slashShare',checks:['shotFervor','fervorBonus'],pair:[154,308],lines:[
+    "Gains Fervor when this skill hits"]},
+  Berserking_Blade:{field:'slashShare',pair:[210,421],lines:[
+    "The skill has a 50 % chance to obtain an additional stack of buff upon hitting an Elite with Steep Strikes",
+    "This skill 2.5 % Skill Area for each stack of buff",
+    "Grant a stack of buff when this skill defeats an enemy or hits an Elite"]},
+  Flame_Slash:{field:'slashShare',checks:['torrentContacts','torrentArea'],pair:[346],lines:[
+    "For every 115% Area bonus for this skill, the number of fire torrents +2.",
+    "For every 115% Area bonus for this skill, the distance of fire torrents +30%.",
+    "The damage from multiple fire torrents can be stacked.",
+    "This skill's Shotgun Effect falloff coefficient is 50%"]},
+  Whirlwind:{field:'slashShare',pair:[199,398],lines:[
+    "Movement is not restricted when the skill is being channeled.",
+    "At max channeled stacks, there's a chance to deal damage to enemies in a large area. The chance is equal to the skill's Steep Strike chance."]},
   Thundercloud:{field:'cloudHits',lines:['Thundercloud Duration +2.5 s for every stack.',
     'Thundercloud attacks up to 3 targets.','+1 Jumps for the skill',"Thundercloud's Attack Frequency reaches max at 9 channeled stacks"]},
   Sparkle:{field:'sparkHits',perCast:true,lines:['Projectiles hit once every 0.25s','Projectile Duration: 1.5s']},
@@ -179,6 +282,39 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
   if(!profile||!profile.lines.every(line=>locale.detail.includes(line)))return;
   const {field,perCast,bonus}=profile;
   const lines=new Set(profile.lines);
+  if(field==='spikeWaves'&&!locale.detail.includes('When the skill consumes Demolisher Charge , generates 3 additional waves of Ice Spikes'))return;
+  if(field==='hammerHits'&&(!locale.detail.includes('generates 3 auto-tracing Ember Projectiles, dealing 369% Weapon Attack Damage')
+    ||!locale.detail.includes('Embers cause explosion on hit, dealing 369% Weapon Attack Damage')))return;
+  if(profile.pair){
+    const coefficients=parsed.effects.filter(e=>e.stat==='weapon-attack-damage-coefficient');
+    if(coefficients.length!==profile.pair.length||coefficients.some((e,i)=>e.value!==profile.pair[i]))return;
+    // The first hit establishes the damage pools. The other form is weighted
+    // separately, never as an extra weapon coefficient on every attack.
+    const omit=new Set(['skill-steep-strike-chance']);
+    if(field==='pummelRate')omit.add('electric-field-duration');
+    if(locale.sourceRecordKey==='Berserking_Blade')omit.add('effect-stacks');
+    if(locale.sourceRecordKey==='Focused_Slash'){
+      const line="0.4 % additional damage for this skill for every 1 Fervor Rating . This skill is affected by Fervor Effect";
+      if(!locale.detail.includes(line))return;
+      lines.add(line);
+    }
+    if(field==='slashShare'&&!locale.detail.includes('This skill +20 % Steep Strike chance.'))return;
+    parsed.effects=parsed.effects.filter(e=>!coefficients.slice(1).includes(e)&&!omit.has(e.stat)&&!lines.has(e.sourceText));
+    if(field==='spikeWaves')
+      parsed.effects.push({stat:'skill-cold-damage-conversion',operation:'set',unit:'percent',value:100,
+        sourceDependency:"the skill's Physical Damage",sourceText:"Converts 100 % of the skill's Physical Damage to Cold Damage"});
+  }
+  if(locale.sourceRecordKey==='Serpent_Beam'){
+    if(!locale.detail.includes('Fires a Finisher Fire Beam at an enemy, dealing 403-672 Spell Physical Damage'))return;
+    for(const [end,value] of [['min',403],['max',672]]){
+      const hits=parsed.effects.filter(e=>e.stat==='spell-physical-damage-'+end);
+      if(hits.length!==2||hits.some(e=>e.value!==value))return;
+    }
+    for(const end of ['min','max']){
+      const hits=parsed.effects.filter(e=>e.stat==='spell-physical-damage-'+end);
+      parsed.effects=parsed.effects.filter(e=>e!==hits[1]);
+    }
+  }
   if(locale.sourceRecordKey==='Storm_Field'||locale.sourceRecordKey==='Split_Firebolt'){
     const storm=locale.sourceRecordKey==='Storm_Field';
     const index=storm||!options.combat?.largeOrb?0:2;
@@ -189,6 +325,9 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
       parsed.effects=parsed.effects.filter(e=>e.stat!==stat||e===rolls[index]);
     }
     if(index===2)parsed.missingAddedDamageEffectiveness=true;
+  }
+  if(field==='focusTriggers'){
+    parsed.effects=parsed.effects.filter(e=>!['sealed-mana','skill-lightning-damage'].includes(e.stat));
   }
   if(field==='glacialSpikes'){
     lines.add(profile.lines.slice(1).join('\\n'));

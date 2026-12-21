@@ -1,5 +1,5 @@
 import { SS14_DPS_RULES } from "./data/ss14DpsRules.generated.js";
-import { resolveImpactGroup } from './seasonImpactGroups.js';
+import { comboCycle,resolveImpactGroup } from './seasonImpactGroups.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
@@ -418,6 +418,9 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
   }
   if(slots?.[index]?.supports?.[4]?.supportId==='supports-ss14-current-shadow-swamp-still-water-noble')
     return [...new Set(keys)].filter(k=>!['swampMoved','extraHits'].includes(k));
+  if(slots?.[index]?.supports?.some(s=>['supports-ss14-current-focused-slash-behead-noble',
+    'supports-ss14-current-whirlwind-wind-barrier-magnificent'].includes(s?.supportId)))
+    return [...new Set(keys)].filter(k=>k!=='slashShare');
   return [...new Set(keys)];
 }
 export const seasonDpsRulePins = () => Object.fromEntries(Object.values(SS14_DPS_RULES.pages).filter(p => p.locale === "en").map(p => [p.sourceUrl, p.sourcePageSha256]));
@@ -1002,6 +1005,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const linkedMechanics=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
       .filter(link=>link.rowIndex===direct.rowIndex).flatMap(link=>link.mechanics??[]);
     const skillLucky=linkedMechanics.some(m=>m.kind==='skill-lucky');
+    if(linkedMechanics.some(m=>m.kind==='spike-numbed')&&report.components.filter(c=>c.category==='supports')
+      .flatMap(c=>c.calculations??[]).flatMap(c=>c.mechanics??[]).filter(m=>m.kind==='spike-numbed').length>1)
+      reasons.push('동일한 크리티컬 마취 버프의 중복 적용 미지원');
     const localTaken=linkedMechanics.find(m=>m.kind==='local-damage-taken')?.value??0;
     if(localTaken&&effects.some(e=>e.stat?.endsWith('damage_taken')&&e.operation==='add_percent'))
       reasons.push('받는 대미지 증가 효과를 다른 증가 효과와 합산하는 방식은 미지원입니다.');
@@ -1028,6 +1034,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(b?.chainContact===1&&record?.sourceRecordKey==='Lightning_Shot')reasons.push('첫 화살과 번개의 중복 적중 순서 미지원');
     if(record?.sourceRecordKey==='Blizzard'&&report.coupledSkills.rows.length>1)
       reasons.push('눈보라 디버프를 공유하는 다른 스킬의 적중 시점 미지원');
+    if(['Thunder_Spike','Thunder_Focus'].includes(record?.sourceRecordKey)&&!report.componentProjection.fixedNumbed)
+      reasons.push(FIXED_NUMBED_FIELD.label+'을 입력하세요. 본체 적중 직전의 중첩만 계산합니다.');
     if(record?.sourceRecordKey==='Thundercloud'&&linkedMechanics.some(m=>m.kind==='cloud-numbed')&&!report.componentProjection.fixedNumbed)
       reasons.push('구름 공격 직전 대상의 마취 중첩을 입력하세요. 마취가 없으면 0을 입력하세요.');
     const wavePen=linkedMechanics.find(m=>m.kind==='wave-penetration');
@@ -1037,6 +1045,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(linkedMechanics.some(m=>m.kind==='focus-speed'||m.kind==='focus-buff')&&strikes?.field!=='glacialSpikes')
       reasons.push('이 주입 스킬의 버프와 주입 수치 회복 계산은 미지원입니다.');
     for(const m of entry?.mechanics??[])if(['observed-strikes','strike-bonus','blade-overlap','strike-route'].includes(m.kind)
+      &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind)))
       &&!validValue(SEASON_DPS_SKILL_FIELDS[m.field],b?.[m.field]))reasons.push(SEASON_DPS_SKILL_FIELDS[m.field].label+' 미입력');
     if(entry?.mechanics?.some(m=>m.field==='secondaryKill')&&b?.secondaryKill===1)
       reasons.push('다른 적을 처치한 뒤 추가로 적중하는 공격은 미지원입니다.');
@@ -1148,7 +1157,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       && !(strikes&&!e.affectsCompletion&&['max-channeled-stacks','skill-movement-speed','skill-duration',
         'haunting-terra-duration','nether-terra-duration','sentry-duration','skill-max-terra-quantity'].includes(e.stat)&&e.reason==='non-offensive-dps-effect')
       && !(phaseRoute&&e.stat==='max-channeled-stacks'&&e.reason==='non-offensive-dps-effect'&&!e.affectsCompletion)
-      && !(strikes?.field==='bladeContacts'&&e.stat==='skill-movement-speed'&&!e.affectsCompletion&&e.reason==='tlidb-effect-condition-unmet')
+      && !((strikes?.field==='bladeContacts'||record?.sourceRecordKey==='Whirlwind')&&e.stat==='skill-movement-speed'&&!e.affectsCompletion&&e.reason==='tlidb-effect-condition-unmet')
+      && !(strikes?.field==='chargeContacts'&&e.stat==='supported-skill-movement-speed'&&!e.affectsCompletion&&e.sourceText==='-30 % Movement Speed while channeling the supported skill')
       && !(record?.sourceRecordKey==='Thornfield' && hasDot && !e.affectsCompletion
         && ['thornfield-duration','persistent-physical-duration','self-true-damage-percent-per-second'].includes(e.stat))
       && !(record?.sourceRecordKey==='Frost_Shield' && !e.affectsCompletion
@@ -1208,7 +1218,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     } else if ((reapingRate ?? 0) !== 0 || automaticReap) reasons.push("수확 성공 횟수 입력은 부식 광선에만 적용할 수 있습니다.");
     if (usesReapingTimes && hasDot && !dotWindows && b?.dotUptime !== 0)
       reasons.push(`수확: ${SEASON_DPS_SKILL_FIELDS.dotWindows.label} 미입력`);
-    const tags = record?.tags ?? [];
+    const tags = (record?.tags ?? []).filter(tag=>tag!=='Area'||!linkedMechanics.some(m=>m.kind==='force-steep'));
+    if(linkedMechanics.some(m=>m.kind==='whirlwind-projectile'))tags.push('Projectile');
     const core = build.skills?.active?.[direct.rowIndex]?.supports?.[1]?.supportId === "supports-ss14-clockwork-core";
     const clockworkHero = heroMechanics.some(m => m.kind === 'clockwork-main-only');
     if (clockworkHero && direct.rowIndex === 0 && !core) reasons.push('최후의 존재의 메인 스킬 두 번째 보조 칸에 클락워크 코어를 선택하세요.');
@@ -1350,6 +1361,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(autoNetherBurst){burstActivationRate=0;burstExtraRate=0;}
     if (waxAndWane && (heroRate>0 || autoNetherBurst || overload && hero?.overloads>0 && eligibleBurst))
       reasons.push('달의 운동과 히어로 자동 발동의 매직 버스트 적용 범위를 확인해야 합니다.');
+    const combo=strikes?.field==='comboChain'?comboCycle(record.sourceRecordKey,linkedMechanics,evaluationAttackSpeed(direct.trace),reasons):null;
+    if(!combo&&linkedMechanics.some(m=>/^(starter-|finisher-|combo-)/u.test(m.kind)))
+      reasons.push('해당 스킬의 콤보 시작기와 피니시 계산 미지원');
+    if(combo)manualRate*=3/combo.duration;
     const ordinaryRate = Math.max(0,manualRate-burstActivationRate);
     const burstRate = burstActivationRate+burstExtraRate;
     let waxWeaponShares;
@@ -1372,7 +1387,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         reasons.push('개별 타격 시각이 필요한 복합 발동과 관측 공격 횟수의 결합은 미지원입니다.');
       targetRate=b?.[strikes.field]*(strikes.perCast?ordinaryRate:1);
       targetRate=resolveImpactGroup({key:record.sourceRecordKey,b,rate:targetRate,casts:ordinaryRate,
-        links:linkedMechanics,hitChance,reasons,maxBurst,
+        links:linkedMechanics,hitChance,reasons,maxBurst,combo,
         secondaryUnsupported:!!direct.addedDamageSources?.length||luck!==0||pools.length!==1||
           direct.trace?.some(e=>/maximum|minimum/u.test(e.stat))});
       if(strikes.field==='windStrikes')targetRate*=1+(linkedMechanics.find(m=>m.kind==='gale-frequency')?.value??0)/100;
@@ -1386,7 +1401,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if(b?.splitShells>b?.shellContacts)reasons.push('분열 후 적중 수가 전체 포탄 적중 수를 초과합니다.');
         targetRate-=.5*b?.splitShells*ordinaryRate;
       }
-      if(targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
+      if(strikes.field==='focusTriggers'){
+        if(ordinaryRate>0)reasons.push('자동 발동하는 번개의 주입은 직접 시전 시간 배분을 0%로 선택하세요.');
+      }else if(targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
     }
     if(record?.sourceRecordKey==='Hounds_Fangs'){
       const window=linkedMechanics.find(m=>m.kind==='fang-window');
@@ -1404,7 +1421,28 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         reasons.push('재 폭발의 별도 계수·적중 순서 미지원');
       else targetRate*=1+b.ashHits*(431+646)/(322+483);
     }
-    const medium=linkedMechanics.find(m=>m.kind==='direct-trigger');
+    const media=linkedMechanics.filter(m=>['direct-trigger','tangle-active','prepare-cast'].includes(m.kind));
+    if(media.length>1)reasons.push('서로 다른 자동 발동의 동시 처리 순서 미지원');
+    const medium=media[0]&&{...media[0]};
+    if(medium?.kind==='tangle-active'||medium?.kind==='prepare-cast'){
+      if(record.sourceRecordKey!=='Ring_of_Ice'||entry?.values?.cooldown>0)
+        reasons.push('해당 스킬의 부착·스탠바이 시전 주기 미지원');
+      if(medium.kind==='tangle-active'){
+        const uptime=linkedMechanics.find(m=>m.kind==='tangle-uptime')?.value;
+        medium.value*=basis?.rate*uptime/100;
+        if(!Number.isFinite(medium.value))reasons.push('부착 수와 유지율을 확인하세요.');
+        if(linkedMechanics.some(m=>m.kind==='manual-tangles')){
+          if(!(manualRate>0)&&medium.value>0)reasons.push('부착을 생성할 시전 시간 배분을 선택하세요.');
+          if(manualRate*8+1e-8<uptime/100)reasons.push('기본 부착 지속 시간으로 유지할 수 없는 가동률입니다.');
+          if(!linkedMechanics.find(m=>m.kind==='tangle-direct')?.value)targetRate=0;
+          medium.manual=0;
+        }
+      }else{
+        medium.value=1/medium.value;
+        medium.manual=0;
+      }
+      medium.bonus=0;
+    }
     if(medium){
       if(combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||hasDot||sequence||strikes||shotgun.hits>1
         ||heroMechanics.some(m=>m.kind==='nether-core-trigger')||b?.repeatHits>0||cascadeHits>0)

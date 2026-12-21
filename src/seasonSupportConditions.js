@@ -72,6 +72,56 @@ export function supportClauseModel(record, blockers, binding, build) {
 }
 
 const rules = new Map();
+rule("Frost_Impact_Ice_Cluster_Magnificent",[
+  "@ generates # additional waves of Ice Spikes, but each wave of Ice Spikes no longer additionally increases damage",
+],({mechanic},[waves])=>{
+  mechanic('spike-waves',waves,'추가 웨이브','회');
+  mechanic('flat-waves',1,'웨이브별 증폭 제외','');
+});
+rule("Frost_Impact_Chilling_Surge_Noble",[
+  "Each wave of @'s Ice Spikes no longer additionally increases damage",
+  "-# % additional Ice Spike Interval for @",
+],({mechanic},[loss])=>{
+  mechanic('flat-waves',1,'웨이브별 증폭 제외','');
+  mechanic('spike-interval',-loss,'얼음 가시 간격');
+});
+rule("Hammer_of_Ash_Blast_Quake_Noble",[
+  "@'s Projectiles always Penetrate their targets and cause # additional explosion(s)",
+],({mechanic},[n])=>mechanic('hammer-extra',n,'추가 폭발','회'));
+rule("Serpent_Beam_Twin_Blaze_Noble", [
+  "When casting the Combo Finisher of @, creates a Fire Snake at your side that recasts the finisher once",
+], ({flag,mechanic})=>{
+  mechanic('finisher-recast',flag('재시전한 피니시도 같은 적에 적중'),'피니시 재시전 적중','회');
+});
+
+rule("Savage_Charge_Raid_Noble", [
+  "Triggers Demolisher and removes all channeled stacks if you have Demolisher Charge when @ is at max channeled stacks. Otherwise, removes all channeled stacks",
+  "-# % Movement Speed while channeling @",
+], ({mechanic,fact},[loss])=>{
+  mechanic('demolish-reset',1,'최대 중첩 시 충전 소모','회');
+  fact('채널링 중 이동 속도',-loss);
+});
+
+rule("Charged_Pummel_Connected_Magnificent", [
+  "The bonus to the max channeled stacks of @ is also applied to the min channeled stacks, but the skill's min channeled stacks will not be affected by other bonuses",
+], ({mechanic})=>mechanic('pummel-minimum',1,'최대 중첩 보너스의 최소 중첩 반영', '배'));
+
+rule("Focused_Slash_Behead_Noble", [
+  "Removes the Area tag from @",
+  "@ can now only hit # enemy",
+], ({mechanic},[count])=>mechanic('force-steep',count,'슬래시 단일 대상','명'));
+
+rule("Whirlwind_Endless_Wind_Magnificent", [
+  "Steep Strikes of @ release Wind Blades at enemies within #m instead of dealing damage to enemies around you",
+], ({mechanic,flag},[distance])=>{
+  mechanic('wind-blade',distance,'칼날 발사 거리','m');
+  mechanic('wind-blade-contacts',flag('슬래시 시 '+distance+'m 이내 대상에 칼날이 닿음'),'대상에 닿는 칼날','개');
+});
+
+rule("Whirlwind_Whirling_Blade_Noble", [
+  "@ now has the Projectile tag. Wind Blade Quantity is not affected by Projectile Quantity bonuses",
+], ({mechanic})=>mechanic('whirlwind-projectile',1,'투사체 태그 적용',''));
+
 rule("Split_Shot_Diversion_Magnificent",[
   "@'s Projectiles will aim at different targets in front of you",
 ],({mechanic})=>mechanic('split-targets',1,'단일 대상에 적중하는 투사체 상한','발'));
@@ -535,7 +585,7 @@ rule("Thunder_Spike_Numb_Magnificent", [
   "# % chance to inflict # stack of Numbed on enemies within a #m radius when @'s Shadows hit an enemy",
 ], ({mechanic},[chance,count,distance])=>{
   mechanic('shadow-numbed',chance,distance+'m 이내 마취 '+count+'중첩 확률');
-}, "그림자 적중에 따른 마취 적용 순서 미지원");
+});
 
 rule("Friend_of_Spirit_Magi", [
   "When having at least # type(s) of Spirit Magus at the same time, Origin of Spirit Magus provided by @ +# % Effect",
@@ -595,9 +645,9 @@ rule("Summon_Thunder_Magus_Heavy_Arrow_Noble", [
 
 rule("Thunder_Focus_Tremor_Noble", [
   "For every # Focus Pts consumed by @, @ inflicts # additional stack(s) of Numbed on hit",
-], ({input,fact},[step,gain])=>{
-  fact('적중 시 마취',Math.floor(input('소모한 주입 수치')/step)*gain,'중첩');
-}, "마취 적용 순서 계산 미지원");
+], ({mechanic},[step,gain])=>{
+  mechanic('focus-numbed',gain,'주입 '+step+' 소모당 적중 후 마취','중첩');
+});
 
 rule("Corrosion_Focus_Splash_Noble", [
   "For every +# to Projectile Quantity, @ launches # additional Projectile(s), up to # additional Projectile(s)",
@@ -715,16 +765,16 @@ rule("Iron_Fortification", [
 
 rule("Icy_Blade_Quick_Freeze_Magnificent", [
   "When @'s Steep Strike hits a Frozen enemy, explosions generated deal +# % additional Hit Damage",
-], ({flag,fact},[rate])=>{
-  fact('폭발 추가 적중 대미지',rate*flag('동결 대상에 슬래시 적중'));
-}, "폭발과 선행 적중 분리 계산 미지원");
+], ({flag,mechanic},[rate])=>{
+  mechanic('blade-burst-more',rate*flag('동결 대상에 슬래시 적중'),'폭발 추가 적중 대미지');
+});
 
 rule("Icy_Blade_Hidden_Edge_Noble", [
   "@ cannot obtain Steep Strike attempts with Steep Strike Chance",
   "For every +# % Steep Strike chance, +# % additional Hit Damage for this skill's Steep Strike form",
-], ({percent,fact},[step,rate])=>{
-  fact('슬래시 추가 적중 대미지',rate*Math.floor(percent('슬래시 확률 (%)')/step));
-}, "스킬 형태별 적중 계산 미지원");
+], ({percent,mechanic},[step,rate])=>{
+  mechanic('blade-steep-more',rate*Math.floor(percent('슬래시 확률 (%)')/step),'슬래시 추가 적중 대미지');
+});
 
 rule("Shackles_of_Malice_Defile_Magnificent", [
   "When @ hits a target, +# % additional Curse Effect for the target for #s",
@@ -827,9 +877,9 @@ rule("Blazing_Bullet_Fiery_Blast_Magnificent", [
 
 rule("Deepened_Curse", [
   "Enemies take +# % additional damage if affected by curses inflicted by @ for at least # s",
-], ({flag,fact},[rate,duration])=>{
-  fact('적이 받는 추가 대미지',rate*flag('저주 지속 '+duration+'초 이상'));
-}, "저주 대상별 받는 대미지 계산 미지원");
+], ({flag,mechanic},[rate,duration])=>{
+  mechanic('curse-duration-more',rate*flag('저주 지속 '+duration+'초 이상'),'적이 받는 추가 대미지');
+});
 
 rule("Electrifying_Shot_Multishot_Noble", [
   "For every +#% Double Damage Chance @ has, +#% chance to double Projectile Quantity",
@@ -854,17 +904,18 @@ rule("Precise_Friend_of_Spirit_Magi", [
 rule("Tidewell_Undertow_Noble", [
   "+# erupted Torrent(s) for @ for every # stacks of Terra Charge consumed, up to +#",
   "+# % chance to inflict Slow when @ hits for every # stack(s) of Terra Charge consumed",
-], ({input,fact},[gain,step,max,chance,per])=>{
-  const n=input('소모한 영역 충전 중첩 수');
-  fact('추가 분출 수',Math.min(max,Math.floor(n/step)*gain),'회');
-  fact('감속 확률 증가',Math.floor(n/per)*chance);
-}, "추가 분출 적중 계산 미지원");
+], ({mechanic},[gain,step,max,chance,per])=>{
+  mechanic('torrent-gain',gain,'추가 급류','개');
+  mechanic('torrent-step',step,'추가 급류에 필요한 대지 충전','회');
+  mechanic('torrent-limit',max,'추가 급류 상한','개');
+  mechanic('slow-per-charge',chance/per,'대지 충전당 감속 확률');
+});
 
 rule("Focused_Slash_Tranquility_Magnificent", [
   "While standing still, Fervor's bonus to @ additionally +# % every #s, up to # time(s). When moving, loses this bonus",
-], ({input,fact},[rate,seconds,max])=>{
-  fact('전의 추가 효과',rate*input('정지 '+seconds+'초당 중첩 수',max));
-}, "전의 효과 환산 미지원");
+], ({input,mechanic},[rate,seconds,max])=>{
+  mechanic('fervor-standing',rate*input('정지 '+seconds+'초당 중첩 수',max),'전의 추가 효과');
+});
 
 rule("Storm_Field_Conduction_Noble", [
   "+# to the max targets hit by @'s electric current",
@@ -999,11 +1050,11 @@ rule("Summon_Grim_Phantom_Spur_Magnificent", [
 rule("Serpent_Beam_Inferno_Magnificent", [
   "+# % Spread Radius for Combo Starter # for each time @ casts a Combo Finisher recently. Stacks up to # time(s)",
   "+# % additional Hit Damage for Combo Finishers for each time @ casts a Combo Finisher recently. Stacks up to # time(s) (multiplies)",
-], ({input,fact},[radius,starter,max,rate,cap])=>{
+], ({input,fact,mechanic},[radius,starter,max,rate,cap])=>{
   const n=input('최근 콤보 피니시 사용 중첩',cap);
   fact('시작기 '+starter+' 확산 반경',radius*Math.min(n,max));
-  fact('마무리 추가 적중 대미지',compound(rate,n));
-}, "연속기 단계별 대미지 분리 계산 미지원");
+  mechanic('finisher-hit-more',compound(rate,n),'마무리 추가 적중 대미지');
+});
 
 rule("Arrow_Einherjar_Arrowstorm_Magnificent", [
   "+# Base Projectile Quantity when the Sentries deployed by @ reach max buffs",
@@ -1058,8 +1109,9 @@ rule("Howling_Gale_Furious_Sweep_Noble", [
 rule("Whirlwind_Wind_Barrier_Magnificent", [
   "When @ is channeled, +# % chance to avoid damage for every channeled stack, up to # time(s)",
 ], ({mechanic,input},[rate,max])=>{
+  mechanic('no-steep',1,'슬래시 중지','');
   mechanic('avoid-damage',rate*input('채널링 중첩 수',max),'대미지 회피 확률');
-}, "슬래시 제거 후 공격 형태 계산 미지원");
+});
 
 rule("Haunting_Abomination_Ravage_Magnificent", [
   "When @ deals Area Damage, if Spell Burst is at max stacks, you can consume Spell Burst . +# % additional Hit Damage for this Area Damage for each stack consumed",
@@ -1513,7 +1565,7 @@ rule("Savage_Charge_Bulldoze_Magnificent", [
 ], ({fact},[start,end,seconds])=>{
   fact('채널링 시작 시 이동 속도',start);
   fact('감쇠 시간',seconds,'초');
-}, "이동 속도 감쇠 곡선 미지원");
+});
 
 rule("Hounds_Fangs_Sharp_Teeth_Magnificent", [
   "No longer fires Massive Fangs when Bite Charge reaches # stacks or higher",
@@ -1533,11 +1585,11 @@ rule("Hounds_Fangs_Volley_Noble", [
 
 rule("Haunting_Abomination_Hail_Mary_Noble", [
   "@ no longer deals damage once at intervals. Instead, it launches # additional high-damage Batter for every stack of Terra Charge consumed when cast. Batter deals +# % additional Hit Damage. Batter Interval: #s",
-], ({input,fact},[qty,rate,delay])=>{
-  fact('발생 횟수',qty*input('시전 시 소모한 영역 충전 중첩'),'회');
-  fact('추가 적중 대미지',rate);
-  fact('공격 간격',delay,'초');
-}, "연속 타격 순서 계산 미지원");
+], ({mechanic},[qty,rate,delay])=>{
+  mechanic('batter-count',qty,'소모한 대지 충전당 추가 공격','회');
+  mechanic('batter-more',rate,'추가 적중 대미지');
+  mechanic('batter-delay',delay,'공격 간격','초');
+});
 
 rule("Summon_Spider_Tank_Spider_Egg_Noble", [
   "After Minions summoned by @ activate Self-Destruct Protocol and self-destruct, they will split into # part(s) and explode again upon landing. The Quantity is affected by Split Quantity",
@@ -1558,7 +1610,7 @@ rule("Charged_Pummel_Charge_Reduction_Noble", [
   "Gains a buff when @ is at max channeled stacks: Demolisher Charge is instantly restored the next # times the skill consumes it.",
 ], ({input,fact},[count])=>{
   fact('즉시 회복 잔여 횟수',count-input('최대 중첩 후 충전 소모 횟수',count),'회');
-}, "즉시 회복과 다음 충전 순서 미지원");
+});
 
 rule("Fallen_Star_Starfall_Noble", [
   "Gains # stack of Charge when @ hits. At # Charge stack(s), @ casts an additional wave of Starfall",
@@ -1760,11 +1812,11 @@ rule("Thunder_Focus_Overflow_Noble", [
   "+# Focus Pts required to trigger @",
   "+# Max Focus Pts for @",
   "After a Thunderstrike generated by @ hits the enemy, it hits the enemy again after # s",
-], ({fact},[max,cost,delay])=>{
+], ({fact,mechanic,flag},[cost,max,delay])=>{
   fact('최대 주입 수치 증가',max,'');
-  fact('발동 소모량 증가',cost,'');
-  fact('후속 적중 지연',delay,'초');
-}, "주입 소모와 후속 적중 순서 미지원");
+  mechanic('focus-threshold',cost,'발동에 필요한 주입 수치 변화','');
+  mechanic('focus-repeat',flag(delay+'초 뒤 같은 적에게 다시 적중'),'추가 적중','회');
+});
 
 rule("Summon_Erosion_Magus_Frequent_Quake_Magnificent", [
   "While the Empower Skill of Minions summoned by @ lasts, triggers a Base or Enhanced Skill on the enemy with the highest Rarity within # m every # s. This is determined by the Enhanced Skill chance",
@@ -1861,9 +1913,16 @@ rule("Ice_Focus_Permafrost_Magnificent", [
 
 rule("Manifold_Entanglement", [
   "Creates Tangles equal to Max Tangle Quantity when you use @",
-], ({input,fact},[])=>{
-  fact('생성하는 부착 수',input('최대 부착 수량'),'개');
-}, "동시 부착의 적중 주기 미지원");
+], ({input,percent,mechanic,block,flag},[])=>{
+  const max=input('최대 부착 수량 (기본 2)',4);
+  const count=input('대상에 동시에 부착된 수',4);
+  const uptime=percent('부착 유지율 (%)',100);
+  if(!max||count>max||!count&&uptime>0)block('최대 부착 수량과 대상에 부착된 수·유지율을 확인하세요.');
+  mechanic('tangle-active',count,'활성 부착','개');
+  mechanic('manual-tangles',max,'시전당 생성 수','개');
+  mechanic('tangle-direct',flag('부착 외에 직접 시전도 대상에 적중'),'직접 적중','회');
+  mechanic('tangle-uptime',uptime,'부착 유지율');
+});
 
 rule("Groundshaker_Cripple_Noble", [
   "When the fissure created by @ spreads, inflicts Paralysis on enemies on hit",
@@ -1907,10 +1966,11 @@ rule("Thunder_Spike_Rumbling_Thunder_Noble", [
   "This skill gains the Mobility tag. Charges forward when casting this skill",
   "# % of the bonuses for Movement Speed is also applied to the additional Attack Speed of the skill, up to +# % additional Attack Speed",
   "When @'s Shadow Strike True Body hits an enemy, +# % additional Lightning Damage dealt by the skill to the enemy for # s",
-], ({percent,flag,fact},[transfer,cap,rate,duration])=>{
-  fact('공격 속도 증가',Math.min(cap,percent('이동 속도 보너스 (%)')*transfer/100));
-  fact('해당 대상 추가 번개 대미지',rate*flag('본체 적중 후 '+duration+'초 이내'));
-}, "이동 태그와 본체·그림자 분리 계산 미지원");
+], ({percent,flag,mechanic,effect},[transfer,cap,rate,duration])=>{
+  mechanic('spike-mobility',1,'이동 태그','');
+  effect(Math.min(cap,percent('이동 속도 보너스 (%)')*transfer/100),'supported-skill-attack-speed');
+  effect(rate*flag('본체 적중 후 '+duration+'초 이내'),'supported-skill-lightning-damage');
+});
 
 rule("Summon_Machine_Guard_Dead_Silence_Noble", [
   "When a Minion summoned by @ activates Self-Destruct Protocol , it no longer charges",
@@ -1970,21 +2030,24 @@ rule("Focused_Shot_Power_Bow_Noble", [
 
 rule("Crescent_Slash_Flash_Noble", [
   "The Combo Finisher of @ deals damage # additional time(s) for every +# % Attack Speed. Stacks up to # time(s)",
-], ({percent,fact},[extra,step,max])=>{
-  fact('피니시 추가 적중',Math.min(max,Math.floor(percent('공격 속도 증가량 (%)')/step))*extra,'회');
-}, "콤보 피니시의 실제 적중 순서 미지원");
+], ({mechanic},[extra,step,max])=>{
+  mechanic('combo-extra',extra,'피니시 추가 적중','회');
+  mechanic('combo-speed-step',step,'추가 적중당 공격 속도');
+  mechanic('combo-extra-cap',max,'추가 적중 상한','회');
+});
 
 rule("Crescent_Slash_Rising_Noble", [
   "Changes the Combo Finisher of @ to a massive sword slash that only deals damage once",
   "+# % additional damage for the Combo Finisher of @ for every # Combo Point consumed, stacking up to # time(s)",
   "+# % additional Deterioration Damage for the Combo Finisher of @",
   "When @ casts a Combo Finisher, if it consumes at least # Combo Point(s), that finisher has a # % chance to additionally inflict # stacks of Deterioration",
-], ({input,fact},[rate,step,max,deterioration,threshold,chance,extra])=>{
-  const points=input('소모한 콤보 포인트');
-  fact('피니시 추가 대미지',rate*Math.min(max,Math.floor(points/step)));
+], ({mechanic,fact},[rate,step,max,deterioration,threshold,chance,extra])=>{
+  mechanic('finisher-single',rate/step,'포인트당 피니시 추가 대미지');
+  mechanic('finisher-max',max,'피니시 보너스 상한','중첩');
+  mechanic('combo-deterioration',threshold,'악화 발생에 필요한 포인트','개');
   fact('피니시 추가 악화 대미지',deterioration);
-  fact('악화 '+extra+'중첩 부여 확률',points>=threshold?chance:0);
-}, "콤보·악화 적용 순서 미지원");
+  fact('조건 충족 시 악화 '+extra+'중첩 부여 확률',chance);
+});
 
 rule("Chain_Lightning_Web_of_Lightning_Magnificent", [
   "For every # Jump , @ releases # additional Chain Lightning (does not target the same enemy). Each Chain Lightning can only Jump # time(s)",
@@ -2139,11 +2202,10 @@ rule("Savage_Growth", [
 
 rule("Charged_Pummel_Drastic_Shift_Magnificent", [
   "+# % additional damage and +#% additional Skill Area for the Electric Field per channeled stack when @ consumes Demolisher Charge, but Pummel Damage no longer additionally increases",
-], ({input,fact},[rate,area])=>{
-  const n=input('충전 소모 시 채널링 중첩 수');
-  fact('추가 대미지',n*rate);
-  fact('범위 증가',n*area);
-}, "전기장과 기본 공격 분리 계산 미지원");
+], ({mechanic,fact},[rate,area])=>{
+  mechanic('field-transfer',rate,'중첩당 전기장 추가 대미지');
+  fact('중첩당 전기장 범위 증가',area);
+});
 
 rule("Inexhaustible_Barrage_Bombard_Magnificent", [
   "For every Barrage wave, +# Projectile Quantity for @ when using a gun",
@@ -2223,7 +2285,7 @@ rule("Berserking_Blade_Decimate_Noble", [
   "When @ hits, a target that has less than # % Life is considered to have Low Life",
 ], ({fact},[hp])=>{
   fact('낮은 HP 판정 기준 미만',hp);
-}, "대상 HP에 따른 판정 시점 미지원");
+});
 
 rule("Marked_Rain_of_Arrows_Threads_of_Arrows_Noble", [
   "When using @, there is a chance to double the Projectile Quantity. This chance is equal to the Critical Strike Chance of @",
@@ -2273,15 +2335,22 @@ rule("Summon_Grim_Phantom_Flicker_Noble", [
 
 rule("Serpent_Beam_Barrage_Magnificent", [
   "+# % chance for the Combo Finisher of @ to fire an additional beam per +# Beam(s) (guaranteed to fire multiple beams when above #%)",
-], ({input,fact},[rate,step])=>{
-  fact('추가 광선 확률',Math.floor(input('추가 광선 수')/step)*rate);
-}, "콤보 피니시 추가 광선의 적중 순서 미지원");
+], ({input,mechanic,fact},[rate,step])=>{
+  const chance=Math.floor(input('추가 광선 수')/step)*rate;
+  fact('추가 광선 확률',chance);
+  // Only confirmed same-target hits are counted. No automatic shotgun estimate.
+  const contacts=input('피니시마다 같은 대상에 적중한 추가 광선 수',Math.ceil(chance/100)||0);
+  mechanic('beam-contacts',contacts,'피니시 추가 광선 적중','회');
+});
 
 rule("Flame_Slash_Immediate_Threat_Magnificent", [
   "@ deals more damage to enemies that are closer within # m, dealing up to +# % additional damage to enemies within # m",
-], ({fact},[max,rate,threshold])=>{
+], ({fact,state,effect,block},[max,rate,threshold])=>{
+  const distance=state('적중 대상과의 거리',[threshold+'m 이내',threshold+'m 초과 '+max+'m 미만',max+'m 이상']);
+  if(distance===1)block('중간 거리의 정확한 증가 곡선 미지원');
+  if(distance===0)effect(rate);
   fact(threshold+'m 이내 최대 추가 대미지',rate);
-}, "거리별 대미지 보간 근거 미지원");
+});
 
 rule("Flame_Core_Lone_Vanguard_Magnificent", [
   "@ can only deploy # Sentry(ies)",
@@ -2360,9 +2429,9 @@ rule("Ice_Focus_Shattered_Ice_Magnificent", [
 
 rule("Thunder_Spike_Tremble_Noble", [
   "@ gains a buff on Critical Strike: +# % Numbed Effect for # s",
-], ({flag,fact},[rate,duration])=>{
-  fact('마취 효과',rate*flag('크리티컬 후 '+duration+'초 이내'));
-}, "시간대별 마취 효과 계산 미지원");
+], ({flag,mechanic},[rate,duration])=>{
+  mechanic('spike-numbed',rate*flag('크리티컬 후 '+duration+'초 이내'),'마취 효과');
+});
 
 rule("Multifaceted_Guard", [
   "+# Max Sentries that can be deployed at the same time by @",
@@ -2384,17 +2453,17 @@ rule("Savage_Charge_Infuriate_Magnificent", [
   "# % of the bonus to @'s Attack Speed is also applied to Demolisher Charge Restoration Speed",
 ], ({percent,fact},[rate])=>{
   fact('충전 회복 속도 보너스',percent('공격 속도 증가량 (%)')*rate/100);
-}, "충전 시점에 따른 공격 형태 미지원");
+});
 
 rule("Crescent_Slash_Raid_Magnificent", [
   "+# % additional Attack Speed for the Combo Starter of @",
   "-# % additional Attack Speed for the Combo Finisher of @",
   "+# % additional Hit Damage for the Combo Finisher of @",
-], ({fact},[s,f,v])=>{
-  fact('콤보 시작기 추가 공격 속도',s);
-  fact('콤보 피니시 추가 공격 속도',-f);
-  fact('피니시 추가 적중 대미지',v);
-}, "콤보 순서별 대미지 계산 미지원");
+], ({mechanic},[s,f,v])=>{
+  mechanic('starter-speed-more',s,'콤보 시작기 추가 공격 속도');
+  mechanic('finisher-speed-more',-f,'콤보 피니시 추가 공격 속도');
+  mechanic('finisher-hit-more',v,'피니시 추가 적중 대미지');
+});
 
 rule("Summon_Rock_Magus_Unyielding_Magnificent", [
   "Origin of Spirit Magus provided by @ gains an additional effect: +# % Armor Effective Rate against non-Physical Damage",
@@ -2484,9 +2553,9 @@ rule("Instant_restoration", [
 
 rule("Preparation", [
   "Prepares @ every # s",
-], ({fact},[seconds])=>{
-  fact('준비 주기',seconds,'초');
-}, "준비 효과의 발동 시점 미지원");
+], ({mechanic},[seconds])=>{
+  mechanic('prepare-cast',seconds,'준비 주기','초');
+});
 
 rule("Hyper_Metabolism", [
   "@ gains # Charging Progress every second.",
@@ -2510,15 +2579,15 @@ rule("Charged_Pummel_Electric_Charge_Noble", [
   "+# Max Electric Field Quantity for @",
 ], ({fact},[n])=>{
   fact('최대 개수 증가',n,'개');
-}, "중첩 영역 적중 미지원");
+});
 
 rule("Hammer_of_Ash_Upheaval_Magnificent", [
   "+# % base radius for the explosions of @'s Projectiles",
   "+# % additional Hit Damage for the explosions of @'s Projectiles",
-], ({fact},[radius,rate])=>{
+], ({fact,mechanic},[radius,rate])=>{
   fact('폭발 기본 반경',radius);
-  fact('폭발 추가 적중 대미지',rate);
-}, "투사체와 폭발 적중 분리 계산 미지원");
+  mechanic('hammer-more',rate,'폭발 추가 적중 대미지');
+});
 
 rule("Hammer_of_Ash_Quickfire_Noble", [
   "Ember Projectiles leave a burning Terra on the ground after exploding. The effective speed of Ignite increases by # % for enemies on the burning Terra",
@@ -2608,9 +2677,9 @@ rule("Ground_Divide", [
 
 rule("Focused_Slash_Fervor_Noble", [
   "@'s Steep Strike consumes # Fervor Rating to make the skill deal +# % additional damage",
-], ({flag,fact},[cost,rate])=>{
-  fact('슬래시 추가 대미지',rate*flag('전의 '+cost+' 소모'));
-}, "슬래시 대미지 분리 계산 미지원");
+], ({flag,mechanic},[cost,rate])=>{
+  mechanic('consume-fervor',rate*flag('전의 '+cost+' 소모'),'슬래시 추가 대미지');
+});
 
 rule("Corrosive_Throw_Swift_Strike_Noble", [
   "Buffs gained from Multistrikes of @ also +# % additional Attack Speed for @",
@@ -2640,14 +2709,14 @@ rule("Bombard_Smokescreen_Noble", [
 rule("Berserking_Blade_Sweep_Magnificent", [
   "Doubles the skills buff stack upper limit. Each buff grants # % additional Skill Area for the skill",
 ], ({input,fact},[rate])=>{
-  fact('스킬 범위',input('현재 버프 중첩 수')*rate);
-}, "버프 중첩 상한 결합 미지원");
+  fact('스킬 범위',input('현재 버프 중첩 수',40)*rate);
+});
 
 rule("Berserking_Blade_Rampage_Noble", [
   "# % of the bonuses and additional bonuses to Skill Area is also applied to the skill's additional Steep Strike Damage",
-], ({percent,fact},[rate])=>{
-  fact('슬래시 대미지 증가',percent('스킬 범위 증가량 (%)')*rate/100);
-}, "슬래시 대미지 분리 계산 미지원");
+], ({percent,mechanic},[rate])=>{
+  mechanic('blade-area-more',percent('스킬 범위 증가량 (%)')*rate/100,'슬래시 대미지 증가');
+});
 
 rule("Frost_Spike_Offshoot_Magnificent", [
   "+# Max Frostbite Rating for # s after using @",
@@ -2663,9 +2732,10 @@ rule("Summon_Grim_Phantom_Undercurrent_Noble", [
 
 rule("Serpent_Beam_Torrent_Noble", [
   "-# % additional Hit Damage for the Combo Finisher of @",
-], ({fact},[loss])=>{
-  fact('콤보 피니시 추가 적중 대미지',-loss);
-}, "콤보 피니시 적중 분리 계산 미지원");
+], ({mechanic,flag,block},[loss])=>{
+  mechanic('finisher-hit-more',-loss,'콤보 피니시 추가 적중 대미지');
+  if(flag('이번 피니시로 매직 버스트 발동'))block('피니시의 매직 버스트 중첩 소모와 재시전 순서 미지원');
+});
 
 rule("Flame_Jet_Furnace_Noble", [
   "+# erupted Fire Bomb(s) for @",
@@ -2685,18 +2755,18 @@ rule("Flame_Core_Engage_Noble", [
 rule("Finisher_Combo", [
   "-# % Attack Speed for @'s Combo Starter",
   "+# % additional Hit Damage for the Combo Finisher of @",
-], ({fact},[loss,rate])=>{
-  fact('콤보 시작기 공격 속도',-loss);
-  fact('피니시 추가 적중 대미지',rate);
-}, "콤보 단계별 공격 계산 미지원");
+], ({mechanic},[loss,rate])=>{
+  mechanic('starter-speed',-loss,'콤보 시작기 공격 속도');
+  mechanic('finisher-hit-more',rate,'콤보 피니시 추가 적중 대미지');
+});
 
 rule("Recuperation", [
   "+# Combo Points gained from Combo Starters for @",
   "+# % Combo Finisher Amplification for @",
-], ({fact},[points,rate])=>{
-  fact('콤보 시작기 획득량 증가',points,'포인트');
-  fact('콤보 피니시 증폭',rate);
-}, "콤보 단계별 공격 계산 미지원");
+], ({mechanic},[points,rate])=>{
+  mechanic('starter-points',points,'콤보 시작기 획득량 증가','포인트');
+  mechanic('finisher-amplification',rate,'콤보 피니시 증폭');
+});
 
 rule("Arrow_Einherjar_Fellowship_Noble", [
   "-# % additional Cast Frequency for Sentries deployed by @",
@@ -2728,9 +2798,9 @@ rule("Groundshaker_Wrathful_Vault_Noble", [
 
 rule("Thunder_Focus_Haste_Magnificent", [
   "-# Focus Pts required to trigger @",
-], ({fact},[cost])=>{
-  fact('발동에 필요한 주입 수치 변화',-cost,'');
-}, "주입 발동 주기 미지원");
+], ({mechanic},[cost])=>{
+  mechanic('focus-threshold',-cost,'발동에 필요한 주입 수치 변화','');
+});
 
 rule("Acuteness_Focus_Piercing_Agony_Magnificent", [
   "+# Max Focus Pts for @",
@@ -2776,9 +2846,11 @@ rule("Fallen_Star_Crush_Magnificent", [
 
 rule("Tidewell_Torrent_Magnificent", [
   "When @ erupts Torrents, if Spell Burst is at max stacks, you can consume Spell Burst . +# % additional Hit Damage for these Torrents for each stack consumed",
-], ({input,fact},[rate])=>{
-  fact('해당 발동의 추가 적중 대미지',rate*input('소모한 매직 버스트 중첩 수'));
-}, "매직 버스트 소모 시 개별 공격 계산 미지원");
+], ({input,mechanic},[rate])=>{
+  const n=input('분출 때마다 소모한 매직 버스트 중첩 수 (미소모 0)');
+  mechanic('wave-stacks',n,'소모 중첩','개');
+  mechanic('torrent-burst',rate*n,'급류 추가 적중 대미지');
+});
 
 rule("Storm_Field_Thunderclap_Magnificent", [
   "When @ generates Currents, if Spell Burst is at max stacks, you can consume Spell Burst . +# % additional Hit Damage for this Thunderstrike for each stack consumed",

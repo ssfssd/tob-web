@@ -269,6 +269,11 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       if (moonStrike && effects.some(e=>e.effectSource?.stat==='slash_strike_damage'))
         reasons.push('문 스트라이크의 슬래시 전용 대미지 배율은 형태별 적용을 확인해야 합니다.');
       const tags = new Set((record.tags ?? []).map((tag) => tag.toLowerCase()));
+      if(linkedMechanics.some(m=>m.kind==='force-steep'))tags.delete('area');
+      if(linkedMechanics.some(m=>m.kind==='spike-mobility'))tags.add('mobility');
+      if(linkedMechanics.some(m=>m.kind==='whirlwind-projectile'))tags.add('projectile');
+      if(entry.mechanics?.some(m=>m.field==='slashShare')&&effects.some(e=>e.effectSource?.stat==='slash_strike_damage'))
+        reasons.push('슬래시 전용 옵션과 다른 공격 형태의 배율 분리 미지원');
       const core = build.skills?.active?.[entry.rowIndex]?.supports?.some(s => s?.supportId === "supports-ss14-clockwork-core");
       const applicableEffects = (tags,{observedReaping=false,core=false,moonStrike=false}={}) => effects.filter((effect) =>
         (observedReaping || !SEASON_REAPING_STATS.has(effect.effectSource?.stat))
