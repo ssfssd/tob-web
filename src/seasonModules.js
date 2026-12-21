@@ -176,6 +176,11 @@ export function calculateSeasonModule(build, report, entry, profile, effects, va
     if (link.receipt) row.receipts.push(link.receipt);
     if (link.progressionReceipt) row.receipts.push(link.progressionReceipt);
     for (const e of link.effects ?? []) {
+      if(e.stat==='minion-cooldown-recovery-speed'&&e.operation==='more'&&!e.condition&&!e.per&&Number.isFinite(e.value)){
+        // Observed action rates already include recovery. Keep the modifier separate.
+        row.supportRecoveryMultiplier=(row.supportRecoveryMultiplier??1)*(1+e.value/100);
+        continue;
+      }
       if (["minion-damage", "supported-skill-damage", "supported-skill-hit-damage"].includes(e.stat) && !e.condition && !e.per && ["add", "more"].includes(e.operation)) minionEffects.push({ ...e, stat: "damage", operation: e.operation === "add" ? "add_percent" : e.operation });
       else if (!["mana-cost-multiplier", "supported-skill-area", "minion-skill-area"].includes(e.stat)) reasons.push(`모듈 보조 효과 미지원: ${e.sourceText ?? e.stat}`);
     }

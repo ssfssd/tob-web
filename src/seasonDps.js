@@ -385,7 +385,8 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
   if (complexCombat || manualAddedLightningRange(build?.ss14Inputs?.dps?.skills?.[index]) !== undefined)
     keys.push(...Object.keys(ADDED_FIELDS));
   if (entry?.mechanics?.some(m => m.kind === "ice-ring-on-kill")) keys.push("repeatHits");
-  if (entry?.damageCapabilities?.dot || /Persistent [A-Za-z]+ [Dd]amage/u.test(SS14_CARDS_EN.records[id]?.detail ?? "")) {
+  const storm=id==='skills-tlidb-com-cn-ice-focus'&&slots?.[index]?.supports?.[4]?.supportId==='supports-ss14-current-ice-focus-solemn-chill-noble';
+  if (storm || entry?.damageCapabilities?.dot || /Persistent [A-Za-z]+ [Dd]amage/u.test(SS14_CARDS_EN.records[id]?.detail ?? "")) {
     keys.push("dotUptime");
     const bindings = build?.ss14Inputs?.dps?.skills;
     if (id !== wiltingBeamId && !timedFissure(build) && slots?.some((slot, i) => slot?.skillId === wiltingBeamId && bindings?.[i]?.reapingRate > 0))
@@ -401,7 +402,7 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
       const field = frostTerraUptimeField(slot);
       return i !== index && field && bindings[i]?.[field] > 0;
     })) keys.push("dotExclusive");
-  keys.push(...(entry?.mechanics ?? []).map(m => m.kind === 'groundshaker-fissure' && timedFissure(build) ? 'fissureTimes'
+  keys.push(...(entry?.mechanics ?? []).filter(m=>!storm||m.field!=='glacialSpikes').map(m => m.kind === 'groundshaker-fissure' && timedFissure(build) ? 'fissureTimes'
     : m.kind==='voltage-observed-average' ? voltageAverageKey(build,index) : m.field).filter(Boolean));
   if(slots?.[index]?.supports?.[4]?.supportId===VOLTAGE_AFTERWAVE_ID
     && build?.ss14Inputs?.dps?.skills?.[index]?.terraCharges>=VOLTAGE_AFTERWAVE_CHARGES) keys.push('afterwaveOverlap');
@@ -1028,7 +1029,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const skillName=SS14_CARDS.records[direct.id]?.name??'선택 스킬';
     const basis = direct.offenseBasis;
     const closeShot=record?.sourceRecordKey==='Electrifying_Shot'&&linkedMechanics.some(m=>m.kind==='shot-falloff');
-    const strikes=closeShot?{field:'volleyContacts',perCast:true}:entry?.mechanics?.find(m=>m.kind==='observed-strikes');
+    const iceStorm=linkedMechanics.some(m=>m.kind==='ice-focus-dot');
+    const strikes=iceStorm?undefined:closeShot?{field:'volleyContacts',perCast:true}:entry?.mechanics?.find(m=>m.kind==='observed-strikes');
     if(closeShot)for(const key of ['volleyContacts','volleySize'])
       if(!validValue(SEASON_DPS_SKILL_FIELDS[key],b?.[key]))reasons.push(SEASON_DPS_SKILL_FIELDS[key].label+' 미입력');
     if(b?.chainContact===1&&record?.sourceRecordKey==='Lightning_Shot')reasons.push('첫 화살과 번개의 중복 적중 순서 미지원');
@@ -1042,9 +1044,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const waveCount=3+(linkedMechanics.find(m=>m.kind==='extra-waves')?.value??0);
     if(linkedMechanics.some(m=>m.kind==='sentry-frequency')&&strikes?.field!=='sentryStrikes')
       reasons.push('이 보초병의 개별 공격 빈도 계산은 미지원입니다.');
-    if(linkedMechanics.some(m=>m.kind==='focus-speed'||m.kind==='focus-buff')&&strikes?.field!=='glacialSpikes')
+    if(linkedMechanics.some(m=>m.kind==='focus-speed'||m.kind==='focus-buff')&&!iceStorm&&strikes?.field!=='glacialSpikes')
       reasons.push('이 주입 스킬의 버프와 주입 수치 회복 계산은 미지원입니다.');
     for(const m of entry?.mechanics??[])if(['observed-strikes','strike-bonus','blade-overlap','strike-route'].includes(m.kind)
+      &&!(m.field==='glacialSpikes'&&iceStorm)
       &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind)))
       &&!validValue(SEASON_DPS_SKILL_FIELDS[m.field],b?.[m.field]))reasons.push(SEASON_DPS_SKILL_FIELDS[m.field].label+' 미입력');
     if(entry?.mechanics?.some(m=>m.field==='secondaryKill')&&b?.secondaryKill===1)
@@ -1151,8 +1154,11 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       || ["damage-over-time-effect-duration", "frost-terra-duration", "swamp-terra-duration", "persistent-cold-duration", "persistent-erosion-duration", "skill-duration", "supported-skill-duration", "effect-stacks", "max-channeled-stacks"].includes(e.stat) && e.reason === "non-offensive-dps-effect"
       || e.stat === "skill-movement-speed" || e.stat === "added-damage-effectiveness" && e.reason === "added-damage-hit-target-unavailable");
     for (const e of basis?.excluded ?? []) if (!["mana-cost", "mana-cost-multiplier", "supported-skill-mana-cost-to-life", "skill-area", "supported-skill-area"].includes(e.stat) && !observedDotExclusion(e)
+      && !(basis?.moonStrike&&e.stat==='supported-skill-steep-strike-chance'&&e.reason==='non-offensive-dps-effect'&&!e.affectsCompletion)
+      && !(record?.sourceRecordKey==='Frigid_Transmission'&&e.stat==='supported-skill-duration'&&e.reason==='non-offensive-dps-effect'&&!e.affectsCompletion)
+      && !(strikes?.field==='stormStrikes'&&e.stat==='supported-skill-duration'&&e.reason==='non-offensive-dps-effect'&&!e.affectsCompletion)
       && !(e.stat==='supported-skill-knockback-chance' && e.reason==='non-offensive-dps-effect' && !e.affectsCompletion)
-      && !(strikes?.field==='glacialSpikes'&&e.stat==='supported-skill-sealed-mana-compensation'
+      && !((iceStorm||strikes?.field==='glacialSpikes')&&e.stat==='supported-skill-sealed-mana-compensation'
         &&report.componentProjection.rows.some(row=>row.reservationSlot===direct.rowIndex&&!row.blockers.length))
       && !(strikes&&!e.affectsCompletion&&['max-channeled-stacks','skill-movement-speed','skill-duration',
         'haunting-terra-duration','nether-terra-duration','sentry-duration','skill-max-terra-quantity'].includes(e.stat)&&e.reason==='non-offensive-dps-effect')
@@ -1401,13 +1407,53 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if(b?.splitShells>b?.shellContacts)reasons.push('분열 후 적중 수가 전체 포탄 적중 수를 초과합니다.');
         targetRate-=.5*b?.splitShells*ordinaryRate;
       }
-      if(strikes.field==='focusTriggers'){
+      if(strikes.field==='galeHits'){
+        if(hitChance!==100)reasons.push('윈드 슬래시는 전 타격이 적중하는 콤보만 계산합니다.');
+        const recast=linkedMechanics.find(m=>m.kind==='gale-recast')?.value??0;
+        const critLink=linkedMechanics.find(m=>m.kind==='gale-finisher-critical');
+        let finisher=1;
+        if(critLink){
+          const chance=offense?.values.effectiveCriticalChance/100;
+          const cap=linkedMechanics.find(m=>m.kind==='gale-critical-cap')?.value;
+          const bonus=critLink.value*Math.min(cap,b?.galePoints)/100;
+          if(weaponHands||!finite(chance)||!finite(bonus))reasons.push('피니시의 무기별 크리티컬 배율 미지원');
+          else finisher+=chance*critDamage*bonus/(1+chance*(critDamage-1));
+        }
+        targetRate*=2+(1+recast)*finisher*(1+.30*b?.galePoints);
+      }
+      if(strikes.field==='acuteStrikes'){
+        if(ordinaryRate>0)reasons.push('자동 발동하는 서슬의 주입은 시전 시간 배분을 0%로 선택하세요.');
+        if(b?.acuteTrauma===1)reasons.push('서슬의 주입 외상 부여·회복 순서 미지원');
+      }else if(strikes.field==='focusTriggers'){
         if(ordinaryRate>0)reasons.push('자동 발동하는 번개의 주입은 직접 시전 시간 배분을 0%로 선택하세요.');
       }else if(targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
     }
+    if(record?.sourceRecordKey==='Double_Thrusts'){
+      if(!record.detail.includes('thrusts forward twice')||!entry?.mechanics?.some(m=>m.field==='thrustTrauma'))
+        reasons.push('더블 스파이크의 두 타격 원문 미확인');
+      if(b?.thrustTrauma)reasons.push('외상 부여와 두 번째 타격·수확 순서 미지원');
+      if(b?.thrustShadow)reasons.push('추가 그림자의 대상별 적중 횟수 미지원');
+      targetRate*=2;
+    }else if(linkedMechanics.some(m=>m.kind==='extra-shadows'))reasons.push('이 스킬의 추가 그림자 적중 미지원');
+    if(record?.sourceRecordKey==='Gravelshot'){
+      if(b?.gravelForm===2)reasons.push('분열 전후 중복 적중의 감쇠 미지원');
+      if(b?.gravelForm===1)targetRate*=.5;
+    }else if(linkedMechanics.some(m=>m.kind==='split-proc-chance'))reasons.push('이 스킬의 분열 후 적중 계수 미지원');
+    if(record?.sourceRecordKey==='Frigid_Transmission'&&b?.frigidContact===1)reasons.push('출발지와 도착지 중복 적중의 감쇠 미지원');
+    if(linkedMechanics.some(m=>m.kind==='turmoil-interval')&&(burstRate>0||maxBurst>0||combat))
+      reasons.push('매직 버스트 발동 대상과 간격 미지원');
     if(record?.sourceRecordKey==='Hounds_Fangs'){
       const window=linkedMechanics.find(m=>m.kind==='fang-window');
       const elite=linkedMechanics.find(m=>m.kind==='fang-elite');
+      const volley=linkedMechanics.find(m=>m.kind==='fang-volley');
+      const impale=linkedMechanics.find(m=>m.kind==='fang-impale');
+      if(volley){
+        if(b?.fangForm!==0)reasons.push('연속 발사 시 작은 송곳니를 선택하세요.');
+        if(volley.value>1)reasons.push('연속 송곳니가 한 적에게 여러 번 맞을 때의 감쇠 미지원');
+        if(impale&&volley.value>1)reasons.push('연속 발사 중 중첩이 변하는 순서 미지원');
+        targetRate*=volley.value;
+      }
+      if(impale)targetRate*=b?.fangForm===1?1+.10*impale.value:1.08**impale.value;
       if(window&&window.value!==b?.fangForm)reasons.push('충전 전환 시간과 송곳니 형태가 일치하지 않습니다.');
       if(b?.fangForm===1){
         if(direct.addedDamageSources?.length)reasons.push('대형 송곳니의 추가 대미지 효율 미지원');
@@ -1721,7 +1767,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         frostWithoutAffliction: frostActiveDps / afflictionMultiplier,
         ...(frostActive && { frostSource: JSON.stringify([frost.dotPools, offense?.values.attributeMultiplier]) }),
         afflictionEffect,
-        igniteSupportEffects: direct.igniteSupportEffects, effects } : undefined };
+        damagingAilmentChance:direct.damagingAilmentChance, igniteSupportEffects: direct.igniteSupportEffects, effects } : undefined };
   });
   const manualResources=manualResourceBalance(rows,report.character?.survival?.manaScenarios??[],input?.skills);
   const reapingAllocationGroups=[...reapAllocations].filter(([,slots])=>slots.length>1).map(([id,slots])=>{

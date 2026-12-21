@@ -540,7 +540,7 @@ export function createTheaCombatTimeline(build, report, getReport, { seconds, wa
     if (has("thea-aggression")) aggressionUntil = time + rules.aggression.duration;
     // A newly inflicted ailment never modifies the hit which inflicted it.
     if (event.row === 0 && input.igniteEnabled === 1 && input.igniteBaseMax+bonus('base_ailment_damage_max') > 0) {
-      const chance = input.igniteChance + bonus('damaging_ailment_chance') + (has("thea-ignite-chance") ? 3 * Math.min(18, state.stacks.Tenacity) : 0);
+      const chance = input.igniteChance + (row.combat.damagingAilmentChance??0) + bonus('damaging_ailment_chance') + (has("thea-ignite-chance") ? 3 * Math.min(18, state.stacks.Tenacity) : 0);
       if (random() < Math.min(1, chance / 100)) {
         const eligible = new Set(["damage", "elemental_damage", "fire_damage", "damage_over_time", "ailment_damage"]);
         for(const [stat,tag] of Object.entries(SEASON_SKILL_AILMENT_TAGS))if(row.combat.tags.includes(tag))eligible.add(stat);

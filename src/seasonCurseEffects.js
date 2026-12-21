@@ -11,8 +11,20 @@ const fail=(row,reason)=>{row.blockers.push({reason});row.status='partial';};
 // This is the current target's selected curse state, not an uptime estimate.
 export function applySeasonCurses(rows,build,levelBonus) {
   const slots=[...(build.skills?.active??[]),...(build.skills?.passive??[])];
+  const onTarget=[];
+  for(const [rowIndex,slot] of slots.entries()){
+    const card=SS14_CARDS_EN.records[slot?.skillId];
+    if(card?.sourceRecordKey!=='Shackles_of_Malice')continue;
+    for(const [supportIndex,support] of (slot.supports??[]).entries()){
+      if(support?.supportId!=='supports-ss14-current-shackles-of-malice-defile-magnificent')continue;
+      const linked=inspectSeasonSupport({...support,level:support.level+levelBonus(null,rowIndex,true)},
+        {rowIndex,supportIndex,isTarget:true,build,binding:build.ss14Inputs?.supports?.[`${rowIndex}:${supportIndex}`]});
+      const effect=linked.mechanics?.find(m=>m.kind==='target-curse-more');
+      if(!linked.blockers.length&&effect?.value)onTarget.push({...effect,operation:'more',receipt:linked.receipt});
+    }
+  }
   const global=rows.flatMap(r=>r.effects),rules=SS14_DESTINY_RULES.curse;
-  const bonus=global.filter(e=>e.stat==='curse_effect');
+  const bonus=[...global.filter(e=>e.stat==='curse_effect'),...onTarget];
   const amount=bonus.filter(e=>e.operation==='add_percent').reduce((n,e)=>n+e.value,0);
   const more=bonus.filter(e=>e.operation==='more').reduce((n,e)=>n*(1+e.value/100),1);
   for(const [index,slot] of slots.entries()) {
@@ -53,6 +65,8 @@ export function applySeasonCurses(rows,build,levelBonus) {
       }
     }
     if(state===0){row.inactive.push({reason:'대상에게 적용하지 않은 저주'});continue;}
+    if(onTarget.length>1)fail(row,'여러 출처의 대상별 저주 효과 중첩 미지원');
+    if(onTarget.length)row.mechanics.push(...onTarget);
     if(bonus.some(e=>!['add_percent','more'].includes(e.operation)||!Number.isFinite(e.value)||e.condition||e.per))fail(row,'저주 효과 증가·추가 배율을 확인하세요.');
     const multiplier=(1+(amount+supportIncrease)/100)*more*supportMore;
     if(multiplier<0||!Number.isFinite(multiplier)){fail(row,'저주 효과 배율 범위를 확인하세요.');continue;}
@@ -60,6 +74,22 @@ export function applySeasonCurses(rows,build,levelBonus) {
     for(const raw of text.split('\n').filter(Boolean)) {
       const line=raw.trim().replace(/[.]$/u,'');
       if(/^Casts (?:the|this) skill and Curses enemies within the target area$/u.test(line)||/^Lasts(?: for)? [\d.]+ s$/u.test(line))continue;
+      if(card.sourceRecordKey==='Ominous'){
+        if(line==='Cursed enemies can gain Ill Omen'){
+          const omenKey=path+':omen',pin=build.ss14Inputs?.componentConditions?.[omenKey];
+          const value=pin?.sourcePageSha256===card.sourcePageSha256?pin.value:undefined;
+          row.conditionControls.push({key:omenKey,conditionGroup:omenKey,kind:'boolean',max:1,
+            label:'불길이 최대 중첩에 도달함',sourcePageSha256:card.sourcePageSha256,sourceText:raw,value:[0,1].includes(value)?value:''});
+          if(value===1)fail(row,'불길 최대 중첩의 처치·실제 대미지 발생 횟수 계산 미지원');
+          else if(value!==0)fail(row,'불길(Ill Omen)이 최대 중첩에 도달했는지 선택하세요.');
+          else row.inactive.push({sourceText:raw,reason:'불길 최대 중첩에 도달하지 않음'});
+          continue;
+        }
+        if(['+40 % Skill Area for the skill','+40 % additional duration for this skill'].includes(line)){
+          row.inactive.push({sourceText:raw,reason:'저주의 실제 적용 여부와 경과 시간으로 반영'});
+          continue;
+        }
+      }
       const match=line.match(/^(?:Cursed enemies )?\+?([\d.]+) % additional (Physical|Fire|Cold|Lightning|Erosion|Hit Damage|Damage Over Time)(?: Damage)? taken(?: by Cursed enemies)?$/u);
       if(match) {
         const type={'Hit Damage':'hit','Damage Over Time':'dot'}[match[2]]??match[2].toLowerCase();

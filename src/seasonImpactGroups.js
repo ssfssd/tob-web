@@ -58,7 +58,7 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   if(key==='Frost_Impact'){
     if(b.spikeWaves>1+3*b.demolishCharge+(mod('spike-waves')??0))reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
     if(!mod('flat-waves')&&(b.demolishCharge||b.spikeWaves>1))reasons.push('웨이브별 추가 대미지의 첫 적용 순서 미지원');
-    return casts*b.spikeWaves;
+    return casts*b.spikeWaves*(1+(mod('spike-wave-more')??0)/100);
   }
   if(key==='Hammer_of_Ash'){
     if(b.hammerExplosions>3*(1+(mod('hammer-extra')??0))||b.hammerExplosions&&!b.demolishCharge)
@@ -185,6 +185,10 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     const currents=1+(mod('current-more')??3)*b.currentTargets/100;
     const secondary=strike?(205+380)/(137+254)*(1+(mod('thunderstrike-more')??0)/100):0;
     return rate*currents*(1+secondary);
+  }
+  if(key==='Blazing_Bullet'&&mod('blast-hit-more')){
+    if(mod('small-explosions')||b.bombContacts!==2)reasons.push('본타와 한 번의 폭발이 모두 적중한 경우만 계산합니다.');
+    return rate+casts*mod('blast-hit-more')/100;
   }
   if(key==='Blazing_Bullet'&&mod('small-explosions')){
     if(b.bombContacts!==2)reasons.push('본타와 원래 폭발의 적중을 먼저 확인하세요.');

@@ -101,6 +101,12 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
       criticalEffects.push({ ...e, stat: `critical_strike_${match[1]}`,
         operation: e.operation === "add" && e.unit !== "flat" ? "add_percent" : e.operation });
     }
+    if(record?.sourceRecordKey==='Gale_Slash'&&record.detail.includes('1.5 % additional Critical Strike Rating for this skill for each stack of buff')){
+      // https://tlidb.com/en/Wind_Wake — stable stacks across the observed cycle.
+      const stacks=build.ss14Inputs?.dps?.skills?.[row.rowIndex]?.galeWake;
+      if(Number.isInteger(stacks)&&stacks>=0&&stacks<=20)
+        criticalEffects.push({stat:'critical_strike_rating',operation:'more',value:1.5*stacks,receipt:record});
+    }
     if(record?.sourceRecordKey==='Focused_Shot'){
       const page=mechanicPage(build,'Fighting_Will');
       const state=build.ss14Inputs?.dps?.skills?.[row.rowIndex];

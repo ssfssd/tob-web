@@ -37,13 +37,18 @@ export function seasonDamageContext(build, index, id) {
   const weapon = attack ? seasonWeaponProfile(build) : null;
   const offhandTags = findItemById(build?.gear?.slots?.[1]?.itemId)?.tags;
   const card = SS14_CARDS_EN.records[id];
-  const usesAlternation = card?.sourceRecordKey === 'Moon_Strike' || singleHitAlternatingSkills.has(card?.sourceRecordKey)
+  // No hand-order assumption for two thrusts. Both hands must give the same
+  // damage, base speed and critical rating before the shared hand path is safe.
+  const thrusts=card?.sourceRecordKey==='Double_Thrusts'&&card.detail.includes('thrusts forward twice');
+  const usesAlternation = thrusts || card?.sourceRecordKey === 'Moon_Strike' || singleHitAlternatingSkills.has(card?.sourceRecordKey)
     && singlePhysicalHitDetail.test(card.detail);
   const canAlternate = weapon?.enabled && usesAlternation
     && card.sourceSeasonEvidence?.actualSeason === 14 && card.sourceSeasonEvidence.verificationComplete
     && offhandTags?.includes('mainHand') && !offhandTags.includes('twoHand');
   const hands = canAlternate ? [0,1].map(slotIndex => seasonWeaponProfile(build,slotIndex,{individual:true})) : [];
-  const alternating = hands.length === 2 && hands.every(hand=>hand.supported);
+  const alternating = hands.length === 2 && hands.every(hand=>hand.supported)
+    && (!thrusts||hands[0].weaponSpeedBase===hands[1].weaponSpeedBase
+      &&Object.keys(hands[0].values).every(k=>hands[0].values[k]===hands[1].values[k]));
   const values = alternating ? hands[0].values : weapon?.enabled ? weapon.supported ? weapon.values : {} : b;
   const valid = key => Number.isFinite(values[key]) && values[key] >= 0 && values[key] <= 1e9;
   const context = {};

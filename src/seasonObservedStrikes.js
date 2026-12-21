@@ -3,6 +3,16 @@
 export const observedStrikeFields={
   focusDistance:{label:'주입을 획득한 이동 거리 / 초 (m)',min:0,max:1000},
   focusAttacks:{label:'이동 스킬을 제외한 공격 사용 횟수 / 초',min:0,max:100},
+  thrustTrauma:{label:'외상 기본 대미지',min:0,max:1,integer:true,choices:[[0,'0 (외상 없음)'],[1,'0 초과 (미지원)']]},
+  thrustShadow:{label:'그림자가 같은 대상에 적중',min:0,max:1,integer:true,choices:[[0,'아니요'],[1,'예 (미지원)']]},
+  gravelForm:{label:'대상에 닿은 투사체',min:0,max:2,integer:true,choices:[[0,'분열 전 1회'],[1,'분열 후 1회'],[2,'중복 적중 (미지원)']]},
+  frigidContact:{label:'냉기 적중 위치',min:0,max:1,integer:true,choices:[[0,'출발지 또는 도착지 한 곳'],[1,'양쪽 중복 (미지원)']]},
+  acuteStrikes:{label:'서슬의 주입이 대상에게 발동한 횟수 / 초 (관측값)',min:0,max:5},
+  acuteTrauma:{label:'외상 대미지 발생',min:0,max:1,integer:true,choices:[[0,'발생하지 않음'],[1,'발생함 (미지원)']]},
+  galeHits:{label:'같은 적에게 완료한 윈드 슬래시 콤보 / 초 (공격 속도 감쇠 포함)',min:0,max:100},
+  galePoints:{label:'피니시에서 실제 소모한 콤보 포인트',min:0,max:100,integer:true},
+  galeWake:{label:'적중 시 유지한 버프 중첩 (전 타격 동일)',min:0,max:20,integer:true},
+  galeSpeed:{label:'공격 속도 보너스 (%)',min:0,max:10000},
   focusTriggers:{label:'대상에 닿은 번개의 주입 발동 횟수 / 초 (후속타 제외)',min:0,max:100},
   spikeWaves:{label:'한 번에 같은 적에 닿는 얼음 가시 웨이브 수',min:1,max:7,integer:true},
   hammerHits:{label:'첫 강타도 같은 적에게 적중',min:0,max:1,integer:true,choices:[[0,'아니요'],[1,'예']]},
@@ -77,6 +87,35 @@ export const observedStrikeFields={
 
 const channelBonus='This skill 21.5 % additional damage for every +1 additional Max Channeled Stack(s)';
 const profiles={
+  Double_Thrusts:{checks:['thrustTrauma','thrustShadow'],pair:[186],lines:[
+  "If the first thrust inflicts Trauma , the second thrust deals +30 % additional Trauma Damage",
+  "If a Shadow 's first thrust inflicts Trauma , the Trauma inflicted by its second thrust will spread to nearby enemies",
+  "+20 % chance for this skill to inflict Trauma",
+  "100 % of the increase or decrease on Skill Area is also applied to the Tracking Area of this skill's Shadows , up to 100 %"
+]},
+  Gravelshot:{checks:['gravelForm'],lines:["The skill's Projectiles' effect after splitting -50 % additional damage"]},
+  Frigid_Transmission:{checks:['frigidContact'],lines:['Inflicts Frostbite when dealing Hit Cold Damage. Lasts for 1 s']},
+  Acuteness_Focus:{field:'acuteStrikes',checks:['acuteTrauma'],pair:[479],lines:[
+    "+10 % chance to inflict Trauma",
+    "Adds 5 - 5 Base Trauma Damage",
+    "This skill gains 25 Focus Pts on Melee hits. Interval: 0.2 s",
+    "After this skill reaches 100 Focus Pts, the next Melee hit consumes 100 Focus Pts and triggers this skill on up to 4 enemies within 5m of the target hit. Generates Spikes within a rectangular area, dealing Physical Attack Damage"
+  ]},
+  Gale_Slash:{field:'galeHits',checks:['galePoints','galeWake','galeSpeed'],pair:[407,407],
+    lines:[
+    "Charges forward 3.5m. If the enemy is too far away, instead charges 6m",
+    "+20 % additional Attack Speed for the Combo Starter 1 of this skill",
+    "Move forward 2.5m",
+    "When the Starter 2 hits, it knocks back enemies in the direction this skill was cast",
+    "Jump forward 4m",
+    "-50 % additional Attack Speed for the Combo Finisher of this skill",
+    "+30 % Combo Finisher Amplification for this skill",
+    "This skill's Attack Speed bonus falls off at a rate equal to that of a normal Mobility Skill",
+    "After casting this skill's Starter, gains 1 stack of Wind Wake for every 1 Combo Point(s) gained from the Starter",
+    "+5 % movement distance for this skill's Starter for each current Combo Point. Stacks up to 4 time(s)",
+    "1.5 % additional Critical Strike Rating for this skill for each stack of buff",
+    "0.2 % additional damage for this skill for every +1 % Attack Speed"
+  ]},
   Thunder_Focus:{field:'focusTriggers',checks:['focusDistance','focusAttacks'],lines:[
     'For every 2 m moved, the skill gains 5 Focus Pts',
     'After this skill reaches 100 Focus Pts, using a non-Mobility Attack Skill will consume 100 Focus Pts and trigger this skill in front of you']},
@@ -326,6 +365,14 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     }
     if(index===2)parsed.missingAddedDamageEffectiveness=true;
   }
+  if(field==='acuteStrikes'){
+    parsed.effects=parsed.effects.filter(e=>!['sealed-mana','skill-physical-damage'].includes(e.stat));
+  }
+  if(field==='galeHits'){
+    const speed=options.combat?.galeSpeed;
+    if(speed>0&&!options.linkedMechanics?.some(m=>m.kind==='gale-recast'))
+      parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:.2*speed,sourceText:profile.lines.at(-1)});
+  }
   if(field==='focusTriggers'){
     parsed.effects=parsed.effects.filter(e=>!['sealed-mana','skill-lightning-damage'].includes(e.stat));
   }
@@ -376,6 +423,12 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     // Only the card's explicit +1 is additional. The two base projectiles are not a bonus.
     if(rating>=30)parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:10,sourceText:profile.lines[2]});
     if(rating>=60)parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:8,sourceText:profile.lines[4]});
+  }
+  const storm=field==='glacialSpikes'&&options.linkedMechanics?.find(m=>m.kind==='ice-focus-dot');
+  if(storm){
+    parsed.effects=parsed.effects.filter(e=>!['spell-cold-damage-min','spell-cold-damage-max'].includes(e.stat));
+    parsed.effects.push({stat:'persistent-cold-damage-per-second',operation:'set',unit:'flat',value:storm.value,sourceText:storm.sourceText});
+    return;
   }
   mechanics.push({...source,kind:field?'observed-strikes':'single-target-route',field,perCast});
   for(const key of profile.checks??[])mechanics.push({...source,kind:'strike-route',field:key});

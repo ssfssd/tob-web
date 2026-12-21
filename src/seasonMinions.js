@@ -175,7 +175,7 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
   if(profile.skills[0].slug==='Lightning_Star')
     damageEffects.push({stat:'skill-lightning-damage-conversion',value:100,operation:'set',unit:'percent',
       sourceDependency:'Physical Damage',sourceText:"Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.",effectSource:{itemId:profile.card.itemId}});
-  let supportRating=0;
+  let supportRating=0, supportDurationIncrease=0, doubleCastCritical=0;
   const skillBonus=new Map();
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) {
     if (link.rowIndex !== rowIndex) continue;
@@ -190,6 +190,24 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     if (link.progressionReceipt) receipts.push(link.progressionReceipt);
     for (const e of link.effects ?? []) {
       if(!e.condition&&!e.per&&Number.isFinite(e.value)){
+        if(profile.basicOnly&&b?.magusOtherSkills===0&&e.stat==='minion-double-casting-chance'&&e.operation==='add'){
+          const share=link.mechanics.find(m=>m.kind==='magus-double-share')?.value;
+          const rate=link.mechanics.find(m=>m.kind==='magus-double-crit')?.value;
+          if(Number.isFinite(share)&&Number.isFinite(rate)){
+            // minionBasicRate already includes both casts. Only the observed
+            // portion of casts receives the critical damage modifier.
+            doubleCastCritical+=share/100*rate/100;
+            continue;
+          }
+        }
+        if(e.stat==='supported-skill-duration'&&e.operation==='add'){
+          supportDurationIncrease+=e.value; // minionUptime is the final observed uptime.
+          continue;
+        }
+        if(profile.basicOnly&&b?.magusOtherSkills===0&&e.operation==='more'){
+          if(e.stat==='minion-hit-damage'){more*=1+e.value/100;continue;}
+          if(e.stat==='minion-damage-over-time')continue;
+        }
         if(['minion-life','minion-damage-taken'].includes(e.stat)&&e.operation==='more')continue;
         if(e.stat==='supported-skill-sealed-mana-compensation'&&e.operation==='add'
           &&report.componentProjection.rows.some(row=>row.summonSlot===rowIndex&&!row.blockers.length
@@ -229,7 +247,8 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     }
     penetration.cold += 15 * b?.frostEmpowerActive;
   }
-  const criticalMultiplier = 1 + Math.min(1, (b?.minionCriticalRating+supportRating) / 10000) * criticalDamageBonus;
+  const criticalMultiplier = 1 + Math.min(1, (b?.minionCriticalRating+supportRating) / 10000)
+    * (criticalDamageBonus+(1+criticalDamageBonus)*doubleCastCritical);
   const taken = (profile.damageForm === "Spell" ? effects.filter(e => e.stat === "spell_damage_taken").reduce((n, e) => n * (1 + e.value / 100), 1) : 1)
     * netherMore(effects,'enemy_all_damage_taken') * netherMore(effects,'enemy_hit_damage_taken');
   damageEffects.push({ stat: 'skill-damage', operation: 'add', value: increase });
@@ -276,7 +295,7 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
   });
   const dps = skills.reduce((n, s) => n + s.dps, 0);
   if (!Number.isFinite(dps) || dps < 0) blockers.push("소환체 DPS 산출 입력을 확인하세요.");
-  return { id: profile.card.itemId, rowIndex, supported: !blockers.length, blockers: [...new Set(blockers)], receipts, minionSkills: skills,
+  return { id: profile.card.itemId, rowIndex, supported: !blockers.length, blockers: [...new Set(blockers)], receipts, minionSkills: skills, supportDurationIncrease,
     minionMaximum, minionLevel:entry.level, minionLevelMultiplier:levelMultiplier, syntheticTroop:profile.kind==='synthetic-troop',
     values: { dps: blockers.length ? null : dps, minionDps: blockers.length ? null : dps, minionHitDps: blockers.length ? null : dps, manualDps: 0, spellBurstDps: 0, repeatDps: 0, heroDps: 0, dotDps: 0 },
     pools: [], minionPools: blockers.length ? [] : pools,

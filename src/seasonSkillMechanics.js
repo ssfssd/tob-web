@@ -40,7 +40,8 @@ export function parseSeasonSkillMechanics(item, options) {
       const knownMana=Number.isFinite(options.maxMana)&&options.maxMana>=0;
       const manaBonus=knownMana ? Math.min(70,Math.floor(options.maxMana/100)) : null;
       const rainbowBonus=knownMana && options.moonRainbow ? Math.min(options.moonRainbow.maxBonus,Math.floor(options.maxMana/100)) : 0;
-      const slashChance=Math.min(100,baseSlashChance+rainbowBonus);
+      const steepStrikeBonus=options.steepStrikeBonus??0;
+      const slashChance=Math.min(100,Math.max(0,baseSlashChance+rainbowBonus+steepStrikeBonus));
       const averageCoefficient=coefficients[0].value+(coefficients[1].value-coefficients[0].value)*slashChance/100;
       parsed.effects=parsed.effects.filter(e=>e!==coefficients[1]&&e!==mana&&e!==baseChance)
         .map(e=>e===added||e===coefficients[0] ? {...e,value:averageCoefficient,sourceText:forms[0].trim()+'\n'+chance[0]} : e);
@@ -48,7 +49,7 @@ export function parseSeasonSkillMechanics(item, options) {
       const consumed = new Set([spellLine,`Effectiveness of added damage ${coefficients[1].value}%`]);
       parsed.blockers=parsed.blockers.filter(b=>!consumed.has(b.sourceText));
       mechanics.push({kind:'moon-strike-forms', level:options.level, sweep:coefficients[0].value, slash:coefficients[1].value,
-        baseSlashChance,slashChance,rainbowBonus,rainbowSourceUrl:options.moonRainbow?.sourceUrl,
+        baseSlashChance,slashChance,rainbowBonus,steepStrikeBonus,rainbowSourceUrl:options.moonRainbow?.sourceUrl,
         averageCoefficient,manaBonus,growthMultiplier:growth ? 1+growth.value/100 : null,sourceUrl:locale.sourceUrl});
     }
   }

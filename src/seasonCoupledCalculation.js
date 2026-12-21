@@ -105,6 +105,12 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
           itemId:id,sourceText:mechanic.sourceText,stat} });
     }
   }
+  const elementalEmpower = components.filter(c=>c.id==='supports-ss14-current-empowered-element')
+    .flatMap(c=>c.calculations??[]).flatMap(link=>link.effects.filter(e=>e.stat==='supported-skill-elemental-damage'&&e.value)
+      .map(e=>({...e,stat:'skill-elemental-damage',effectSource:{path:`skills.rows.${link.rowIndex}.supports.${link.supportIndex}`,
+        itemId:'supports-ss14-current-empowered-element',sourceText:e.sourceText,stat:e.stat}})));
+  if(elementalEmpower.length>1)blockers.push('여러 자극 스킬의 원소 대미지 버프 중첩 미지원');
+  else effects.push(...elementalEmpower);
   let blackHoleBuffSeen = false;
   for (const row of components.filter(c => c.category === "skills")) for (const entry of row.calculations ?? []) {
     const euphoria = entry.mechanics?.find(m => m.kind === "black-hole-euphoria");
@@ -189,7 +195,10 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         reasons.push(...linked.blockers);
         if (checkSeasonSupportHost(support.id, record, entry, entry.rowIndex) !== true) reasons.push("선택 스킬과 SS14 보조의 호환 조건을 확인할 수 없습니다.");
         const singlePath=record?.sourceRecordKey==='Split_Shot'&&linked.mechanics?.some(m=>m.kind==='split-targets');
-        supportEffects.push(...linked.effects.filter(e=>!(singlePath&&e.stat==='supported-skill-projectile-quantity'
+        supportEffects.push(...linked.effects.filter(e=>
+          !(support.id==='supports-ss14-current-empowered-element'&&e.stat==='supported-skill-elemental-damage')
+          &&!(support.id==='supports-ss14-current-mighty-bulwark'&&e.stat==='supported-skill-damage-taken')
+          &&!(singlePath&&e.stat==='supported-skill-projectile-quantity'
           &&e.operation==='add'&&e.value===2)).map(effect => ({ ...effect, effectSource: {
           path: `skills.rows.${linked.rowIndex}.supports.${linked.supportIndex}`, itemId: support.id, sourceText: effect.sourceText, stat: effect.stat,
         } })));
@@ -207,6 +216,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const voltageJolt=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-jolt'));
     const voltageAfterwave=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-afterwave'));
     const linkedMechanics=linkedSupports.flatMap(c=>c.mechanics??[]);
+    if(entry.rowIndex!==0&&linkedMechanics.some(m=>m.kind==='damaging-ailment-chance'))
+      reasons.push('이상 강화는 주력 스킬의 점화만 계산합니다.');
     const supportCharges=linkedMechanics.filter(m=>m.kind==='terra-charge-limit').reduce((sum,m)=>sum+m.value,0);
     if(supportCharges&&!entry.mechanics?.some(m=>m.field==='terraCharges'))reasons.push('이 스킬의 대지 충전 소모 방식은 미지원입니다.');
     const terraChargeMaximum=supportCharges+(row.id===VOLTAIC_RIPPLE_ID
@@ -245,7 +256,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     if (!reasons.length && record?.season === "SS14" && record.sourceRecordKey === item?.tlidbText?.en?.sourceRecordKey) {
       const parsed = parseSeasonSkillMechanics({ id: row.id, categoryId: "skills", tlidbText: { en: {
         ...record, sourcePageVersion: "SS14", sourceFieldStatus: { detail: "exact" },
-      } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics });
+      } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics,
+        steepStrikeBonus:supportEffects.filter(e=>e.stat==='supported-skill-steep-strike-chance'&&e.operation==='add'&&!e.condition&&!e.per).reduce((sum,e)=>sum+e.value,0) });
       moonStrike = parsed.mechanics.find(m=>m.kind==='moon-strike-forms');
       if (moonStrike && waxAndWane) moonStrike={...moonStrike,waxAndWane};
       if (moonStrike && moonStrike.manaBonus===null) reasons.push('문 스트라이크의 최대 MP를 확인하세요.');
@@ -344,17 +356,20 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       }
       evaluatedEffects = [...parsed.effects.map(effect => ({ ...effect, effectSource: {
         path: `skills.rows.${entry.rowIndex}`, itemId: row.id, sourceText: effect.sourceText, stat: effect.stat,
-      } })), ...applicable, ...supportEffects.map(e=>e.perWiltingBeam ? {...e,value:e.value*beamCount} : e)];
+      } })), ...applicable, ...supportEffects.filter(e=>!(e.stat==='supported-skill-ailment-damage'
+        &&['supports-tlidb-com-cn-steamroll','supports-tlidb-com-cn-precision-strike','supports-tlidb-com-cn-enhanced-ailment'].includes(e.effectSource?.itemId)))
+        .map(e=>e.perWiltingBeam ? {...e,value:e.value*beamCount} : e)];
       const context = seasonDamageContext(build, entry.rowIndex, row.id);
       if (context.addedDamage?.lightning) addedDamageSources.push({type:'lightning',...context.addedDamage.lightning,source:{name:'직접 입력'}});
       context.actionRateCap = seasonActionRateCap('SS14');
       context.damageConversion = 'ss14';
-      context.verifiedDotOnly = entry.damageCapabilities?.dot===true && entry.damageCapabilities.hit===false;
+      context.verifiedDotOnly = linkedMechanics.some(m=>m.kind==='ice-focus-dot') || entry.damageCapabilities?.dot===true && entry.damageCapabilities.hit===false;
       context.persistentActionCadence = true;
       context.ignoreInapplicableCooldown = true;
       context.missingAddedDamageEffectiveness = parsed.missingAddedDamageEffectiveness;
       if (observedReaping) context.reapingEventsPerSecond = 0;
-      if (row.id === "skills-tlidb-com-cn-ice-lances") context.projectiles = { base: 1, hitCount: 1 };
+      if (row.id === "skills-tlidb-com-cn-ice-lances"
+        || record.sourceRecordKey==='Lightning_Star' && record.detail.includes('fires 1 Projectile forward')) context.projectiles = { base: 1, hitCount: 1 };
       if (tags.has("spell") || tags.has('attack')) {
         const added = [...gear.flatMap(g=>(g.rawEffects??[]).map(effect=>({effect,source:{path:`gear.slots.${g.slotIndex}`,itemId:g.itemId}}))),
           ...componentProjection.effects.map(effect=>{
@@ -420,6 +435,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       if (!candidateHands && pools.length && unmatched.length && unmatched.every(e => e.reason === "damage-modifier-target-unavailable"
         && (/^(?:supported-)?skill-(?:maximum-)?(fire|cold|lightning|physical|erosion)-damage$/u.test(e.stat)
           && !pools.some(p => p.type === e.stat.split("-").at(-2))
+          || e.stat==='skill-elemental-damage' && !pools.some(p=>['fire','cold','lightning'].includes(p.type))
           || e.stat === "skill-damage-over-time" && !evaluation.dot.pools?.length))) {
         const excluded = new Set(unmatched.map(e => e.inputIndex));
         omitted.push(...unmatched.map(e => ({ rowIndex: entry.rowIndex, stat: e.stat, sourceText: e.sourceText, reason: "verified-damage-type-absent" })));
@@ -451,6 +467,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         increment:multi.filter(m=>m.kind==='multistrike-increment').reduce((s,m)=>s+m.value,0),
       }}),
       values: { dps: supported ? alternatingHitDps??evaluation.totalDps : null, unmodifiedDps: Number.isFinite(entry.values.baseDps) ? entry.values.baseDps : null },
+      damagingAilmentChance:linkedMechanics.filter(m=>m.kind==='damaging-ailment-chance').reduce((s,m)=>s+m.value,0),
       igniteSupportEffects: supportEffects.filter(e => ['supported-skill-damage', 'supported-skill-fire-damage',
         'supported-skill-elemental-damage', 'supported-skill-ailment-damage', 'supported-skill-damage-over-time'].includes(e.stat))
         .map(e => e.operation === 'add' && e.unit === 'percent' ? { ...e, operation: 'add_percent' } : e),
