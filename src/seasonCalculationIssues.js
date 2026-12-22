@@ -1,6 +1,20 @@
 // Cause classification is presentation/audit metadata only. It cannot turn a
 // blocked calculation into a supported one or replace an unknown effect by 0.
 export const UNVERIFIED_SUPPORT = '계산 미지원 · ';
+// These checks depend on both the main skill and a support. They run after
+// binding, so the support's own condition controls cannot mark them invalid.
+export const supportInputIssues = new Map([
+  ['실제 생성되는 침식 오브 수를 초과했습니다.', ['Corrosion_Focus_Splash_Noble', 'snapshot-1000']],
+  ['현재 전체 소환체 수가 입력한 소환체의 합보다 적습니다.', ['Summon_Erosion_Magus_Wicked_Magnificent', 'snapshot-1000']],
+  ['눈보라의 증가 횟수와 적중 웨이브 수를 확인하세요.', ['Carpet_Bombardment', 'snapshot-1000']],
+  ['각인된 대상에 닿는 분신 수가 생성 한도를 초과했습니다.', ['Spectral_Slash_Legion_Noble', 'snapshot-1000']],
+  ['점화를 유지할 기본 대미지와 실제 공격을 확인하세요.', ['Scorching_Beam_Disintegrate_Noble', 'snapshot-2001']],
+  ['여러 스킬의 점화 유지량 합계가 대상별 중첩 한도를 초과합니다.', ['Scorching_Beam_Disintegrate_Noble', 'snapshot-2002']],
+  ['점멸 버프가 없으면 같은 적에게 여러 투사체를 적용할 수 없습니다.', ['Corrosive_Throw_Blitz_Strike_Noble', 'snapshot-1000']],
+  ['투척 시 대상에 닿는 투사체 수를 선택하세요.', ['Corrosive_Throw_Blitz_Strike_Noble', 'snapshot-1001']],
+  ['투척 시 실제로 발사하는 투사체 수를 초과했습니다.', ['Corrosive_Throw_Blitz_Strike_Noble', 'snapshot-1001']],
+  ['수량 두 배일 때 적중 수가 기본 적중 수보다 적습니다.', ['Marked_Rain_of_Arrows_Threads_of_Arrows_Noble', 'snapshot-1000']],
+]);
 export const SEASON_ISSUE_LABELS = {
   input: '입력 필요', compatibility: '구성·호환 확인', source: '수치·근거 부족',
   parsing: '효과 문구 해석 필요', integration: '효과 연결 필요', model: '계산 미지원', unresolved: '원인 확인 필요',
@@ -8,6 +22,7 @@ export const SEASON_ISSUE_LABELS = {
 export function seasonIssueCause(value) {
   const reason = typeof value === 'string' ? value : value?.reason ?? value?.inactiveReason ?? '';
   if (reason.includes(UNVERIFIED_SUPPORT)) return 'source';
+  if (supportInputIssues.has(reason)) return 'input';
   if (/사용자 옵션 \d+: SS14에서 해석할 수 없는 옵션/u.test(reason)) return 'parsing';
   if (/^(?:tlidb-effect-(?:stat|operation)-unmapped|tlidb-condition-input-unmapped|conditional-input-mapping-unavailable|tlidb-per-unit-input-unavailable)$/u.test(reason)) return 'integration';
   if (/^(?:conditional|per-unit|capped)-effect-pattern-unsupported$|^unsupported-numeric-tooltip-clause$|^calculation-mechanic-without-structured-value$/u.test(reason)) return 'parsing';

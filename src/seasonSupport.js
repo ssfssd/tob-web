@@ -298,6 +298,7 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
     }
     rule.handled.forEach(text=>handled.add(text));
     if(rule.unsupported)base.unsupportedReason=rule.unsupported;
+    if(rule.blockedControl)base.blockedControl=rule.blockedControl;
     if(rule.missing)conditionBlockers.push(rule.missing);
     mechanics.push(...rule.mechanics);
     parsed.effects.push(...rule.effects);

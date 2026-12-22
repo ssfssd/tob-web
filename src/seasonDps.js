@@ -1036,8 +1036,13 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   const automaticCycle=build.ss14Inputs?.theaCycle?.mode==='automatic';
   const rows = report.coupledSkills.rows.map(direct => {
     const reasons = [...direct.blockers];
-    const linkedMechanics=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
-      .filter(link=>link.rowIndex===direct.rowIndex).flatMap(link=>link.mechanics??[]);
+    const supportLinks=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+      .filter(link=>link.rowIndex===direct.rowIndex);
+    const linkedMechanics=supportLinks.flatMap(link=>link.mechanics??[]);
+    // A rejected support can leave this skill without a base hit. Its empty
+    // pools and zero rate are not evidence of another damage or timing error.
+    const blockedAtSupport=!direct.offenseBasis&&supportLinks.some(link=>
+      link.blockedControl&&direct.blockers.includes(link.unsupportedReason));
     const skillLucky=linkedMechanics.some(m=>m.kind==='skill-lucky');
     if(linkedMechanics.some(m=>m.kind==='spike-numbed')&&report.components.filter(c=>c.category==='supports')
       .flatMap(c=>c.calculations??[]).flatMap(c=>c.mechanics??[]).filter(m=>m.kind==='spike-numbed').length>1)
@@ -1105,7 +1110,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(record?.sourceRecordKey==='Focused_Shot'&&b?.shotFervor>=10&&b.distantShot===0)
       reasons.push('최대 배율에 이르기 전의 거리별 전의 보너스는 미지원입니다.');
     const channelGroup=linkedMechanics.some(m=>m.kind==='immolate-max'||m.kind==='ring-blade');
-    if(phaseRoute&&!channelGroup&&b?.hitPhase===2)reasons.push('본타·후속타의 중복 적중과 감쇠 순서는 미지원입니다.');
+    if(phaseRoute&&!channelGroup&&!blockedAtSupport&&b?.hitPhase===2)reasons.push('본타·후속타의 중복 적중과 감쇠 순서는 미지원입니다.');
     if(record?.sourceRecordKey==='Frost_Spike'&&b?.spikeContact===1)reasons.push('찌르기와 얼음 칼날의 중복 적중 순서는 미지원입니다.');
     if(phaseRoute&&b?.hitPhase===1&&direct.addedDamageSources?.length)
       reasons.push('후속타의 추가 대미지 효율은 미지원입니다.');
@@ -1463,7 +1468,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       burstUsers++;
       if(globalBurstHitMore!==1)reasons.push('화염탄 소모와 매직 버스트 발동 적중 전용 효과의 결합 미확인');
     }
-    const secondaryUnsupported=!!direct.addedDamageSources?.length||luck!==0||pools.length!==1||
+    const secondaryUnsupported=!!direct.addedDamageSources?.length||luck!==0||(!blockedAtSupport&&pools.length!==1)||
       direct.trace?.some(e=>/maximum|minimum/u.test(e.stat));
     const channelHits=channelGroup&&resolveChannelGroup({route:entry.mechanics?.find(m=>m.field==='hitPhase'),
       phase:b?.hitPhase,links:linkedMechanics,casts:ordinaryRate,hitChance,reasons,unsupported:secondaryUnsupported});
@@ -1512,7 +1517,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if(b?.acuteTrauma===1)reasons.push('서슬의 주입 외상 부여·회복 순서 미지원');
       }else if(strikes.field==='focusTriggers'){
         if(ordinaryRate>0)reasons.push('자동 발동하는 번개의 주입은 직접 시전 시간 배분을 0%로 선택하세요.');
-      }else if(targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
+      }else if(!blockedAtSupport&&targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
     }
     if(volley){
       if(combat||sequence||burstRate||heroRate||observedHits)reasons.push('후속 투사체와 복합 발동이 겹치는 순서는 미지원입니다.');
@@ -1787,10 +1792,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     // resistance, critical multipliers, spell burst or the mark itself.
     const markDps=manualDps*(linkedMechanics.find(m=>m.kind==='rain-true')?.value??0)/100;
     if(markDps)addTypedDamage('true',markDps);
-    const status=b&&statusDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,
+    const status=b&&!blockedAtSupport&&statusDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,
       focuses:heroMechanics.filter(m=>m.kind==='focus-ailment'),
-      supports:report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
-        .filter(link=>link.rowIndex===direct.rowIndex).flatMap(link=>link.effects??[]),
+      supports:supportLinks.flatMap(link=>link.effects??[]),
       levelBonus:seasonAppliedOverlevelMultiplier(direct.trace)??1,
       tags,attribute:offense?.values.attributeMultiplier,localTaken,afflictionMultiplier,profane,
       affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:targetRate});
@@ -1843,8 +1847,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if(type==='erosion')erosionHitDps=typedDps;
       }
     }
-    const settled=b&&settledDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,
-      erosionHits:erosionHitDps,rate:targetRate,combat,timed,reasons,profane});
+    // Typed hits above only exist for a valid row. Do not diagnose a missing
+    // erosion hit from an empty intermediate result while waiting for input.
+    const settled=b&&!reasons.length?settledDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,
+      erosionHits:erosionHitDps,rate:targetRate,combat,timed,reasons,profane}):null;
     const settledDps=settled?.dps??0;
     if(settledDps)addTypedDamage('true',settledDps);
     if(!finite(settledDps)||settledDps<0)reasons.push('악화 중첩과 정산 대미지를 확인하세요.');

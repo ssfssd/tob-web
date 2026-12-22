@@ -1,4 +1,4 @@
-import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
+import { UNVERIFIED_SUPPORT, supportInputIssues } from './seasonCalculationIssues.js';
 // Group repeated calculation diagnostics by the place where the user can act.
 // Keep every original diagnostic; grouping never changes calculation support.
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -193,21 +193,24 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
       ? field.label.replace(/ \(초\)$/u,'')+' 입력' : '발동 조건 입력';
     return [{section:'combat',label,edit:'thea-event',key}];
   }
-  if(reason.includes(UNVERIFIED_SUPPORT)){
-    for(const component of report?.components??[]){
-      if(component.category!=='supports')continue;
-      for(const entry of component.calculations??[]){
-        const why=entry.unsupportedReason;
-        if(!why?.startsWith(UNVERIFIED_SUPPORT)||!reason.endsWith(why))continue;
-        const {rowIndex:index,supportIndex}=entry;
-        const field=entry.conditionControls?.at(-1);
-        const slot=index===0?'주력':index<5?'액티브 '+(index+1):'패시브 '+(index-4);
-        const label=slot+' · 보조 '+(supportIndex+1);
-        add('skills',label+(field?' 조건 확인':' 편집'),field?'support-condition':undefined,field?.key,{index,supportIndex});
-      }
+  const related=supportInputIssues.get(reason);
+  const affected=related?dps?.rows?.filter(row=>row.blockers?.includes(reason)):[];
+  for(const component of report?.components??[]){
+    if(component.category!=='supports')continue;
+    for(const entry of component.calculations??[]){
+      const {rowIndex:index,supportIndex,unsupportedReason:why}=entry;
+      const direct=why&&reason.endsWith(why)&&(entry.blockedControl||why.startsWith(UNVERIFIED_SUPPORT));
+      const shared=related&&entry.receipt?.sourceRecordKey===related[0]
+        &&(!affected?.length||affected.some(row=>row.rowIndex===index));
+      if(!direct&&!shared)continue;
+      const key=shared?related[1]:entry.blockedControl;
+      const field=entry.conditionControls?.find(c=>c.key===key&&!c.automatic);
+      const slot=index===0?'주력':index<5?'액티브 '+(index+1):'패시브 '+(index-4);
+      const label=slot+' · 보조 '+(supportIndex+1);
+      add('skills',label+(field?' 조건 확인':' 편집'),field?'support-condition':undefined,field?.key,{index,supportIndex});
     }
-    if(!reason.endsWith(SEAL_CONVERSION_UNRESOLVED))return links;
   }
+  if(links.length&&!reason.endsWith(SEAL_CONVERSION_UNRESOLVED))return links;
   if(reason.endsWith(SEAL_CONVERSION_UNRESOLVED)) {
     for(const row of report?.componentProjection?.rows??[]) {
       if(!row.isAura||!row.blockers.some(blocker=>blocker.reason===SEAL_CONVERSION_UNRESOLVED))continue;
@@ -312,6 +315,9 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
       add('combat','스킬 '+(row.rowIndex+1)+' 소환체 수','dps-input',row.rowIndex+':minionCount');
   }
   const contextualKey = reason.includes('소환 스킬 시전 시간 배분을 입력') ? 'useShare'
+    : reason.startsWith('같은 발사의 후속타에서 생긴 상태 이상 비율') ? 'laterStatusShare'
+    : reason.startsWith('실제 생성되는 침식 오브 수') ? 'orbContacts'
+    : reason.startsWith('각인된 대상에 닿는 분신 수') ? 'spectralContacts'
     : reason.startsWith('아이스링 처치 재발동의 대상 적중 횟수를 확인') ? 'repeatHits'
     : reason.startsWith('복합 계산의 스킬별 일반 시전 횟수를 선택') || reason.startsWith('일반 시전 횟수가 시전 배분·속도로 가능한 횟수를 초과') ? 'castRate'
     : reason.includes('채널링 회차가 수확 쿨타임을 충족하는지 확인할 수 없습니다. 관측값 입력을 선택하세요.') ? 'reapingMode'
