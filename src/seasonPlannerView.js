@@ -6,6 +6,7 @@ import { talentTreeIcon, seasonGearCardIcon } from "./ingameUiAssets.js";
 import { renderTalentScene, renderPactScene, pactRingImage, boardTalentNodes } from "./seasonBoardScenes.js";
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { spriteKeys, columns, rows as spriteRows } from "./data/heroTraitArtwork.generated.js";
+import { ss14HeroTraitIcons } from "./data/ss14HeroTraitIcons.generated.js";
 import { SS14_CARDS } from "./data/ss14Cards.generated.js";
 import { ss14GearIcons } from "./data/ss14GearIcons.generated.js";
 import { ss14SkillIcons } from "./data/ss14SkillIcons.generated.js";
@@ -81,9 +82,11 @@ const select = (label, id, kind, value, options, attrs = "", search = false) => 
 const slot = (id, label, type, index) => button(`${icon(id)}<span><small>${esc(label)}</small><strong>${id ? esc(title(id)) : "선택하기"}</strong></span>`, "edit-slot", `data-type="${type}" data-index="${index}" class="native-slot ${id ? "is-filled" : ""}" aria-label="${esc(label)} 편집" title="${esc(label)} · ${id ? esc(title(id)) : "선택하기"}"`);
 
 function traitEmblem(heroId, trait, level) {
+  const image=ss14HeroTraitIcons[trait?.iconUrl];
+  if(image)return `<span class="stage-emblem" aria-hidden="true"><img src="${esc(image)}" alt=""></span>`;
   const name = trait?.iconUrl?.split("/").pop()?.toLowerCase().replaceAll("_", "");
-  const index = name ? spriteKeys.indexOf(heroId?.replace(/^hero-tlidb-com-cn-/u, "") + "/" + name) : -1;
-  if (index < 0) return `<span class="stage-emblem" aria-hidden="true"><b>${level}</b></span>`;
+  const index = name ? spriteKeys.indexOf(heroId?.replace(/^hero-(?:tlidb-com-cn|ss14-current)-/u, "") + "/" + name) : -1;
+  if (index < 0) return `<span class="stage-emblem" aria-hidden="true"><b>${trait?'◆':level}</b></span>`;
   const x = 100 * (index % columns) / (columns - 1);
   const y = 100 * Math.floor(index / columns) / (spriteRows - 1);
   return `<span class="stage-emblem" aria-hidden="true"><i style="background-size:${columns * 100}% ${spriteRows * 100}%;background-position:${x}% ${y}%"></i></span>`;

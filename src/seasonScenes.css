@@ -116,6 +116,7 @@ label[data-elixir-input][hidden] { display: none !important; }
 .hunter-trait small,.hunter-memory small { color: var(--scene-muted); font-size: 11px; }
 .stage-emblem,.board-emblem { display: grid; flex: none; place-items: center; background: url("../assets/ingame-ui/game/core-icon-frame.png") center / contain no-repeat; }
 .stage-emblem { height: 40px; width: 40px; color: #efd798; }
+.stage-emblem > img {width:75%;height:75%;object-fit:contain;border-radius:50%}
 .stage-emblem i { width: 75%; height: 75%; background-image: url("../assets/ingame-ui/hero-traits.webp"); border-radius: 50%; }
 .season-native .hunter-memory { display: grid; align-content: center; justify-items: center; gap: 2px; width: clamp(76px,8vw,110px); padding: 4px; font-size: 12px; background: #19232c; border: 1px solid #535b61; }
 .hunter-memory img,.hunter-memory [aria-hidden] { width: 25px; height: 25px; object-fit: contain; color: #b9a57e; }
