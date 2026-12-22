@@ -36,8 +36,10 @@ function petView(a,v){
   const same=petId===pet&&rank===a.petRank;
   const selected=f.pets.map(([id,level],i)=>{
     const p=farmPet(id),row=rows.find(r=>r.pet.id===id);
-    return action(`<small>드롭 정령 ${i+1}</small><strong>${p?esc(p.name)+' · '+level+'단계':'＋'}</strong>${p?`<span class="farm-status-${row.status}">${farmStatus(row)}</span>`:''}`,'pet-slot',
+    const slot=action(`<small>드롭 정령 ${i+1}</small><strong>${p?esc(p.name)+' · '+level+'단계':'＋'}</strong>${p?`<span class="farm-status-${row.status}">${farmStatus(row)}</span>`:''}`,'pet-slot',
       `data-id="${i}" data-role="farm-pet-slot-${i}" aria-pressed="${i===petSlot}"`);
+    if(!p||i!==petSlot||!same)return slot;
+    return `<div class="farm-equipped-pet">${slot}${action('해제','release',`aria-label="드롭 정령 ${i+1} ${esc(p.name)} 해제"`)}</div>`;
   }).join('');
   const filters=[['all','전체',()=>true],['rec','추천',r=>r.recommended],...[2,1,0,-1].map(x=>[String(x),stateLabel(x),r=>r.status===x])];
   const current=filters.find(x=>x[0]===ui.filter)??filters[0];
@@ -70,9 +72,9 @@ function petView(a,v){
         ${active.pet.xdName&&active.pet.xdName!==active.pet.name?`<small>공식 조회명 · ${esc(active.pet.xdName)}</small>`:''}
         ${select('승급 단계','rank',rank,Array.from({length:6},(_,i)=>[i+1,(i+1)+'단계']))}
         ${details}
-        <div class="farm-apply">${action(conflict?'정령 '+(used+1)+'에 배치됨':same?'배치됨':petId===pet?'승급 반영':'정령 배치','contract',
-          'class="farm-primary"'+(conflict||same?' disabled':''))}
-          ${petId?action('배치 해제','release'):''}</div>
+        ${same?'':`<div class="farm-apply">${action(conflict?'정령 '+(used+1)+'에 배치됨':petId===pet?'승급 반영':petId?'정령 교체':'정령 배치','contract',
+          'class="farm-primary"'+(conflict?' disabled':''))}
+          ${petId?action('취소','pet-slot',`data-id="${petSlot}" aria-label="드롭 정령 변경 취소"`):''}</div>`}
       </section></div>`;
 }
 

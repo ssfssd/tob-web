@@ -938,7 +938,7 @@ label[data-elixir-input][hidden] { display: none !important; }
 .candidate-receipt {padding:14px;background:#202125;color:#f2f2f2;border:1px solid #323337;border-radius:8px}
 .candidate-identity {display:flex;grid-column:1 / -1;gap:10px;align-items:center;min-width:0;overflow-wrap:anywhere}
 .candidate-identity img {width:42px;height:42px;object-fit:contain;background:#151518;border:1px solid #84673e}
-.gear-drawer .candidate-identity h3 {min-height:0;margin:0;font-size:1.1rem}
+.gear-drawer .candidate-identity h3 {min-height:0;margin:0;font-size:1.1rem;word-break:keep-all}
 .gear-drawer .candidate-identity small {display:block;color:#c6cbd0;font-size:.75rem;font-weight:400}
 .candidate-receipt ul {margin:12px 0;padding:10px 0;border-block:1px solid #38393d;list-style:none}
 .candidate-receipt li {padding:3px 0}
@@ -1007,4 +1007,77 @@ label[data-elixir-input][hidden] { display: none !important; }
 @media(max-width:520px) {
   .season-native .equipment-drawer .equipment-catalog>.catalog-rail>div:first-child {display:grid;grid-template-columns:1fr 1fr .7fr}
   .season-native .equipment-drawer .catalog-rail button {padding:5px;text-align:center}
+}
+
+/* Keep the equipped slot, its comparison and the action in a single reading order. */
+.season-native .gear-drawer .replacement-search,
+.season-native .gear-drawer .equipped-removal {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;
+  min-width:0;margin:0 0 10px;
+}
+.season-native .gear-drawer .replacement-search input {
+  width:100%;min-width:0;box-sizing:border-box;margin:0;padding:8px;min-height:42px;
+  color:#f4f2ec;background:#15191d;border:1px solid #55565b;border-radius:5px;
+}
+.season-native .gear-drawer .replacement-search input::placeholder {color:#b8bbc4}
+.season-native .gear-drawer :is(.replacement-search,.equipped-removal)>button,
+.season-native .memory-fields>[data-role="slot-shelf-open"] {width:auto;min-height:42px;margin:0;padding:6px 11px;white-space:normal}
+.season-native .gear-drawer .equipped-removal {
+  background:#181a1d;border:1px solid #414247;border-radius:5px;padding:8px 10px;
+  font-variant-numeric:tabular-nums;line-height:1.4;scroll-margin-block:8px;
+}
+.season-native .gear-drawer .equipped-removal:focus-visible {outline:2px solid #edc98b}
+.season-native .equipped-removal>div {display:grid;gap:2px;overflow-wrap:anywhere;min-width:0}
+.season-native .equipped-removal small {font-size:12px;color:#c1c6ce}
+.season-native .equipped-removal strong {color:#fff;font-size:14px;word-break:keep-all}
+.season-native .equipped-removal .gain {color:#8de1b6}
+.season-native .equipped-removal .loss {color:#ffad98}
+.season-native .equipped-removal details {font-size:12px;margin:0}
+.season-native .gear-drawer .equipped-removal>button {background:#342625;border-color:#80534b;color:#ffd2c5}
+.season-native .gear-drawer .equipped-removal>button:hover {background:#4f3330;border-color:#e2a291}
+.season-native .gear-drawer .equipped-skill-identity {padding:0;margin:0 0 10px;border:0}
+.season-native .gear-drawer .equipped-skill-identity>div {min-width:0;overflow-wrap:anywhere}
+.season-native .gear-drawer .equipped-skill-identity .equipped-skill-parent {min-height:36px}
+.season-native .skill-workspace .skill-calc-actions {margin:8px 0}
+.season-native .equipment-drawer .gear-candidate-page>nav button {min-height:40px;flex:1;width:auto;margin:0}
+.season-native .equipment-drawer [data-role="gear-removal-preview"] {overflow-wrap:anywhere}
+.season-native .memory-fields .equipped-removal {margin-bottom:0}
+.season-native .pact-drawer .drawer-dps [data-ss14-action="board-apply"]:disabled {display:none}
+.season-native .pact-drawer .board-inspector .replacement-search {margin-top:10px}
+.season-native .pact-roster-catalog [data-spirit-search] small {color:#eac787;white-space:nowrap}
+@media(min-width:761px) and (min-height:501px) {
+  .season-native .equipment-drawer .show-gear-list {display:none}
+  .season-native .equipment-drawer .gear-candidate-page>nav:has(.show-gear-list:only-child) {display:none}
+}
+@media(max-width:760px),(max-height:500px) {
+  .season-native .pact-drawer .board-comparison:has(>.board-inspector,>.pact-roster-selection) {
+    order:-1;margin:0;border-left:0;border-bottom:1px solid #47484e;padding:9px 10px;overflow:visible;max-height:none
+  }
+  .season-native .pact-drawer>.board-workbench {display:flex;flex-flow:column nowrap;align-items:stretch;gap:10px}
+  .season-native .pact-drawer .board-workbench>:is(.board-comparison,.board-edit-fields) {flex:none}
+  .season-native .pact-drawer:has([data-role="pact-back"]) .board-workbench>.board-edit-fields {flex:auto}
+  .season-native .gear-drawer .replacement-search input {font-size:16px}
+  .season-native .gear-drawer :is(.replacement-search,.equipped-removal)>button {min-height:44px;padding-inline:9px}
+  .season-native .equipment-drawer .gear-candidate-page>nav button {min-height:44px}
+}
+@media(min-width:640px) and (max-height:500px) {
+  .season-native .pact-drawer>.board-workbench:has(>.board-comparison>:is(.board-inspector,.pact-roster-selection)) {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(274px,42%);grid-template-rows:minmax(0,1fr);
+    align-items:stretch;padding-block:6px;overflow:hidden
+  }
+  .season-native .pact-drawer .board-workbench>.board-comparison:has(>.board-inspector,>.pact-roster-selection),
+  .season-native .pact-drawer .board-workbench>.board-edit-fields {
+    order:0;min-height:0;overflow:auto;overscroll-behavior:contain;align-content:start
+  }
+  .season-native .pact-drawer .board-inspector .replacement-search {margin-block:5px}
+  .season-native .equipment-drawer:has(.equipment-catalog)>header {
+    display:flex;flex-flow:row nowrap;justify-content:space-between;gap:8px;padding:5px 12px
+  }
+  .season-native .equipment-drawer:has(.equipment-catalog)>header .gear-header-actions {
+    display:flex;flex-wrap:nowrap;justify-content:end
+  }
+  .season-native .equipment-drawer .gear-candidate-page>nav {margin-bottom:5px}
+  .season-native .equipment-drawer .gear-candidate-page>nav button {min-height:38px}
+  .season-native .equipment-drawer .gear-candidate-page .equipped-removal {padding-block:5px;margin-bottom:5px}
+  .season-native .equipment-drawer .season-native-modal-body:has(.has-candidate-editor) {padding-block:4px}
 }

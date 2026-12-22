@@ -315,11 +315,26 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       panel.gearDrafts=new Map();
     }
     const draft=itemGearKind(id)?panel?.gearDrafts.get(id)??openGearWorkshop(index,build,id):null;
-    if(draft)panel?.gearDrafts.set(id,draft);
+    if(draft){
+      draft.initialDocument??=draft.document;
+      panel?.gearDrafts.set(id,draft);
+    }
     const edit={kind:'gear-selection',slotIndex:index,value:id};
     state.picker={...state.picker,candidate:id,draft,previewDocument:null,removalPreview:null,edit,preview:draft?null:previewSlotEdit(state.document,state.report,edit)};
     if(draft?.pending.size)api.flushWorkshop();
     syncCandidate();
+  }
+  function startReplacement(query=''){
+    const panel=state.overlay;
+    api.flush();
+    if(panel?.type==='board'&&panel.section==='pact'){
+      panel.rosterBase??=panel.document;
+      state.pactRoster={index:state.pactIndex??0,id:null,query,group:'all'};
+      state.focusRole='pact-roster-search';
+    }else if(panel?.type==='skills'||panel?.type==='gear'){
+      state.picker={candidate:'',query};
+      state.focusRole=panel.type==='skills'?'skill-picker-search':'gear-picker-search';
+    }
   }
   function selectSkillCandidate(id,level=state.picker?.levels?.[id],auraActive=state.picker?.auraStates?.[id]){
     const support=Number.isInteger(state.supportIndex);
@@ -340,7 +355,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       ...(supportTier===undefined?{}:{supportTier}),
       ...(supportConditions===undefined?{}:{supportConditions}),
       ...(support&&state.picker?.unlockSupportSlot?{unlockSupportSlot:true}:{})};
-    const preview=previewSlotEdit(state.document,state.report,edit);
+    const preview=previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
     state.picker={...state.picker,candidate:id,edit,preview,
       levels:{...state.picker?.levels,...(level===undefined?{}:{[id]:level})},
       auraStates:{...state.picker?.auraStates,...(auraActive===undefined?{}:{[id]:auraActive})}};
@@ -1315,6 +1330,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
+      // Replacing the editor during composition would detach the live Korean IME.
+      const replacement=event.target.hasAttribute?.('data-replacement-search');
+      if(event.isComposing&&(replacement||event.target.hasAttribute?.('data-picker-filter'))){
+        event.target.addEventListener?.('compositionend',api.input,{once:true});
+        return;
+      }
+      if(replacement){
+        if(event.target.value&&!state.picker&&!state.pactRoster)api.run(()=>startReplacement(event.target.value));
+        return;
+      }
       if(state.section==='farming'&&!state.overlay&&event.target.dataset?.farmInput){
         farmInput(state,root,event.target);return;
       }
@@ -1562,7 +1587,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           option.hidden = !matches(option.dataset.search);
           if (option.hidden && option.dataset.id === state.picker.candidate) hiddenSelection = true;
         }
-        if (hiddenSelection) {
+        if (hiddenSelection || state.section==='gear'&&state.picker.draft&&input.value.trim()) {
           if(state.section==='gear')resetGearCandidate();
           else Object.assign(state.picker,{candidate:'',preview:null,edit:null});
           const caret=input.selectionStart;
@@ -2212,12 +2237,27 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           state.focusRole=d.focus;
           return;
         }
+        if(action==='workshop-clear-memory'){
+          const draft=workshop();
+          if(draft?.kind!=='memory'||!draft.slotDraft||draft.document!==state.document||draft.pending.size
+            ||draft.index!==Number(d.index)||!state.document.targetBuild.hero?.memories?.[draft.index])return;
+          api.edit({kind:'memory-selection',slotIndex:draft.index,value:''});
+          api.closeOverlay(true);
+          return;
+        }
         if(action==='remove-socket' && state.overlay?.type==='skills'){
           api.flush();
           const rowIndex=Number(d.row),supportIndex=Number(d.index),boardOnly=state.overlay.boardOnly;
+          if(d.preview!==undefined){
+            api.openSkill(rowIndex,supportIndex<0?null:supportIndex);
+            state.focusRole='removal-comparison';
+            return;
+          }
           api.edit({kind:supportIndex<0?'skill-selection':'support-selection',rowIndex,supportIndex,value:''});
-          api.openSkill(rowIndex,supportIndex<0?null:supportIndex);
-          state.overlay.boardOnly=boardOnly;
+          if(boardOnly){
+            api.openSkill(rowIndex,supportIndex<0?null:supportIndex);
+            state.overlay.boardOnly=true;
+          }else api.closeOverlay(true);
           return;
         }
         if(action==='skills-reset' && state.overlay?.type==='skills'){
@@ -2375,7 +2415,13 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             if(fromSlot && !all && workshop())api.flushWorkshop();
             openShelf(list,kind,slot,all);
             if(boardDraft)state.overlay.boardDraft=boardDraft;
-            if(fromSlot && !all)state.overlay.slotReturn={overlay:editor,picker:state.picker};
+            if(fromSlot && !all){
+              state.overlay.slotReturn={overlay:editor,picker:state.picker};
+              if(state.shelfRows.length===1){
+                previewShelfItem(state.shelfRows[0],slot);
+                state.focusRole='dialog-heading';
+              }
+            }
             else if(editor?.slotReturn)state.overlay.slotReturn=editor.slotReturn;
             if(action==='shelf-tab')state.focusRole='shelf-tab-'+kind;
             return;
@@ -2508,6 +2554,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           }
           state.pactRoster=null; state.pactIndex=Number(d.index); state.pactRing=d.key??null; state.focusRole='pact-inspector'; return;
         }
+        if(action==='pact-replace'&&state.overlay?.section==='pact'){
+          state.pactIndex=Number(d.index);
+          startReplacement();
+          return;
+        }
         if (action === 'pact-roster' || action === 'pact-quick') {
           const quick=action==='pact-quick';
           if(d.id && selectedSeasonSpirit(d.id)?.drop)return;
@@ -2537,7 +2588,17 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           if(state.pactRoster&&(d.value==='all'||SPIRIT_PICKER_GROUPS.some(([key])=>key===d.value)))state.pactRoster.group=d.value;
           return;
         }
-        if (action === 'pact-clear') {api.edit({kind:'spirit-selection',slotIndex:Number(d.index),value:''});state.pactRing=null;return;}
+        if (action === 'pact-clear') {
+          const draft=state.overlay,slotIndex=Number(d.index);
+          if(draft?.section!=='pact'||draft.rosterBase||!draft.document.targetBuild.pact?.slots?.[slotIndex]?.spirit)return;
+          const standalone=draft.document===state.document&&!draft.pending.size;
+          api.flush();
+          api.edit({kind:'spirit-selection',slotIndex,value:''});
+          state.pactRing=null;
+          if(standalone)api.applyBoard();
+          else state.focusRole='pact-inspector';
+          return;
+        }
         if (action === 'pact-roster-apply') {
           if(state.overlay?.type==='board'&&state.overlay.rosterBase){
             const draft=state.overlay;
@@ -2545,7 +2606,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             delete draft.rosterBase;
           }
           if (state.pactRoster?.id && state.pactRoster.id!==api.workingDocument().targetBuild.pact?.slots?.[state.pactRoster.index]?.spirit?.spiritId) api.edit({kind:'spirit-selection',slotIndex:state.pactRoster.index,value:state.pactRoster.id});
-          state.pactRoster=null; state.pactRing=null; return;
+          state.pactRoster=null; state.pactRing=null; state.focusRole='pact-inspector'; return;
         }
         if (action === 'pact-spend') {
           api.edit({kind:'pact-allocation',slotIndex:Number(d.index),key:'sequence',value:Number(globalThis.document.getElementById('pact-spend-count').value)});
@@ -2682,7 +2743,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(action==='rank-slot-replacement'||action==='rank-skill-replacement'){
           const index=Number(d.index);
           const skill=action==='rank-skill-replacement';
-          const fromGearPicker=!skill&&state.overlay?.type==='gear'&&state.overlay.index===index&&!state.picker?.candidate&&!state.picker?.draft;
+          const draft=state.picker?.draft;
+          const currentDraft=draft&&d.wornId===state.picker.candidate&&draft.document===draft.initialDocument&&!draft.pending.size
+            &&state.picker.candidate===state.document.targetBuild.gear?.slots?.[index]?.itemId;
+          const fromGearPicker=!skill&&state.overlay?.type==='gear'&&state.overlay.index===index
+            &&(!state.picker?.candidate&&!draft||currentDraft);
           if(state.overlay&&!fromGearPicker||!Number.isInteger(index)||index<0)return;
           const fromImpact=d.fromImpact!==undefined&&state.resultTab==='analysis'&&state.upgradeGroup==='gearImpact'
             &&state.upgrades?.impacts?.some(row=>row.slotIndex===index)&&!state.lockedEquipmentSlots?.includes(index);
@@ -2973,7 +3038,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           resetGearCandidate({filter:d.filter});
           state.focusRole=d.role;
         }
-        else if (action === "open-picker") state.picker = { candidate: "", query: "" };
+        else if (action === "open-picker") startReplacement();
         else if (action === 'skill-picker-reset' && state.overlay?.type==='skills' && state.picker) {
           Object.assign(state.picker,{query:'',tags:[],candidate:'',preview:null,edit:null});
           state.focusRole='skill-picker-search';
@@ -3358,6 +3423,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       });
     },
     keydown(event) {
+      if(event.key==='Enter'&&!event.isComposing&&event.target?.hasAttribute?.('data-replacement-search')){
+        event.preventDefault();
+        api.run(()=>startReplacement(event.target.value));
+        return;
+      }
       if(event.key==='Enter'&&!event.isComposing&&event.target?.hasAttribute?.('data-shelf-name')){
         event.preventDefault();
         event.target.closest('[data-role="shelf-management"]')?.querySelector('[data-ss14-action="shelf-rename"]')?.click();

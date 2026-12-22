@@ -179,3 +179,13 @@
 @media(max-width:495px) {
   .ss-farm .farm-toolbar:not(:has([data-ss14-action=farm-back-pact])) .farm-tools {display:grid;justify-content:stretch}
 }
+.farm-equipped-pet {display:flex;align-items:stretch;gap:5px;min-width:0}
+.farm-equipped-pet>[data-ss14-action="farm-pet-slot"] {min-width:0;flex:1;overflow-wrap:anywhere}
+.season-native .ss-farm .farm-equipped-pet>[data-ss14-action="farm-release"] {
+  display:grid;grid-template-columns:auto;place-items:center;min-height:42px;padding:6px 10px;
+  color:#ffd2c5;background:#342625;border-color:#80534b
+}
+@media(max-width:980px) {
+  .farm-equipped-pet {flex-direction:column}
+  .farm-slots:has(.farm-equipped-pet)>button {align-self:start}
+}

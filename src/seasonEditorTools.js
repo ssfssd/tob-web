@@ -181,7 +181,7 @@ function renderWeaponComparisons(comparisons, action) {
   }).join('');
 }
 
-export function renderSlotPreview(p,esc,{showDps=true,showResourcesInline=false,showOptionsInline=false,extraDetails='',action='장착',partialConfirmation=null}={}){
+export function renderSlotPreview(p,esc,{showDps=true,showBlockers=true,showResourcesInline=false,showOptionsInline=false,extraDetails='',action='장착',partialConfirmation=null}={}){
   const line=(label,a,b)=>`<li>${label} · ${fmt(a)} → ${fmt(b)} (${signed(b-a)})</li>`;
   const optionChanges=p.options.map(describeSeasonOptionChange).filter(Boolean);
   const optionList=optionChanges.length?`<ul>${optionChanges.map(change=>`<li>${esc(change)}</li>`).join('')}</ul>`:'';
@@ -195,7 +195,7 @@ export function renderSlotPreview(p,esc,{showDps=true,showResourcesInline=false,
   const isWeaponBaseReason=reason=>reason.replace(/^(?:기준|현재): /u,'')===WEAPON_PHYSICAL_BASE_UNVERIFIED;
   const otherReasons=missingWeaponBase?reasons.filter(reason=>!isWeaponBaseReason(reason)):reasons;
   const weaponBlocker=missingWeaponBase?`<p data-role="weapon-dps-blocker">${esc(WEAPON_PHYSICAL_BASE_UNVERIFIED)}</p>`:'';
-  const blocked=!supported&&!partial&&otherReasons.length?`<details><summary>${encounterMatches===false?'전투 조건 변경':'전체 DPS 비교 보류'}</summary><ul>${comparisonReasons(otherReasons,esc)}</ul></details>`:'';
+  const blocked=showBlockers&&!supported&&!partial&&otherReasons.length?`<details><summary>${encounterMatches===false?'전투 조건 변경':'전체 DPS 비교 보류'}</summary><ul>${comparisonReasons(otherReasons,esc)}</ul></details>`:'';
   const {baseValue:assumedBefore,value:assumedAfter,supported:assumedSupported}=p.assumedComparison??{};
   const repeated=supported && Number.isFinite(assumedBefore) && Number.isFinite(assumedAfter)
     && fmt(baseValue)===fmt(assumedBefore) && fmt(value)===fmt(assumedAfter)
@@ -211,11 +211,11 @@ export function renderSlotPreview(p,esc,{showDps=true,showResourcesInline=false,
   const body=`${p.offhandRemoved?'<p>서브 무기 해제 예정</p>':''}${weaponBlocker}${showDps?table:''}${inlineOptions}${renderWeaponComparisons(p.weaponComparisons,esc(action))}${showResourcesInline?resources:''}${details}${showDps&&changes?blocked:''}`;
   return body?`<section aria-label="${esc(action)} 전 수치 비교">${body}</section>`:'';
 }
-export function shelfTools(kind,index,filled,button,candidate=false){
+export function shelfTools(kind,index,filled,button,candidate=false,worn=false){
   const attrs=`data-kind="${kind}" data-index="${index}"`;
   const wearable=kind==='gear'||kind==='memory';
-  const create=candidate?button('후보만 보관','workshop-store',attrs):wearable?button(kind==='gear'?'장비 제작':'추억 제작','workshop-open',attrs):'';
-  return `<div class="native-slot-actions">${create}${button(wearable?'보관함에서 장착':'보관함 열기','shelf-open',attrs+(wearable?' data-role="slot-shelf-open"':''))}${filled&&!candidate?button(wearable?'장착 중인 '+(kind==='gear'?'장비':'추억')+' 보관':'보관함에 저장','shelf-save',attrs):''}</div>`;
+  const create=candidate?button(worn?'장비 보관':'후보만 보관','workshop-store',attrs):wearable?button(kind==='gear'?'장비 제작':'추억 제작','workshop-open',attrs):'';
+  return `<div class="native-slot-actions">${create}${button(wearable?(filled?'보관함에서 교체':'보관함에서 장착'):'보관함 열기','shelf-open',attrs+(wearable?' data-role="slot-shelf-open"':''))}${filled&&!candidate?button(wearable?'장착 중인 '+(kind==='gear'?'장비':'추억')+' 보관':'보관함에 저장','shelf-save',attrs):''}</div>`;
 }
 export const plannerSearchKey = value => String(value ?? '').normalize('NFKC').toLocaleLowerCase('ko').replace(/\s/gu,'');
 

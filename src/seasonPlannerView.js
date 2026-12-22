@@ -78,7 +78,7 @@ const icon = id => {
 };
 const button = (text, action, attrs = "") => `<button type="button" data-ss14-action="${action}" ${attrs}>${text}</button>`;
 const field = (label, kind, value, attrs = "") => `<label>${esc(label)}<input type="number" data-season-edit="${kind}" value="${esc(value)}" ${attrs} /></label>`;
-const select = (label, id, kind, value, options, attrs = "", search = false) => `${search ? `<label>이름 검색<input type="search" data-season-filter="${id}" aria-label="${esc(label)} 이름 검색" /></label>` : ""}<label>${esc(label)}<select id="${id}" aria-label="${esc(label)}" data-season-edit="${kind}" ${attrs}><option value="">${kind === "hero-choice" ? "미정" : "선택 안 함"}</option>${value && !options.some(o => String(o.id) === String(value)) ? `<option value="${esc(value)}" selected>이전 선택 보존 · SS14 원문 미확보</option>` : ""}${options.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(value) ? " selected" : ""}${o.searchText?` data-search-text="${esc(o.searchText)}"`:''}>${esc(o.name)}</option>`).join("")}</select></label>`;
+const select = (label, id, kind, value, options, attrs = "", search = false) => `${search ? `<label>이름 검색<input type="search" data-season-filter="${id}" aria-label="${esc(label)} 이름 검색" /></label>` : ""}<label>${esc(label)}<select id="${id}" aria-label="${esc(label)}" data-season-edit="${kind}" ${attrs}>${kind==='spirit-level'||kind==='memory-selection'&&value?'':`<option value="">${kind==='hero-choice'?'미정':'선택 안 함'}</option>`}${value && !options.some(o => String(o.id) === String(value)) ? `<option value="${esc(value)}" selected>이전 선택 보존 · SS14 원문 미확보</option>` : ""}${options.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(value) ? " selected" : ""}${o.searchText?` data-search-text="${esc(o.searchText)}"`:''}>${esc(o.name)}</option>`).join("")}</select></label>`;
 const slot = (id, label, type, index) => button(`${icon(id)}<span><small>${esc(label)}</small><strong>${id ? esc(title(id)) : "선택하기"}</strong></span>`, "edit-slot", `data-type="${type}" data-index="${index}" class="native-slot ${id ? "is-filled" : ""}" aria-label="${esc(label)} 편집" title="${esc(label)} · ${id ? esc(title(id)) : "선택하기"}"`);
 
 function traitEmblem(heroId, trait, level) {
@@ -236,8 +236,11 @@ export function renderEffectSources(s, path = null) {
 function renderBuildSlotPreview(s, preview, options) {
   return renderSlotPreview(preview,esc,{...options,partialConfirmation:s.pending?.size?null:s.partialDpsConfirmation});
 }
-function drawerDps(s, comparison, action, {status='',assumedComparison,energyChange,traitChange,partialComparison,skillSpeedChanges,resourceChanges,afterLabel='현재 DPS · 전투 조건 변경'}={}) {
-  const format=n=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:2}):'미확정';
+const formatDpsValue=n=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:2}):'미확정';
+function unavailableDps(report){
+  return report?.components.some(component=>component.category==='skills')?seasonDpsStatusLabel(report):'스킬 미장착';
+}
+function dpsReadout(s, comparison, {status='',unavailable,assumedComparison,partialComparison,afterLabel='현재 DPS · 전투 조건 변경'}={}) {
   const current=s.report.fullDps.supported?s.report.fullDps.dps:null;
   const estimate=s.report.assumedDps?.supported?s.report.assumedDps.dps:null;
   const review=!comparison&&!status&&!s.pending?.size?seasonPartialDpsReview(s.document,s.report):null;
@@ -248,24 +251,29 @@ function drawerDps(s, comparison, action, {status='',assumedComparison,energyCha
   const hasComparisonValue=Number.isFinite(comparison?.baseValue)||Number.isFinite(comparison?.value);
   const changedEncounter=comparison?.encounterMatches===false;
   const hasDelta=comparison?.supported&&Math.abs(comparison.delta)>=.005;
-  const unchanged=comparison?.supported&&!hasDelta&&format(comparison.baseValue)===format(comparison.value);
+  const unchanged=comparison?.supported&&!hasDelta&&formatDpsValue(comparison.baseValue)===formatDpsValue(comparison.value);
   const label=partial?'부분 DPS · 미지원 제외':compareAssumed||showEstimate?SEASON_ADVISOR_METRICS.assumedDps:changedEncounter?afterLabel:'전체 DPS';
-  let values=format(showEstimate?estimate:current);
+  let values=formatDpsValue(showEstimate?estimate:current);
   if(partial){
-    const before=format(partial.baseValue),after=format(partial.value??partial.dps);
+    const before=formatDpsValue(partial.baseValue),after=formatDpsValue(partial.value??partial.dps);
     values=Number.isFinite(partial.baseValue)&&before!==after?`${before} → ${after}`:after;
   }else if(compareAssumed){
-    const before=format(assumedComparison.baseValue),after=format(assumedComparison.value);
+    const before=formatDpsValue(assumedComparison.baseValue),after=formatDpsValue(assumedComparison.value);
     values=before===after?after:`${before} → ${after}`;
   }else if(changedEncounter||unchanged){
-    values=format(comparison.value);
+    values=formatDpsValue(comparison.value);
   }else if(hasComparisonValue){
-    values=`${format(comparison.baseValue)} → ${format(comparison.value)}`;
+    values=`${formatDpsValue(comparison.baseValue)} → ${comparison.value==null&&unavailable?esc(unavailable):formatDpsValue(comparison.value)}`;
   }else if(comparison){
     values='비교 보류';
   }
   const change=partial?(partial.delta??0):compareAssumed?assumedComparison.delta:hasDelta?comparison.delta:0;
-  const delta=Math.abs(change)>=.005?(change>0?'+':'')+format(change):'';
+  const delta=Math.abs(change)>=.005?(change>0?'+':'')+formatDpsValue(change):'';
+  return {label,values,delta,unchanged,partial,compareAssumed,showEstimate};
+}
+function drawerDps(s, comparison, action, options={}) {
+  const {status='',energyChange,traitChange,skillSpeedChanges,resourceChanges}=options;
+  const {label,values,delta,unchanged,partial,compareAssumed,showEstimate}=dpsReadout(s,comparison,options);
   const energy=energyChange?`<small data-role="candidate-energy">에너지 ${energyChange.before.used}/${energyChange.before.maximum} → ${energyChange.after.used}/${energyChange.after.maximum}</small>`:'';
   const trait=traitChange?`<small data-role="memory-trait-preview">${esc(traitChange)}</small>`:'';
   const fixedRate=unchanged&&skillSpeedChanges?.some(row=>Number.isFinite(row.fixedManualRate));
@@ -273,8 +281,8 @@ function drawerDps(s, comparison, action, {status='',assumedComparison,energyCha
   const balance=!status&&hpChange?['사용 가능 HP','사용 가능 MP'].map(name=>{
     const r=resourceChanges.find(v=>v.label===name);
     if(!r)return '';
-    const value=name==='사용 가능 HP'&&hpChange.b>100?'봉인 초과':format(r.b);
-    return `<small data-role="seal-balance">${name} ${format(r.a)} → ${value}</small>`;
+    const value=name==='사용 가능 HP'&&hpChange.b>100?'봉인 초과':formatDpsValue(r.b);
+    return `<small data-role="seal-balance">${name} ${formatDpsValue(r.a)} → ${value}</small>`;
   }).join(''):'';
   return `<div class="drawer-dps" aria-label="${partial?'부분':compareAssumed||showEstimate?'방어 전':'전체'} DPS와 적용"><div aria-live="polite"><small>${label} ${delta?'<b>'+delta+'</b>':''}</small><strong>${status||values}</strong>${balance}${energy}${trait}${fixedRate?'<small>전투 조건의 사용 횟수 유지</small>':''}</div>${action}</div>`;
 }
@@ -285,7 +293,8 @@ export function renderSkillPickerFooter(s, id=s.picker?.candidate, status='', di
   const label=support&&s.picker?.unlockSupportSlot?'칸 열고 장착':'이 슬롯에 장착';
   const action=id?button(label,'equip-item',`${attrs}${disabled?' disabled':''}`):'';
   const preview=status?null:s.picker?.preview;
-  return drawerDps(s,preview?.comparison,action,{status,assumedComparison:preview?.assumedComparison,
+  const unavailable=preview?.candidate&&!preview.comparison.supported?unavailableDps(preview.candidate.report):null;
+  return drawerDps(s,preview?.comparison,action,{status,unavailable,assumedComparison:preview?.assumedComparison,
     energyChange:preview?.skill?.energyChange,partialComparison:preview?.partialComparison,resourceChanges:preview?.resourceChanges});
 }
 function renderSkillSwapPreview(swap){
@@ -359,14 +368,19 @@ export function renderSkillCandidateResult(s) {
     ||formatCandidateDps(slotDps.to)!==formatCandidateDps(total?.value))?slotDps:null;
   const detailsPreview=inlineDps?{...preview,skillDpsChanges:preview.skillDpsChanges.filter(row=>row!==inlineDps)}:preview;
   const routeChanges=renderDamageRouteChanges(preview?.damageRoutes,{role:'candidate-damage-route-changes'});
-  return renderRemovedSkillSupports(removed)+skillCandidateComparison(s,id,entry,inlineDps,basis)
+  const missing=preview?.candidate&&!total?.supported&&!Number.isFinite(total?.value)
+    &&!s.pending.size&&!(s.partialDpsConfirmation&&preview.partialComparison?.confirmation===s.partialDpsConfirmation);
+  const reasons=missing?[...new Set(preview.comparison.reasons.filter(reason=>!reason.startsWith('기준: ')).map(reason=>reason.replace(/^현재: /u,'')))]:[];
+  const hold=reasons.length?`<details data-role="skill-dps-hold"><summary>전체 DPS · ${esc(unavailableDps(preview.candidate.report))}</summary>
+    <ul>${reasons.map(reason=>`<li>${esc(reason)}</li>`).join('')}</ul></details>`:'';
+  return renderRemovedSkillSupports(removed)+hold+skillCandidateComparison(s,id,entry,inlineDps,basis)
     +(support?renderSupportFacts(entry):'')
     +(support?appliedSkillLevel(entry):renderSkillLevelStats(entry,preview?.skill?.growthMultiplier))
     +(activation?renderBuffActivation(activation,activation.value,{binding:'data-role="candidate-aura-activation" data-candidate-aura-activation'}):'')
     +(id?`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(id,entry,support,s.picker.levels?.[id])}</div>`:'')
     +renderSkillLevelChanges(preview?.skillLevels,esc,{role:'candidate-skill-level-changes'})
     +routeChanges
-    +(detailsPreview?renderBuildSlotPreview(s,detailsPreview,{showDps:false,showResourcesInline:true,extraDetails:
+    +(detailsPreview?renderBuildSlotPreview(s,detailsPreview,{showDps:false,showBlockers:!hold,showResourcesInline:true,extraDetails:
       renderSkillElixirDps(preview.skill?.elixirDpsStates,'candidate')
       +(routeChanges?'':renderElixirDamageRoutes(preview.skill?.elixirDamageRoutes,'candidate')
         ||renderWeaponDamageRoutes(preview.skill?.weaponDamageRoutes,'candidate')
@@ -512,16 +526,50 @@ function shelfGearLines(entry) {
   shelfGearLineCache.set(entry,options);
   return options;
 }
+// A slot preview is relative to the last committed document, never a workshop draft.
+const removalPreviews = new WeakMap();
+function equippedRemoval(s,edit,label,clear,extra='') {
+  let cached=removalPreviews.get(s.document);
+  if(cached?.report!==s.report){
+    cached={report:s.report,slots:new Map()};
+    removalPreviews.set(s.document,cached);
+  }
+  const key=[edit.kind,edit.slotIndex??edit.rowIndex,edit.supportIndex].join(':');
+  if(!cached.slots.has(key)){
+    const {candidate,...preview}=previewSlotEdit(s.document,s.report,{...edit,value:''},{includeSnapshot:true});
+    if(edit.kind==='memory-selection')preview.traitChange=memoryTraitChange(s,candidate,edit.slotIndex);
+    if(!preview.comparison.supported)preview.unavailable=unavailableDps(candidate.report);
+    cached.slots.set(key,preview);
+  }
+  const preview=cached.slots.get(key);
+  const {label:metric,values,delta}=dpsReadout(s,preview.comparison,preview);
+  const supports=preview.skill?.removedSupports??[];
+  const linked=supports.length?`<small>함께 해제 · ${supports.map(row=>esc(title(row.id))).join(', ')}</small>`:'';
+  const levels=preview.traitChange?`<small>${esc(preview.traitChange)}</small>`:'';
+  const pending=s.pending?.size;
+  const result=pending?'입력 적용 대기':values;
+  const change=!pending&&delta?`<b class="${delta.startsWith('+')?'gain':'loss'}">${delta}</b>`:'';
+  return `<section class="equipped-removal" data-role="removal-comparison" tabindex="-1" aria-label="${label} 해제 비교">
+    <div><small>해제 후 ${metric} ${change}</small><strong>${esc(result)}</strong>${linked}${levels}${extra}</div>
+    ${clear}</section>`;
+}
+function replacementSearch(label,open) {
+  return `<div class="replacement-search"><input type="search" data-replacement-search aria-label="교체할 ${label} 검색" placeholder="교체할 ${label} 검색">${open}</div>`;
+}
 function gearCandidateEditor(s,index,current) {
     const id=s.picker.candidate;
     const removal=current===id?s.picker.removalPreview:null;
+    const worn=current===id;
+    const compare=button(removal?'옵션 편집':'해제 전후 보기','preview-gear-removal',`data-role="gear-removal-toggle" aria-expanded="${!!removal}"`);
+    const controls=worn?button('교체 후보 보기','gear-candidate-list','class="show-gear-list"')
+      :button('‹ 장비 목록','gear-candidate-list','class="show-gear-list"')+(current?button('장착 장비','view-worn-gear'):'');
+    const summary=worn&&!removal&&s.picker.draft.document===s.picker.draft.initialDocument?equippedRemoval(s,{kind:'gear-selection',slotIndex:index},'장비',removeGearButton(index)):'';
+    if(removal&&s.drawer)s.drawer.bar=drawerDps(s,removal.comparison,removeGearButton(index),removal);
     return `<article class="native-picker-card gear-candidate-page" data-role="candidate-detail" aria-label="장비 후보 편집" tabindex="-1">
-      <nav aria-label="장비 후보 탐색">${button(current===id?'교체 후보 보기':'‹ 장비 목록','gear-candidate-list')}${current===id
-        ?button('해제 전후 보기','preview-gear-removal',`data-role="gear-removal-toggle" aria-expanded="${!!removal}"`)
-          +(removal?'':removeGearButton(index))
-        :current?button('장착 장비','view-worn-gear'):''}</nav>
-      ${removal?`<div data-role="gear-removal-preview" tabindex="-1">${renderBuildSlotPreview(s,removal,{action:'해제',extraDetails:renderGearSkillChanges(removal,{before:'해제 전',after:'해제 후'})})}</div>`:''}
-      <div class="gear-comparison-body" data-candidate="${esc(id)}">${workshopView(s,s.picker.draft,true)}</div></article>`;
+      <nav aria-label="장비 후보 탐색">${controls}${worn?compare:''}</nav>
+      <div class="gear-comparison-body" data-candidate="${esc(id)}">${summary}
+        ${removal?`<div data-role="gear-removal-preview" tabindex="-1">${renderBuildSlotPreview(s,removal,{action:'해제',extraDetails:renderGearSkillChanges(removal,{before:'해제 전',after:'해제 후'})})}</div>`
+          :workshopView(s,s.picker.draft,true)}</div></article>`;
 }
 const pickerSourceNames = new Map();
 function pickerSearchNames(id,name) {
@@ -598,7 +646,7 @@ function itemPicker(s, category, index, supportIndex, current) {
   const localizedLines = gearLines.filter(line=>/[가-힣]/u.test(line)&&!/\p{Script=Han}/u.test(line));
   const detail = gearEffectList(localizedLines) + (card&&category==='gear'&&(!card.koreanTextVerified||localizedLines.length<gearLines.length)
     ? '<p>한국어 원문 일부 미제공</p>' : '');
-  const preview = s.picker?.preview ? renderBuildSlotPreview(s,s.picker.preview,{showDps:!s.drawer,showOptionsInline:category==='gear',extraDetails:category==='gear'?renderGearSkillChanges(s.picker.preview):''}) : "";
+  const preview = !editGearCandidate&&s.picker?.preview ? renderBuildSlotPreview(s,s.picker.preview,{showDps:!s.drawer,showOptionsInline:category==='gear',extraDetails:category==='gear'?renderGearSkillChanges(s.picker.preview):''}) : "";
   const oldOptions=category==='gear'&&current&&selected&&selected!==current?equippedGearDetails(s,current,index):'';
   const counts=new Map();
   if(!gear)for(const o of tagPool)for(const tag of new Set(labelsFor(o.id)))counts.set(tag,(counts.get(tag)??0)+1);
@@ -622,9 +670,8 @@ function itemPicker(s, category, index, supportIndex, current) {
   const filterButton=f=>button(esc(f||'모든 분류'),'picker-group',`data-filter="${esc(f)}" data-role="gear-filter-${esc(f)}" aria-pressed="${(s.picker?.filter??'')===f}"`);
   const option=f=>`<option value="${esc(f)}"${f===s.picker?.filter?' selected':''}>${esc(f)}</option>`;
   const filterSelect = filters.length ? `<label>${filterLabel}<select data-gear-filter data-role="gear-filter-select" aria-label="${filterLabel}"><option value="">전체</option>${groups.map(([label,names])=>label?`<optgroup label="${label}">${names.map(option).join('')}</optgroup>`:names.map(option).join('')).join('')}</select></label>` : '';
-  const wornAction=gear&&current&&s.picker?.draft ? (selected===current
-    ?button('장착 해제','clear-slot',`data-kind="gear-selection" data-index="${index}"`)
-    :button('장착 장비','view-worn-gear')):current?button(gear?'장착 옵션 편집':'장착 스킬','cancel-picker'):'';
+  const wornAction=current?gear&&itemGearKind(current)
+    ?button('장착 장비','view-worn-gear'):button(gear?'장착 옵션 편집':'장착 스킬','cancel-picker'):'';
   const skillRows=[...s.document.targetBuild.skills.active,...s.document.targetBuild.skills.passive];
   const candidateLevel=id=>s.picker?.levels?.[id]??(id===current
     ?support?skillRows[index].supports[supportIndex].level:skillRows[index].level
@@ -632,7 +679,7 @@ function itemPicker(s, category, index, supportIndex, current) {
   const levelInput=card&&!gear&&supportsPreview?`<label class="skill-candidate-level">기본 레벨<input type="number" min="1" max="100" step="1" data-skill-candidate-level data-id="${esc(selected)}" data-role="candidate-level-${esc(selected)}" aria-label="${esc(title(selected))} 후보 레벨" value="${candidateLevel(selected)}"></label>`:'';
   const hasSub=gear&&index===0&&normalizeBuild(s.document.targetBuild).gear.slots[1]?.itemId;
   const optionButton=o=>{
-    const preview=button(`${icon(o.id)}<span>${esc(o.name)}</span>${gear&&o.id===current?'<small class="gear-option-equipped">장착 중</small>':''}`, "preview-item",
+    const preview=button(`${icon(o.id)}<span>${esc(o.name)}</span>${o.id===current?'<small class="gear-option-equipped">장착 중</small>':''}`, "preview-item",
       `data-id="${esc(o.id)}" data-picker-option data-search="${esc(searchTexts.get(o.id))}" aria-pressed="${selected===o.id}" tabindex="${o.id===tabStop?0:-1}" data-role="${gear?'gear':'skill'}-option-${esc(o.id)}"${match(o)?"":" hidden"}`);
     // A shortcut must never replace an occupied slot, spend more energy or remove the off-hand.
     const quick=!current&&!s.picker?.unlockSupportSlot&&!(hasSub&&isTwoHandedWeapon(o.id))
@@ -823,7 +870,8 @@ function skillLinkBoard(s,skills) {
         const levelHelp=display?.description;
         const tip=levelHelp?`${desc} · ${levelHelp}`:desc;
         const select=button(symbol+level+(n?'':'<small>'+name+'</small>'), 'inspect-socket', `data-row="${index}" data-index="${n-1}" data-board-socket${next?' class="chain-open-next"':''} aria-pressed="${active}" aria-label="${esc(desc)}" title="${esc(tip)}"${levelHelp?` aria-description="${esc(levelHelp)}"`:''}${locked&&(!next||lowEnergy)||n&&!row.skillId?' disabled':''}`);
-        const remove=id?button('×','remove-socket',`class="skill-socket-remove" data-row="${index}" data-index="${n-1}" aria-label="${esc(desc)} 해제" title="해제"`):'';
+        const inspect=!active||s.overlay.boardOnly||s.picker;
+        const remove=id?button('×','remove-socket',`class="skill-socket-remove" data-row="${index}" data-index="${n-1}"${inspect?' data-preview':''} aria-label="${esc(desc)} 해제${inspect?' 전후 보기':''}" title="${inspect?'해제 전후 보기':'해제'}"`):'';
         return `<div class="skill-board-socket">${select}${remove}</div>`;
       }).join('');
       const step=(dir,disabled)=>button(dir>0?'+':'−','skill-board-count',`data-row="${index}" data-step="${dir}" aria-label="${name} 보조 칸 ${dir>0?'추가':'줄이기'}${dir>0&&lowEnergy?' · 에너지 부족':''}"${disabled?' disabled':''}`);
@@ -1013,7 +1061,11 @@ function slotEditor(s) {
     const identity = isGear ? '' : `<header class="equipped-skill-identity">${icon(current)}<div>${hostLink}<h3>${esc(title(current))}</h3></div></header>`;
     const extension=!isGear&&!Number.isInteger(c)?activeSkillExtension(s.document.targetBuild,index):null;
     const extensionSettings=extension?button(extension.kind==='module'?'모듈 옵션 편집':'영약 설정 편집','open-skill-extension','data-role="skill-extension-settings"'):'';
-    const actions = `${identity}<div class="native-slot-actions">${button("교체", "open-picker", `aria-label="${itemType} 교체"`)}${button("해제", "clear-slot", `aria-label="${itemType} 해제" data-kind="${isGear ? "gear-selection" : Number.isInteger(c) ? "support-selection" : "skill-selection"}" data-index="${index}" data-support="${Number.isInteger(c) ? c : ""}"`)}${extensionSettings}</div>`;
+    const kind=isGear?'gear-selection':Number.isInteger(c)?'support-selection':'skill-selection';
+    const edit=isGear?{kind,slotIndex:index}:{kind,rowIndex:index,supportIndex:c};
+    const clear=button('해제','clear-slot',`aria-label="${itemType} 해제" data-kind="${kind}" data-index="${index}" data-support="${Number.isInteger(c)?c:''}"`);
+    const replace=button('교체 목록','open-picker',`aria-label="${itemType} 교체"`);
+    const actions=identity+replacementSearch(itemType,replace)+equippedRemoval(s,edit,itemType,clear)+extensionSettings;
     if (!isGear && Number.isInteger(c)) {
       const calculation = s.report.components.filter(component => component.category === "supports")
         .flatMap(component => component.calculations ?? []).find(entry => entry.rowIndex === index && entry.supportIndex === c);
@@ -1214,7 +1266,7 @@ function workshopView(s,draft=s.overlay,embedded=false) {
     if(!needsQuality&&(item || draft.slotDraft&&s.document.targetBuild.hero.memories?.[index])) {
       const edit=item?{kind:'shelf-apply',slotIndex:index,value:finishedWorkshopItem(draft)}:{kind:'memory-selection',slotIndex:index,value:''};
       const p=previewSlotEdit(s.document,s.report,edit);
-      const equip=button(item?'이 슬롯에 장착':'추억 해제','workshop-equip');
+      const equip=item&&doc===s.document?'':button(item?(draft.slotDraft&&s.document.targetBuild.hero.memories?.[index]?'변경 적용':'이 슬롯에 장착'):'추억 해제','workshop-equip');
       trait=memoryTraitChange(s,{document:doc,report},index);
       if(s.drawer)s.drawer.bar=drawerDps(s,p.comparison,equip,{...p,traitChange:trait});
       preview=renderBuildSlotPreview(s,p,{showDps:!s.drawer});
@@ -1224,28 +1276,33 @@ function workshopView(s,draft=s.overlay,embedded=false) {
     const changes=memoryEffectChanges(s.report,report,index);
     const effectList=effects.length?`<ul aria-label="추억 효과">${effects.map(r=>`<li>${esc(r.appliedDetail??r.detail)}</li>`).join('')}</ul>`:'';
     const summary=item||trait?`<section class="memory-card"><header>${icon(options.flatCatalogId)}<div><strong>${esc(options.name)}</strong>${!s.drawer&&trait?`<small>${esc(trait)}</small>`:''}</div></header>${changes}${changes&&effectList?`<details><summary>후보 효과</summary>${effectList}</details>`:effectList}</section>`:'';
-    const shelf=draft.slotDraft?button('보관함에서 장착','shelf-open',`data-kind="memory" data-index="${index}" data-role="slot-shelf-open"`):'';
-    return `<section data-item-workshop class="memory-workbench"><div class="memory-fields">${form}</div><div class="memory-decisions">${summary}${preview}${shelf}<details><summary>보관함에 저장</summary><label>보관할 이름<input type="text" data-workshop-name maxlength="100" value="${esc(draft.name)}" placeholder="아이템 이름 사용"></label>${button('제작 후 보관함에 넣기','workshop-store',item&&!needsQuality?'':'disabled')}</details></div></section>`;
+    const worn=draft.slotDraft&&s.document.targetBuild.hero.memories?.[index];
+    const shelf=draft.slotDraft?button(worn?'보관함에서 교체':'보관함에서 장착','shelf-open',`data-kind="memory" data-index="${index}" data-role="slot-shelf-open"`):'';
+    const clear=button('해제','workshop-clear-memory',`aria-label="추억 해제" data-index="${index}"`);
+    const removal=worn&&doc===s.document?equippedRemoval(s,{kind:'memory-selection',slotIndex:index},'추억',clear):'';
+    return `<section data-item-workshop class="memory-workbench"><div class="memory-fields">${worn?shelf+removal:''}${form}</div><div class="memory-decisions">${summary}${preview}${worn?'':shelf}<details><summary>보관함에 저장</summary><label>보관할 이름<input type="text" data-workshop-name maxlength="100" value="${esc(draft.name)}" placeholder="아이템 이름 사용"></label>${button('제작 후 보관함에 넣기','workshop-store',item&&!needsQuality?'':'disabled')}</details></div></section>`;
   }
   const edit = embedded?s.picker.edit:item?.itemId ? {kind:'shelf-apply',slotIndex:index,value:finishedWorkshopItem(draft)} : null;
   const locked = index===1 && isTwoHandedWeapon(normalizeBuild(s.document.targetBuild).gear.slots[0]?.itemId);
-  const removal = embedded && s.picker.removalPreview;
-  const preview = edit && !locked && !removal && (embedded?s.picker.preview:previewSlotEdit(s.document,s.report,edit));
+  const preview = edit && !locked && (embedded?s.picker.preview:previewSlotEdit(s.document,s.report,edit));
   if (locked) form+='<p>서브 무기를 장착하려면 양손 무기를 먼저 교체하거나 해제하세요.</p>';
-  const equip = removal?removeGearButton(index):button('장착하고 보관','workshop-equip',edit&&!locked?'':'disabled');
-  s.drawer.bar=drawerDps(s,preview?.comparison,equip,preview??undefined);
+  const wornId=s.document.targetBuild.gear?.slots?.[index]?.itemId;
+  const unchanged=embedded&&wornId===item?.itemId&&draft.initialDocument===doc;
+  const equip = unchanged
+    ?button('교체 추천','rank-slot-replacement',`data-index="${index}" data-worn-id="${esc(wornId)}" aria-label="${esc(SEASON_GEAR_SLOT_LABELS[index])} 교체 추천"`)
+    :button(!wornId?'장착하고 보관':wornId===item?.itemId?'옵션 적용':'교체하고 보관','workshop-equip',edit&&!locked?'':'disabled');
+  s.drawer.bar=drawerDps(s,preview?.comparison,equip,preview||undefined);
   const stats=report.componentProjection.rows.filter(r=>r.path.startsWith(`gear.slots.${index}.crafts.`));
   const card=stats.length?`<section class="craft-item-card" aria-label="제작 옵션 미리보기"><strong>${esc(title(item.itemId))}</strong>${stats.map(r=>`<p>${esc(r.detail||'한국어 원문 미제공')}</p>`).join('')}</section>`:'';
   if(embedded){
     const id=item.itemId, mods=gearCardLines({document:doc,report},id,index,{includeUnlabeled:false});
-    const worn=s.document.targetBuild.gear?.slots?.[index]?.itemId;
     return `<section data-item-workshop class="candidate-workshop">
-      <header class="candidate-identity">${icon(id)}<h3>${esc(title(id))}${worn===id?'<small>장착 중</small>':''}</h3></header>
+      <header class="candidate-identity">${icon(id)}<h3>${esc(title(id))}${wornId===id?'<small>장착 중</small>':''}</h3></header>
       ${form?`<div class="candidate-options">${form}</div>`:''}
       <aside class="candidate-receipt" aria-label="후보 장비 카드">
       ${preview?renderBuildSlotPreview(s,preview,{showDps:false,showOptionsInline:true,extraDetails:renderGearSkillChanges(preview)}):''}
       ${gearEffectList(mods)}
-      ${worn&&worn!==id?equippedGearDetails(s,worn,index):''}${itemSource(id,build.ss14Inputs.gear[index])}</aside></section>`;
+      ${wornId&&wornId!==id?equippedGearDetails(s,wornId,index):''}${itemSource(id,build.ss14Inputs.gear[index])}</aside></section>`;
   }
   return `<section data-item-workshop class="memory-workbench"><div class="memory-fields">${form}</div><div class="memory-decisions">${preview ? renderBuildSlotPreview(s,preview,{showDps:false,showOptionsInline:true,extraDetails:renderGearSkillChanges(preview)}) : ''}${card}<details><summary>보관만</summary><label>보관할 이름<input type="text" data-workshop-name maxlength="100" value="${esc(draft.name)}" placeholder="아이템 이름 사용"></label>${button('보관함에 저장','workshop-store',edit?'':'disabled')}</details></div></section>`;
 }
@@ -1411,14 +1468,18 @@ export function compareBoardOptions(before,after,section,{withSlotLabels=false}=
   }
   return changed;
 }
-function pickingFirstSpirit(s){
+function browsingSpirits(s){
   const {overlay:draft,pactRoster:roster}=s;
   return draft.section==='pact'&&Number.isInteger(roster?.index)&&!roster.id
     &&draft.document===s.document&&!draft.pending.size;
 }
 function boardApply(s){
-  if(pickingFirstSpirit(s))return button('계약판으로','pact-inspect',`data-index="${s.pactRoster.index}" data-role="pact-back"`);
-  return button(s.overlay.rosterBase&&s.pactRoster?.id?'정령 장착':'빌드에 적용','board-apply',s.overlay.document===s.document&&!s.overlay.pending.size?'disabled':'');
+  const draft=s.overlay, index=s.pactRoster?.index;
+  if(browsingSpirits(s))return button('계약판으로','pact-inspect',`data-index="${index}" data-role="pact-back"`);
+  const unchanged=draft.document===s.document&&!draft.pending.size;
+  const replacing=draft.rosterBase?.targetBuild.pact?.slots?.[index]?.spirit?.spiritId;
+  const label=draft.rosterBase&&s.pactRoster?.id?(replacing?'정령 교체':'정령 장착'):'빌드에 적용';
+  return button(label,'board-apply',unchanged?'disabled':'');
 }
 export function renderDrawerBar(s,hasBoardChanges=false){
   if(s.overlay.type==='extensions'&&s.overlay.hostPreview){
@@ -1439,7 +1500,7 @@ export function renderDrawerBar(s,hasBoardChanges=false){
   const comparison=initial&&initial.document!==s.document?compareSeasonDpsSnapshots(initial,s):null;
   const assumedComparison=comparison&&!comparison.supported?compareSeasonDpsSnapshots(initial,s,'assumedDps'):null;
   const partialComparison=comparison&&!comparison.supported?compareSeasonPartialDps(initial,s,comparison):null;
-  return drawerDps(s,comparison,button('편집 완료','close'),{
+  return drawerDps(s,comparison,initial?.document===s.document&&!s.pending?.size?'':button('편집 완료','close'),{
     status:s.error?'입력 확인':s.pending.size?'입력 적용 대기':'',assumedComparison,partialComparison});
 }
 export function renderBoardComparison(s){
@@ -1475,9 +1536,14 @@ function boardDrawer(s){
     talentInspectorSeparated:section==='talents',pactInspectorSeparated:section==='pact',
     stagedBeforeRoster:!!draft.rosterBase&&draft.rosterBase!==s.document,
     talentComparisonBoards:section==='talents'?s.document.targetBuild.talents?.boards:undefined};
-  const inspector=pickingFirstSpirit(s)?'':section==='divinity'?renderSlateEditor(after,{inspectorOnly:true})
+  const occupiedActions=(index,loss)=>{
+    const replace=button('교체 목록','pact-replace',`aria-label="정령 교체" data-index="${index}"`);
+    const clear=button('해제','pact-clear',`aria-label="정령 해제" data-index="${index}"`);
+    return replacementSearch('정령',replace)+equippedRemoval(after,{kind:'spirit-selection',slotIndex:index},'정령',clear,loss);
+  };
+  const inspector=browsingSpirits(s)?'':section==='divinity'?renderSlateEditor(after,{inspectorOnly:true})
     :section==='talents'?renderTalentScene(after,{button,esc,icon},{inspectorOnly:true})
-    :renderPactScene(after,{button,esc,select,icon},{inspectorOnly:true});
+    :renderPactScene(after,{button,esc,select,icon,occupiedActions},{inspectorOnly:true});
   const fileTools=section==='divinity'?`${button('가져오기','files','title="전체 빌드 파일 가져오기"')}${button('내보내기','download-build','title="편집 중인 석판을 포함한 전체 빌드"')}${button('보관','shelf-save',`data-kind="divinity" data-index="0" title="현재 석판 배치 보관"${slateEditorBoard(draft.document.targetBuild).slateInventory.length?'':' disabled'}`)}${button('보관함','shelf-open','data-kind="divinity" data-index="0"')}`:'';
   return `<div class="season-native-backdrop gear-drawer-backdrop"><button class="gear-drawer-scrim" type="button" data-ss14-action="close" tabindex="-1" aria-label="편집창 닫기"></button>
     <section role="dialog" aria-modal="true" aria-label="${boardTitles[section]} 편집" class="season-native-modal gear-drawer board-drawer${section==='divinity'?' slate-drawer':section==='talents'?' talent-drawer':' pact-drawer'}">
@@ -1529,14 +1595,18 @@ function overlay(s) {
     const swapFooter=swap?drawerDps(s,swap.preview.comparison,swapActions,{...swap.preview,afterLabel:'이동 후 전체 DPS'}):'';
     return `<div class="season-native-backdrop gear-drawer-backdrop"><button class="gear-drawer-scrim" type="button" data-ss14-action="close" tabindex="-1" aria-label="편집창 닫기"></button>
       <section role="dialog" aria-modal="true" aria-label="SS14 ${esc(name)}" class="season-native-modal gear-drawer slot-side-editor${skill?' skill-workspace':' workshop-workspace'}"><header><h2 data-role="${skill?'slot-detail-heading':'memory-drawer-heading'}" tabindex="-1">${esc(name)}${skill&&Number.isInteger(s.supportIndex)?' · 보조 '+(s.supportIndex+1):''}</h2>${skill&&!swap?`<div class="skill-header-actions">${button(s.overlay.boardOnly?'목록으로':'연결판','show-skill-links',`class="show-skill-links" aria-label="${s.overlay.boardOnly?'스킬 목록으로 돌아가기':'선택한 스킬의 연결판 보기'}" aria-pressed="${!!s.overlay.boardOnly}"`)}${button('닫기','close','aria-label="편집 닫기"')}</div>`:button('닫기','close','aria-label="편집 닫기"')}</header>
-      ${s.error?`<p role="alert">${esc(s.error)}</p>`:''}<div class="season-native-modal-body">${swap?renderSkillSwapPreview(swap):skill?`<div id="skill-selection-pane" class="skill-selection-pane" data-role="skill-selection-pane" tabindex="-1"${s.overlay.boardOnly?' hidden':''}>${s.overlay.boardOnly?'':(s.picker?.candidate?'':exclusiveSupportLinks(s,row))+slotEditor(s)+(id&&!s.picker?`<details class="editor-details"><summary>스킬 상세</summary>${itemSource(id,undefined,supportTier)}${renderEffectSources(s,'skills.rows.'+index+(s.supportIndex==null?'':'.supports.'+s.supportIndex))}</details>`:'')}</div>${skillLinkBoard(s,b.skills)}`:workshopView(s)}</div>${swapFooter||(s.drawer.bar??renderDrawerBar(s))}</section></div>`;
+      ${s.error?`<p role="alert">${esc(s.error)}</p>`:''}<div class="season-native-modal-body">${swap?renderSkillSwapPreview(swap):skill?`<div id="skill-selection-pane" class="skill-selection-pane" data-role="skill-selection-pane" tabindex="-1"${s.overlay.boardOnly?' hidden':''}>${s.overlay.boardOnly?'':slotEditor(s)+(s.picker?.candidate?'':exclusiveSupportLinks(s,row))+(id&&!s.picker?`<details class="editor-details"><summary>스킬 상세</summary>${itemSource(id,undefined,supportTier)}${renderEffectSources(s,'skills.rows.'+index+(s.supportIndex==null?'':'.supports.'+s.supportIndex))}</details>`:'')}</div>${skillLinkBoard(s,b.skills)}`:workshopView(s)}</div>${swapFooter||(s.drawer.bar??renderDrawerBar(s))}</section></div>`;
   }
   if (type === "gear") {
     const index=s.overlay.index, id=normalizeBuild(s.document.targetBuild).gear.slots[index]?.itemId;
     const label=SEASON_GEAR_SLOT_LABELS[index], picking=!!s.picker || !id;
+    const draft=s.picker?.draft,wornDraft=draft&&s.picker.candidate===id;
     return `<div class="season-native-backdrop gear-drawer-backdrop"><button class="gear-drawer-scrim" type="button" data-ss14-action="close" tabindex="-1" aria-label="장비창 닫기"></button>
       <section role="dialog" aria-modal="true" aria-label="${esc(label)} 장비 편집" class="season-native-modal gear-drawer equipment-drawer">
-      <header><div><h2 data-role="gear-drawer-heading" tabindex="-1">${esc(label)}</h2>${id?`<small>${esc(title(id))}</small>`:''}</div><div class="gear-header-actions">${shelfTools("gear",index,!!id,button,!!s.picker?.candidate&&!!s.picker.draft)}${button("닫기","close",'aria-label="편집 닫기"')}</div></header>
+      <header><div><h2 data-role="gear-drawer-heading" tabindex="-1">${esc(label)}</h2>
+      ${id&&(!wornDraft||s.picker.removalPreview)?`<small>${esc(title(id))}</small>`:''}</div>
+      <div class="gear-header-actions">${shelfTools("gear",index,!!id,button,!!draft,wornDraft&&draft.document===draft.initialDocument)}
+      ${button("닫기","close",'aria-label="편집 닫기"')}</div></header>
       ${s.error?`<p role="alert">${esc(s.error)}</p>`:''}
       <div class="season-native-modal-body">${slotEditor(s)}
       ${id&&!picking?`<details class="native-slot-effects" data-role="gear-slot-details"><summary>장비 상세</summary>${itemSource(id,s.document.targetBuild.ss14Inputs.gear[index])}${renderEffectSources(s,`gear.slots.${index}`)}</details>`:''}
@@ -1628,12 +1698,13 @@ function overlay(s) {
       <label>보관함 이름<input type="text" data-shelf-name maxlength="160" value="${esc(s.overlay.renameDraft??selected.name)}"></label>
       <div class="native-slot-actions">${button('이름 저장','shelf-rename',attrs)}${button('보관 해제','shelf-remove',attrs)}</div></details>`:'<span class="shelf-no-selection">아이템 선택</span>';
     if(selected){
-      const label=kind==='divinity'?(newSlatePage?'새 페이지에 추가':'현재 페이지 교체'):wearable?'장착':'편집창에 적용';
+      const replacing=wearable&&!all&&(kind==='memory'?s.document.targetBuild.hero?.memories?.[index]:s.document.targetBuild.gear?.slots?.[index]?.itemId);
+      const label=kind==='divinity'?(newSlatePage?'새 페이지에 추가':'현재 페이지 교체'):wearable?(replacing?'교체':'장착'):'편집창에 적용';
       const apply=button(label,'shelf-use',attrs+(preview?'':' disabled'));
       const traitChange=memoryCandidate?memoryTraitChange(s,memoryCandidate,index):'';
       shelfFooter=drawerDps(s,preview?.comparison,apply,preview?{...preview,traitChange}:{status:placementError?'배치 불가':'적용 위치 확인'});
     }
-    content=`<div class="shelf-toolbar">${filters}<input type="search" data-shelf-search data-role="shelf-search" aria-label="${searchLabel}" placeholder="${searchLabel}" value="${esc(query)}"></div><div class="shelf-workbench"><div class="shelf-records" aria-label="보관한 ${labels[kind]}">${rows.map(row=>row.html).join('')}<p data-shelf-empty${rows.some(row=>row.visible)?' hidden':''}>${rows.length?'검색 결과 없음':'보관한 '+labels[kind]+' 없음'}</p>${wearable&&!all?button(kind==='gear'?'새 장비 제작':'새 추억 제작','workshop-open'):''}</div><aside class="shelf-candidate" aria-label="선택한 보관 항목" data-role="shelf-candidate" tabindex="-1">${detail}</aside></div>`;
+    content=`<div class="shelf-toolbar">${filters}${!all&&wearable&&rows.length<=1?'':`<input type="search" data-shelf-search data-role="shelf-search" aria-label="${searchLabel}" placeholder="${searchLabel}" value="${esc(query)}">`}</div><div class="shelf-workbench"><div class="shelf-records" aria-label="보관한 ${labels[kind]}">${rows.map(row=>row.html).join('')}<p data-shelf-empty${rows.some(row=>row.visible)?' hidden':''}>${rows.length?'검색 결과 없음':'보관한 '+labels[kind]+' 없음'}</p>${wearable&&!all?button(kind==='gear'?'새 장비 제작':'새 추억 제작','workshop-open'):''}</div><aside class="shelf-candidate" aria-label="선택한 보관 항목" data-role="shelf-candidate" tabindex="-1">${detail}</aside></div>`;
   }
   else if (type === 'ring-swap') {
     const slots=normalizeBuild(s.document.targetBuild).gear.slots;
@@ -1701,7 +1772,7 @@ export function renderNativeDps(s) {
   const partial = review?.confirmation===s.partialDpsConfirmation ? review : null;
   const showEstimate = !partial && s.report.assumedDps?.supported && !dps.supported && !s.pending.size;
   const hasSkill = s.report.components.some(component=>component.category==='skills');
-  const blockedStatus = hasSkill ? seasonDpsStatusLabel(s.report) : '스킬 미장착';
+  const blockedStatus = unavailableDps(s.report);
   const status = s.pending.size ? '입력 적용 대기' : dps.supported || partial
     ? (partial?.dps??dps.dps).toLocaleString('ko-KR', { maximumFractionDigits:2 }) : blockedStatus;
   const dpsLink = hasSkill && !dps.supported && !s.pending.size && active !== 'calculation'
