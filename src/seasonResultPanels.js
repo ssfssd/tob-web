@@ -78,6 +78,7 @@ export function renderReasons(s,reasons,dps=s.report.fullDps,skillIndex) {
     const details=other.length?`<details><summary>같은 입력과 관련된 사유</summary><ul>${other.map(text=>`<li>${esc(text)}</li>`).join('')}</ul></details>`:'';
     return `<li>${esc(first)} ${actions}${details}</li>`;
   });
+  if(!items.length&&rest.length===1)return `<ul aria-label="확인할 항목">${rest[0]}</ul>`;
   return `${items.length?`<ul aria-label="입력할 항목">${items.join('')}</ul>`:''}${rest.length?`<details><summary>추가 확인 ${rest.length}건</summary><ul>${rest.join('')}</ul></details>`:''}`;
 }
 function renderLoadoutChanges({gearChanges=[],boardChanges=[]},{before,after,id,scope}) {

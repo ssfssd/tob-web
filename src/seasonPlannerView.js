@@ -283,7 +283,7 @@ export function renderSkillPickerFooter(s, id=s.picker?.candidate, status='', di
   const kind=support?'support-selection':'skill-selection';
   const attrs=`data-kind="${kind}" data-index="${s.skillIndex}" data-support="${support?s.supportIndex:''}" data-id="${esc(id)}"`;
   const label=support&&s.picker?.unlockSupportSlot?'칸 열고 장착':'이 슬롯에 장착';
-  const action=id?button(label,'equip-item',`${attrs}${disabled?' disabled':''}`):button('후보 선택','equip-item','disabled');
+  const action=id?button(label,'equip-item',`${attrs}${disabled?' disabled':''}`):'';
   const preview=status?null:s.picker?.preview;
   return drawerDps(s,preview?.comparison,action,{status,assumedComparison:preview?.assumedComparison,
     energyChange:preview?.skill?.energyChange,partialComparison:preview?.partialComparison,resourceChanges:preview?.resourceChanges});
@@ -578,7 +578,8 @@ function itemPicker(s, category, index, supportIndex, current) {
   const searchTexts = new Map(options.map(({id,name})=>{
     const card=SS14_CARDS.records[id]??SS14_SUPPORTS.records[id];
     const details=gear?[...labelsFor(id),...gearEffectLines(card,id,index).filter(line=>!(/\p{Script=Han}/u.test(line)))].join(' '):card?.detail??'';
-    return [id,`${pickerSearchNames(id,name)} ${details}`];
+    const alias=gear&&name.endsWith('마법 지팡이')?name.replace(/마법 지팡이$/u,'완드'):'';
+    return [id,`${pickerSearchNames(id,name)} ${alias} ${details}`];
   }));
   const match = option => matches(searchTexts.get(option.id));
   const gearKinds = [['base','제작 장비'],['legendary','레전드 장비'],['','기타 장비']];
@@ -591,7 +592,7 @@ function itemPicker(s, category, index, supportIndex, current) {
   const supportsPreview = !support || Boolean(seasonSupportItem(selected));
   const equip = button("이 슬롯에 장착", "equip-item", `data-kind="${kind}" data-index="${index}" data-support="${support ? supportIndex : ""}" data-id="${esc(selected)}"`);
   if(s.drawer) s.drawer.bar=category==='gear'
-    ?drawerDps(s,s.picker?.preview?.comparison,card?equip:button('후보 선택','equip-item','disabled'),s.picker?.preview??undefined)
+    ?drawerDps(s,s.picker?.preview?.comparison,card?equip:'',s.picker?.preview??undefined)
     :renderSkillPickerFooter(s,card?selected:'','',!supportsPreview);
   const gearLines = category==='gear' ? gearEffectLines(card,selected,index) : [];
   const localizedLines = gearLines.filter(line=>/[가-힣]/u.test(line)&&!/\p{Script=Han}/u.test(line));
@@ -629,8 +630,16 @@ function itemPicker(s, category, index, supportIndex, current) {
     ?support?skillRows[index].supports[supportIndex].level:skillRows[index].level
     :support?seasonSupportItem(id)?.tlidbText.en.cardLevel??20:20);
   const levelInput=card&&!gear&&supportsPreview?`<label class="skill-candidate-level">기본 레벨<input type="number" min="1" max="100" step="1" data-skill-candidate-level data-id="${esc(selected)}" data-role="candidate-level-${esc(selected)}" aria-label="${esc(title(selected))} 후보 레벨" value="${candidateLevel(selected)}"></label>`:'';
-  const optionButton=o=>button(`${icon(o.id)}<span>${esc(o.name)}</span>${gear&&o.id===current?'<small class="gear-option-equipped">장착 중</small>':''}`, "preview-item",
-    `data-id="${esc(o.id)}" data-picker-option data-search="${esc(searchTexts.get(o.id))}" aria-pressed="${selected===o.id}" tabindex="${o.id===tabStop?0:-1}" data-role="${gear?'gear':'skill'}-option-${esc(o.id)}"${match(o)?"":" hidden"}`);
+  const hasSub=gear&&index===0&&normalizeBuild(s.document.targetBuild).gear.slots[1]?.itemId;
+  const optionButton=o=>{
+    const preview=button(`${icon(o.id)}<span>${esc(o.name)}</span>${gear&&o.id===current?'<small class="gear-option-equipped">장착 중</small>':''}`, "preview-item",
+      `data-id="${esc(o.id)}" data-picker-option data-search="${esc(searchTexts.get(o.id))}" aria-pressed="${selected===o.id}" tabindex="${o.id===tabStop?0:-1}" data-role="${gear?'gear':'skill'}-option-${esc(o.id)}"${match(o)?"":" hidden"}`);
+    // A shortcut must never replace an occupied slot, spend more energy or remove the off-hand.
+    const quick=!current&&!s.picker?.unlockSupportSlot&&!(hasSub&&isTwoHandedWeapon(o.id))
+      &&(!support||seasonSupportItem(o.id));
+    if(!quick)return preview;
+    return `<span class="slot-pick-row">${preview}${button('장착','quick-equip',`data-id="${esc(o.id)}" aria-label="${esc(o.name)} 바로 장착" title="바로 장착"`)}</span>`;
+  };
   const resultGroups = gearGroups ? gearGroups.map(({kind,label,items}) => {
     return items.length ? `<div class="gear-result-group" data-gear-result-group="${kind}" role="group" aria-label="${label}"${items.some(match) ? '' : ' hidden'}><span aria-hidden="true">${label}</span>${items.map(optionButton).join('')}</div>` : '';
   }).join('') : options.map(o => gear ? optionButton(o) : `<div class="skill-candidate-row">${optionButton(o)}</div>`).join('');
@@ -762,7 +771,7 @@ function equipmentPanel(s, category) {
   const selected = s.gearIndex ?? 0;
   const label = i => gear ? SEASON_GEAR_SLOT_LABELS[i] : i===0?'주력':i<5?`액티브 ${i+1}`:`패시브 ${i-4}`;
   const positions = gear ? [0,1,2,3,4,5,6,9,7,8] : rows.map((_, i) => i);
-  if (!gear) return `<div class="skill-overview" data-role="slot-workspace"><nav class="equipped-list" aria-label="스킬 슬롯"><h2>스킬</h2>${skillEnergy(b.skills)}${rows.map((r,i)=>{
+  if (!gear) return `<div class="skill-overview" data-role="slot-workspace"><nav class="equipped-list" aria-label="스킬 슬롯"><header class="skill-overview-title"><h2>스킬</h2>${skillEnergy(b.skills)}</header>${rows.map((r,i)=>{
     const main=r.skillId?skillSlotLevelDisplay(s.report,i,r.level):null;
     return `<section class="skill-chain">
     ${button(`${r.skillId?icon(r.skillId):'<span class="empty-slot-mark" aria-hidden="true">＋</span>'}<span><small>${label(i)}</small>${r.skillId?`<strong>${esc(title(r.skillId))}</strong>`:''}</span>${main?`<small class="chain-skill-level">Lv.${main.text}</small>`:''}`,'inspect-skill',`data-index="${i}" data-role="skill-slot-${i}" aria-label="${esc(label(i)+' · '+(r.skillId?title(r.skillId)+` · 기본 레벨 ${r.level}`:'미장착'))}"${main?.description?` title="${esc(main.description)}" aria-description="${esc(main.description)}"`:''} aria-haspopup="dialog"`)}
@@ -973,7 +982,7 @@ function slotEditor(s) {
         const role=`memory-option-${kind}-${n}`;
         const choose=(value,name)=>button(esc(name),'memory-option-pick',`data-memory-choice data-search="${esc(name)}" data-value="${esc(value)}" data-previous="${esc(previous)}" data-position="${n}" data-focus="${role}" aria-pressed="${value===previous}"`);
         const selected=choices.find(o=>o.id===previous);
-        const picker=`<details data-memory-picker><summary data-role="${role}" aria-label="${label} 선택">${esc(selected?.name??'옵션 선택')}</summary><div class="memory-option-menu"><input type="search" data-memory-search aria-label="${label} 검색" placeholder="옵션 검색"><div class="memory-option-list">${choose('','미장착')}${[...families.values()].map(o=>choose(o.id,o.name)).join('')}<p data-memory-empty hidden>검색 결과 없음</p></div></div></details>`;
+        const picker=`<details data-memory-picker><summary data-role="${role}" data-focus-collapsed aria-label="${label} 선택">${esc(selected?.name??'옵션 선택')}</summary><div class="memory-option-menu"><input type="search" data-memory-search aria-label="${label} 검색" placeholder="옵션 검색"><div class="memory-option-list">${choose('','미장착')}${[...families.values()].map(o=>choose(o.id,o.name)).join('')}<p data-memory-empty hidden>검색 결과 없음</p></div></div></details>`;
         const tier=levels.length>1?`<select class="memory-affix-tier" aria-label="${label} 등급" data-season-edit="memory-tier" data-slot="${index}" data-key="${esc(id)}">${levels.map(o=>`<option value="${esc(o.tierId)}"${o.id===previous?' selected':''}>T${o.tier}</option>`).join('')}</select>`:'';
         const inputs=ranges.map((c,i)=>`<div class="memory-roll-control"><input type="range" data-season-edit="memory-roll" data-role="memory-roll-${kind}-${n}-${i}" data-key="${esc(c.key)}" min="${c.min}" max="${c.max}" step="${10**-Math.max(...[c.min,c.max].map(v=>(String(v).split('.')[1]??'').length))}" value="${c.value===''?c.min:c.value}" ${c.value===''?'aria-valuetext="미입력"':''} aria-label="${label} 수치 ${i+1} 슬라이더">${field(`수치${ranges.length>1?' '+(i+1):''} (${c.min}~${c.max})`,'memory-roll',c.value,
           `data-key="${esc(c.key)}" min="${c.min}" max="${c.max}" step="any" aria-label="${label} 수치 ${i+1}"`)}</div>`).join('');
@@ -986,7 +995,7 @@ function slotEditor(s) {
       + `<div class="memory-enhancement-control"><label for="memory-enhancement-${index}">강화 단계</label>
         <input id="memory-enhancement-${index}" type="number" min="1" max="${quality?.maxLevel??50}" step="1" value="${memory.enhancement}" inputmode="numeric" data-role="memory-level-number" data-season-edit="memory-enhancement" data-slot="${index}">
         <input type="range" min="1" max="${quality?.maxLevel??50}" step="1" value="${memory.enhancement}" aria-label="강화 단계 슬라이더" data-role="memory-level-slider" data-season-edit="memory-enhancement" data-slot="${index}"></div>`
-      + '</div>' + (presetsOpen?'':`<details class="memory-quick-presets"><summary>최대 강화로 설정</summary>${presets}</details>`)
+      + '</div>' + (presetsOpen?'':`<div class="memory-quick-presets">${presets}</div>`)
       + `<fieldset data-role="native-memory-affixes"><legend>추억 옵션</legend>${tiers}</fieldset>`;
   }
   if (type === "skills" || type === "gear") {
@@ -1086,7 +1095,7 @@ function logGearPreview(row) {
     ${options.reasons.map(r => `<p role="status">${esc(r)}</p>`).join("")}</details>`;
 }
 export function renderEditHistory(s) {
-  return `<div class="native-edit-history" data-role="edit-history" aria-label="편집 기록">${button("↶ 되돌리기", "undo", `title="되돌리기 (Ctrl+Z)"${s.history?.canUndo || s.pending.size ? "" : " disabled"}`)}${button("↷ 다시 실행", "redo", `title="다시 실행 (Ctrl+Shift+Z)"${s.history?.canRedo ? "" : " disabled"}`)}</div>`;
+  return `<div class="native-edit-history" data-role="edit-history" aria-label="편집 기록">${button('↶<span> 되돌리기</span>', "undo", `aria-label="↶ 되돌리기" title="되돌리기 (Ctrl+Z)"${s.history?.canUndo || s.pending.size ? "" : " disabled"}`)}${button('↷<span> 다시 실행</span>', "redo", `aria-label="↷ 다시 실행" title="다시 실행 (Ctrl+Shift+Z)"${s.history?.canRedo ? "" : " disabled"}`)}</div>`;
 }
 function craftRollInputs(row,slotName='',sourceText='') {
   const controls=row?.extensionControls??[];
@@ -1284,7 +1293,10 @@ function boardOverview(s){
   const build=s.document.targetBuild;
   const shelf=s.section==='talents'?shelfTools('prism',s.talentIndex??0,build.talents?.placedPrism?.boardIndex===(s.talentIndex??0),button)
     :s.section==='divinity'?shelfTools('divinity',0,!!slateEditorBoard(build).slateInventory.length,button):'';
-  return `<section data-board-overview>${open}${s.overlay?.type==='board'?'':boardScene({...s,boardOverview:true})}</section>${shelf}`;
+  const toolbar=s.section==='pact'?open:`<header class="board-overview-tools">${open}${shelf}</header>`;
+  const scene=s.overlay?.type==='board'?'':boardScene({...s,boardOverview:true});
+  return s.section==='pact'?`<section data-board-overview>${toolbar}${scene}</section>`
+    :`${toolbar}<section data-board-overview>${scene}</section>`;
 }
 function boardOptions(snapshot,section){
   const entries=new Map();
@@ -1399,7 +1411,7 @@ export function compareBoardOptions(before,after,section,{withSlotLabels=false}=
   return changed;
 }
 function boardApply(s){
-  return button('빌드에 적용','board-apply',s.overlay.document===s.document&&!s.overlay.pending.size?'disabled':'');
+  return button(s.overlay.rosterBase&&s.pactRoster?.id?'정령 장착':'빌드에 적용','board-apply',s.overlay.document===s.document&&!s.overlay.pending.size?'disabled':'');
 }
 export function renderDrawerBar(s,hasBoardChanges=false){
   if(s.overlay.type==='extensions'&&s.overlay.hostPreview){
@@ -1454,6 +1466,7 @@ function boardDrawer(s){
     +button('↷','board-redo',`data-role="board-redo" aria-label="이 편집 다시 실행" title="이 편집 다시 실행 (Ctrl+Shift+Z)"${draft.rosterBase||!draft.history?.canRedo?' disabled':''}`);
   const after={...s,document:draft.document,report:draft.report,boardOverview:false,slateInspectorSeparated:section==='divinity',
     talentInspectorSeparated:section==='talents',pactInspectorSeparated:section==='pact',
+    stagedBeforeRoster:!!draft.rosterBase&&draft.rosterBase!==s.document,
     talentComparisonBoards:section==='talents'?s.document.targetBuild.talents?.boards:undefined};
   const inspector=section==='divinity'?renderSlateEditor(after,{inspectorOnly:true})
     :section==='talents'?renderTalentScene(after,{button,esc,icon},{inspectorOnly:true})
@@ -1508,8 +1521,8 @@ function overlay(s) {
     const swapActions=swap?`<div class="board-dps-actions">${button('취소','skill-cancel-swap')}${button('이동 적용','skill-apply-swap')}</div>`:'';
     const swapFooter=swap?drawerDps(s,swap.preview.comparison,swapActions,{...swap.preview,afterLabel:'이동 후 전체 DPS'}):'';
     return `<div class="season-native-backdrop gear-drawer-backdrop"><button class="gear-drawer-scrim" type="button" data-ss14-action="close" tabindex="-1" aria-label="편집창 닫기"></button>
-      <section role="dialog" aria-modal="true" aria-label="SS14 ${esc(name)}" class="season-native-modal gear-drawer slot-side-editor${skill?' skill-workspace':' workshop-workspace'}"><header><h2 data-role="${skill?'slot-detail-heading':'memory-drawer-heading'}" tabindex="-1">${esc(name)}${skill&&Number.isInteger(s.supportIndex)?' · 보조 '+(s.supportIndex+1):''}</h2>${skill&&!swap?`<div class="skill-header-actions">${button('연결판','show-skill-links','class="show-skill-links" aria-label="선택한 스킬의 연결판 보기"')}${button('닫기','close','aria-label="편집 닫기"')}</div>`:button('닫기','close','aria-label="편집 닫기"')}</header>
-      ${s.error?`<p role="alert">${esc(s.error)}</p>`:''}<div class="season-native-modal-body">${swap?renderSkillSwapPreview(swap):skill?`<div id="skill-selection-pane" class="skill-selection-pane" data-role="skill-selection-pane" tabindex="-1"${s.overlay.boardOnly?' hidden':''}>${s.overlay.boardOnly?'':exclusiveSupportLinks(s,row)+slotEditor(s)+(id&&!s.picker?`<details class="editor-details"><summary>스킬 상세</summary>${itemSource(id,undefined,supportTier)}${renderEffectSources(s,'skills.rows.'+index+(s.supportIndex==null?'':'.supports.'+s.supportIndex))}</details>`:'')}</div>${skillLinkBoard(s,b.skills)}`:workshopView(s)}</div>${swapFooter||(s.drawer.bar??renderDrawerBar(s))}</section></div>`;
+      <section role="dialog" aria-modal="true" aria-label="SS14 ${esc(name)}" class="season-native-modal gear-drawer slot-side-editor${skill?' skill-workspace':' workshop-workspace'}"><header><h2 data-role="${skill?'slot-detail-heading':'memory-drawer-heading'}" tabindex="-1">${esc(name)}${skill&&Number.isInteger(s.supportIndex)?' · 보조 '+(s.supportIndex+1):''}</h2>${skill&&!swap?`<div class="skill-header-actions">${button(s.overlay.boardOnly?'목록으로':'연결판','show-skill-links',`class="show-skill-links" aria-label="${s.overlay.boardOnly?'스킬 목록으로 돌아가기':'선택한 스킬의 연결판 보기'}" aria-pressed="${!!s.overlay.boardOnly}"`)}${button('닫기','close','aria-label="편집 닫기"')}</div>`:button('닫기','close','aria-label="편집 닫기"')}</header>
+      ${s.error?`<p role="alert">${esc(s.error)}</p>`:''}<div class="season-native-modal-body">${swap?renderSkillSwapPreview(swap):skill?`<div id="skill-selection-pane" class="skill-selection-pane" data-role="skill-selection-pane" tabindex="-1"${s.overlay.boardOnly?' hidden':''}>${s.overlay.boardOnly?'':(s.picker?.candidate?'':exclusiveSupportLinks(s,row))+slotEditor(s)+(id&&!s.picker?`<details class="editor-details"><summary>스킬 상세</summary>${itemSource(id,undefined,supportTier)}${renderEffectSources(s,'skills.rows.'+index+(s.supportIndex==null?'':'.supports.'+s.supportIndex))}</details>`:'')}</div>${skillLinkBoard(s,b.skills)}`:workshopView(s)}</div>${swapFooter||(s.drawer.bar??renderDrawerBar(s))}</section></div>`;
   }
   if (type === "gear") {
     const index=s.overlay.index, id=normalizeBuild(s.document.targetBuild).gear.slots[index]?.itemId;
@@ -1728,13 +1741,12 @@ export function renderNativeDps(s) {
   };
   return `<aside class="native-dps-dock" id="native-dps-summary" tabindex="-1" aria-label="SS14 계산 결과">
     ${mobileDpsBar(s,esc(blockedStatus),{partial,review})}
-    ${button('‹ 편집으로','return-mobile-edit','class="mobile-edit-return" aria-label="빌드 편집으로 돌아가기"')}
     <div class="native-result-summary">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${status}</strong>
     ${s.rankTrialOrigin?button('기준 빌드 분석으로 돌아가기','return-rank-origin','data-role="return-rank-origin"'):''}
     ${partial?'':renderEditDpsComparison(s, true)}
     ${dpsLink}
     ${s.pending.size ? `<div class="native-result-actions">${button('계산 적용', 'apply')}</div>` : ''}</div>
-    <nav class="native-result-tabs" aria-label="계산 결과 보기">${RESULT_TABS.map(([key,label]) => button(label, 'result-tab', `data-tab="${key}" data-role="result-tab-${key}" aria-pressed="${active === key}" aria-controls="native-result-panel"`)).join('')}</nav>
+    <nav class="native-result-tabs" aria-label="계산 결과 보기">${button('‹ 편집','return-mobile-edit','class="mobile-edit-return" aria-label="빌드 편집으로 돌아가기"')}${RESULT_TABS.map(([key,label]) => button(label, 'result-tab', `data-tab="${key}" data-role="result-tab-${key}" aria-pressed="${active === key}" aria-controls="native-result-panel"`)).join('')}</nav>
     <section id="native-result-panel" class="native-result-panel" aria-label="${RESULT_TABS.find(([key]) => key === active)?.[1] ?? '수치'}">${(panels[active] ?? panels.stats)()}</section></aside>`;
 }
 function renderDpsRequirements(s,{hideExact,sharedSkillIssues}) {
@@ -1823,12 +1835,12 @@ export function renderSeasonPlanner(s) {
   // Keep the build overview behind slot editors; their internal section still
   // selects the correct controls and calculation paths.
   const scene=s.fromOverview&&s.overlay?{...s,section:'overview'}:s;
-  const hasPanelHeading = ['overview', 'hero', 'skills', 'gear', 'farming'].includes(scene.section);
+  const hasPanelHeading = !!boardTitles[scene.section] || ['overview', 'hero', 'skills', 'gear', 'farming'].includes(scene.section);
   const body = scene.section === "overview" ? `<div class="build-overview">${heroPanel(scene)}<div class="overview-loadout">${equipmentPanel(scene,'skills')}${equipmentPanel(scene,'gear')}</div>${homeBoards(scene)}</div>` : s.section === "hero" ? heroPanel(s) : ["skills", "gear"].includes(s.section) ? equipmentPanel(s, s.section)
     : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
   return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button('코드','open-ingame-code','data-role="open-code" aria-label="빌드 코드"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
     <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">${button(s.navCollapsed?'☰':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}${tabs.filter(([id])=>id!=='support-matrix').map(([id, label]) => button(label, "section", `data-section="${id}" aria-pressed="${scene.section === id}"`)).join("")}</nav>
-    <div class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
+    <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
     ${scene.section==='farming'?'':renderNativeDps(s)}</div>
     ${overlay(s)}</div>`;
 }

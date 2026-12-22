@@ -45,17 +45,21 @@ function petView(a,v){
     `data-role="farm-filter-${key}" data-key="${key}" aria-pressed="${key===current[0]}"`)).join('');
   const list=rows.filter(current[2]).map(r=>{
     const p=r.pet,details=dropDetails(r,rank);
-    return action(`${portrait(p)}<span><strong>${esc(p.name)}</strong><small class="farm-status-${r.status}">${farmStatus(r)}${r.recommended?' · 추천':''}</small></span>`,'pet',
+    const preview=action(`${portrait(p)}<span><strong>${esc(p.name)}</strong><small class="farm-status-${r.status}">${farmStatus(r)}${r.recommended?' · 추천':''}</small></span>`,'pet',
       `data-id="${p.id}" aria-pressed="${p.id===pet}" ${filter([p.name,p.xdName,...details.map(d=>d.effect)].join(' '))}`);
+    if(petId||f.pets.some(([id])=>id===p.id))return preview;
+    const quick=action(`${rank}단계 배치`,'quick-pet',`data-id="${p.id}" aria-label="${esc(p.name)} ${rank}단계 바로 배치"`);
+    return `<div class="farm-pick-row">${preview}${quick}</div>`;
   }).join('');
   const effects=dropDetails(active,rank);
   const details=effects.length?`<ul class="farm-drop-effects">${effects.map(({effect,applies})=>
     `<li class="${applies?'applies':'misses'}"><span>${applies?'적용':'미적용'}</span>${esc(effect)}</li>`).join('')}</ul>`:
     '<p>공식 드롭 조회에 이 정령의 효과가 없습니다.</p>';
-  return `<div class="farm-choices">${select('게임 콘텐츠','play',target.play,unique(farmTargets.map(t=>t.play)))}
+  const options=`<div class="farm-choices farm-drop-choices">${select('게임 콘텐츠','play',target.play,unique(farmTargets.map(t=>t.play)))}
     ${select('콘텐츠 구분','branch',target.branch,unique(group.map(t=>t.branch)))}
     ${select('드롭 대상','loot',target.id,drops.map(t=>[t.id,t.loot]))}
-    <a class="farm-ref" href="https://torchlight.xd.com/pacts/#/play/${esc(target.id)}" target="_blank" rel="noopener noreferrer">공식 드롭 조회 ↗</a></div>
+    </div>`;
+  return `${ui.returnToPact?`<details class="farm-target-picker" data-role="farm-target-options"><summary>${esc(target.play)} · ${esc(target.branch)} · ${esc(target.loot)} <small>대상 변경</small></summary>${options}</details>`:options}
     <div class="farm-slots">${selected}</div>
     <div class="farm-columns"><div class="farm-catalog"><div class="farm-search">${search('정령 이름·효과 검색','pet',query)}</div>
       <div class="farm-filters">${filterButtons}</div>
@@ -85,8 +89,11 @@ function gearView(a,v){
   const list=farmItems.filter(item=>item.type===farmSlotType(slot)).map(item=>{
     const at=f.compasses.indexOf(item.id);
     const hint=item.id===gearId?'장착 중':at>=0?'나침반 '+(at+1):'';
-    return action(`<strong>${esc(item.name)}${hint?`<em>${hint}</em>`:''}</strong><small>${esc(item.effects[0])}</small>`,'gear',
+    const preview=action(`<strong>${esc(item.name)}${hint?`<em>${hint}</em>`:''}</strong><small>${esc(item.effects[0])}</small>`,'gear',
       `data-id="${item.id}" aria-pressed="${gear===item.id}" ${filter([item.name,...item.effects].join(' '))}`);
+    if(gearId||at>=0)return preview;
+    const quick=action('장착','quick-gear',`data-id="${item.id}" aria-label="${esc(item.name)} 바로 장착"`);
+    return `<div class="farm-pick-row">${preview}${quick}</div>`;
   }).join('');
   const card=item=>item?`<h2>${esc(item.name)}</h2>${lines(item.effects)}`:'<p>빈 칸</p>';
   return `<div class="farm-slots farm-gear-slots">${slots}</div>
@@ -133,7 +140,7 @@ function chart(a,preview,v){
     const kind=kinds.includes(p.kind)?kinds.indexOf(p.kind):2;
     const state=preview?.add.includes(p.id)?'plus':preview?.remove.includes(p.id)?'minus':active(p)?'on':'';
     const label=esc(p.kind)+' '+(p.id%100)+(active(p)?' · 배분됨':'');
-    return action(p.id%100,'point',`class="farm-node kind-${kind} ${state}" ${style} data-id="${p.id}" aria-pressed="${ui.point===p.id}" aria-label="${label}" title="${esc(p.effects.join(' · '))}"`);
+    return action(p.id%100,'point',`class="farm-node kind-${kind} ${state}" ${style} data-id="${p.id}" data-role="farm-point-${p.id}" aria-pressed="${ui.point===p.id}" aria-label="${label}" title="${esc(p.effects.join(' · '))}"`);
   }).join('');
   return `<div class="farm-chart" data-farm-scroll="chart-${cluster.id}" tabindex="0" aria-label="${esc(cluster.name)} 연결도">
     <div class="farm-sky" style="width:${width}px;height:${height}px">
@@ -166,7 +173,7 @@ function treeView(a,v){
   const list=ui.treeList?`${search('이 별무리 재능 검색','tree',query)}
     <div class="farm-list farm-nodes" data-farm-scroll="tree-${cluster.id}">${cluster.points.filter(p=>p.id%100).map(p=>
       action(`<strong>${esc(p.kind)} ${p.id%100}${f.nodes.includes(p.id)?' · 배분됨':''}</strong><small>${esc(p.effects.join(' · '))}</small>`,
-        'point',`data-id="${p.id}" aria-pressed="${ui.point===p.id}" ${filter([p.kind,p.id%100,...p.effects].join(' '))}`)).join('')}${empty}</div>`:'';
+        'point',`data-role="farm-point-${p.id}" data-id="${p.id}" aria-pressed="${ui.point===p.id}" ${filter([p.kind,p.id%100,...p.effects].join(' '))}`)).join('')}${empty}</div>`:'';
   return `<div class="farm-choices farm-tree-menu">${select('별무리','cluster',cluster.id,groups)}
     <div class="farm-filters">${action('재능판','mode',`data-key="chart" aria-pressed="${!ui.treeList}"`)}${action('목록·검색','mode',`data-key="list" aria-pressed="${!!ui.treeList}"`)}</div>
     <strong>${cost(farmCost(f.nodes))}</strong></div>
@@ -225,8 +232,11 @@ export function renderFarmView(s,tools){
   const {esc,action}=v;
   const nav=farmTabs.map(([key,title])=>action(title,'tab',
     `data-key="${key}" data-role="farm-tab-${key}" aria-pressed="${key===a.tab}"`)).join('');
-  return `<div class="ss-farm"><div class="farm-toolbar"><nav aria-label="파밍 편집">${nav}</nav>
-    ${action('사본 저장','save-copy','aria-label="파밍 빌드 사본 저장"')}</div>
+  return `<div class="ss-farm"><div class="farm-toolbar">
+    ${a.ui.returnToPact?action('‹ 정령판','back-pact','aria-label="정령판으로 돌아가기"'):''}
+    <nav aria-label="파밍 편집">${nav}</nav>
+    <div class="farm-tools">${action('사본 저장','save-copy','aria-label="파밍 빌드 사본 저장"')}
+    ${a.tab==='drops'?`<a class="farm-ref" href="https://torchlight.xd.com/pacts/#/play/${esc(a.target.id)}" target="_blank" rel="noopener noreferrer">공식 드롭 조회 ↗</a>`:''}</div></div>
     ${a.ui.error?`<p class="farm-shortage" role="alert" data-role="farm-error" tabindex="-1">${esc(a.ui.error)}</p>`:''}
     ${({tree:treeView,drops:petView,gear:gearView,codes:codeView})[a.tab](a,v)}</div>`;
 }

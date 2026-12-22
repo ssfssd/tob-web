@@ -141,7 +141,7 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
     return button(corner?String(index+1):'','slate-cell',`class="slate-board-cell ${cell?'is-filled':''} ${chosen?'is-selected':''} ${canPlace?'can-place':''} ${!active?'is-legacy':''}" ${compact&&!corner?'tabindex="-1"':''} data-role="slate-cell-${x}-${y}" data-x="${x}" data-y="${y}" data-slate-id="${esc(slate?.instanceId??'')}"${issue?` data-placement-issue="${esc(issue)}"`:''} style="--edges:${edges};--slate-color:${colors[Math.max(0,index)%colors.length]}" aria-label="${esc(label)}" aria-pressed="${!!chosen}" title="${esc(hint||label)}"${!compact&&cell&&!isSeasonNether(slate.slateId)?' draggable="true"'+(s.boardOverview?'':' aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete"'):''}`);
   }).join('');
   if(compact||readOnly)return `<div class="home-slate-grid" role="group" aria-label="신격 석판 배치" style="--slate-columns:${board.width}">${boardHtml}</div>`;
-  const palette=options.map((o,i)=>{
+  const palette=[...options].sort((a,b)=>Number(b.id==='six_gods')-Number(a.id==='six_gods')).map((o,i)=>{
     const shape=shapesFor(o.id).find(l=>l.shape.length===3)??shapesFor(o.id)[0];
     const count=board.slateInventory.filter(r=>placed.has(r.instanceId)&&r.slateId===o.id).length;
     return button(`${miniShape(shape?.shape,colors[i%colors.length])}<span>${esc(o.id==='six_gods'?'일반 석판':o.name)}</span><small>${count}${o.cap?`/${o.cap}`:''}</small>`,'slate-type',`data-id="${o.id}" aria-label="${esc(o.id==='six_gods'?'일반 석판':o.name)}" aria-pressed="${ui.draft?.type===o.id}"${o.cap&&count>=o.cap?' disabled':''}`);
@@ -178,7 +178,9 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
       ${control?`<section class="slate-option-picker" aria-label="석판 옵션 선택"><header><input type="search" data-slate-search data-role="slate-option-search" value="${esc(ui.query)}" placeholder="이름·효과·출처 검색" aria-label="석판 옵션 검색" />${control.value?button('옵션 비우기','slate-option',`data-key="${esc(control.key)}" data-id=""`):''}</header>${renderSlateOptions(choices,control,ui.query)}</section>`:''}
       ${row?.detail?`<details class="native-option-source"><summary>석판 효과·출처</summary><p>${esc(row.detail)}</p>${/^https:\/\/tlidb\.com\/(ko|en)\//u.test(row.page?.sourceUrl??'')?`<a href="${esc(row.page.sourceUrl)}" target="_blank" rel="noreferrer">SS14 원문 보기</a>`:''}</details>`:''}`;
   } else detail='';
-  const goToBoard=placing?`<div class="native-slot-actions">${button(preview||!moving.anchor?'배치 위치 보기':'이동 위치 보기','slate-find-placement',anchors.length?'':'disabled')}</div>`:'';
+  const placeFirst=preview&&!preview.layout&&!ui.draft.editingId
+    ?button('첫 빈칸에 배치','slate-place-first',anchors.length?'':'disabled'):'';
+  const goToBoard=placing?`<div class="native-slot-actions">${placeFirst}${button(preview||!moving.anchor?'배치 위치 보기':'이동 위치 보기','slate-find-placement',anchors.length?'':'disabled')}</div>`:'';
   const inspector=detail?`<section class="slate-detail-panel" aria-label="선택한 석판" data-role="slate-inspector" tabindex="-1">${detail}${goToBoard}</section>`:'';
   if(inspectorOnly)return inspector;
   const pages=s.document.targetBuild.divinity?.boards??[];
@@ -209,9 +211,14 @@ export function handleSlateEditorAction(api, action, data) {
     Object.assign(ui,{selectedId:data.id,draft:{type:slate.slateId,shape:shape.id,rotation:0,editingId:data.id},moving:false,socket:null,query:''});
   } else if (action==='slate-shape') { ui.draft.shape=data.id;ui.draft.rotation=0; }
   else if (action==='slate-draft-rotate') ui.draft.rotation=(ui.draft.rotation+1)%4;
-  else if(action==='slate-find-placement'){
+  else if(action==='slate-find-placement'||action==='slate-place-first'){
     const piece=draftSlate(ui.draft)??(ui.moving?board.slateInventory.find(s=>s.instanceId===ui.selectedId):null);
     const [anchor]=placementAnchors(board,piece,ui.moving);
+    if(action==='slate-place-first'){
+      if(!ui.draft||ui.draft.editingId||piece?.layout||ui.moving)return true;
+      if(!anchor)throw Error('이 모양을 놓을 빈칸이 없습니다.');
+      return handleSlateEditorAction(api,'slate-cell',anchor);
+    }
     if(anchor)state.focusRole=`slate-cell-${anchor.x}-${anchor.y}`;
   }
   else if (action==='slate-cancel') { ui.draft=null;ui.moving=false; }

@@ -117,17 +117,6 @@
   .ss-farm .farm-node {touch-action:manipulation}
 }
 @media(max-width:600px) {
-  .season-native .planner-header {grid-template-columns:auto 74px minmax(0,1fr)}
-  .season-native .planner-header .build-chip {grid-column:2/-1;width:100%;min-width:0}
-  .season-native .planner-header .build-chip input {width:100%;max-width:none}
-  .season-native .planner-header .native-edit-history {grid-column:1/3}
-  .season-native .planner-header .native-edit-history button {padding-inline:6px}
-  .season-native .planner-header [data-role="native-save-status"] {grid-column:3;margin:0;max-height:3em;overflow:auto;word-break:keep-all;text-wrap:balance}
-  .season-native .planner-header .header-primary-actions {grid-template-columns:1fr 1.34fr 1fr 1fr 1.5fr 1.08fr}
-  .season-native .planner-header .header-primary-actions button {padding-inline:1px;font-size:clamp(12px,3.45vw,14px);min-height:35px}
-  .season-native .quick-category-menu {grid-template-columns:repeat(10,minmax(0,1fr))}
-  .season-native .quick-category-menu [data-section] {grid-column:span 2;white-space:normal;min-height:34px}
-  .season-native .quick-category-menu [data-section="divinity"],.season-native .quick-category-menu [data-section="combat"] {grid-column:span 3}
   .farm-filters button {font-size:13px;padding:5px 6px}
   .farm-slots small {font-size:12px}
   .farm-slots strong {font-size:13px;text-wrap:balance;word-break:keep-all}
@@ -136,11 +125,57 @@
   .season-native .ss-farm .farm-pets button {font-size:13px}
 }
 @media(max-width:360px) {
-  .season-native .quick-category-menu {grid-template-columns:repeat(2,minmax(0,.8fr)) repeat(2,minmax(0,1.2fr)) repeat(6,minmax(0,1fr))}
   .farm-slots {gap:4px}
   .farm-slots button {padding:6px 4px}
   .farm-toolbar {grid-template-columns:minmax(0,1fr) auto}
   .farm-toolbar nav button {padding:5px 1px;font-size:13px}
   .farm-toolbar>button {padding:5px 3px;font-size:13px}
   .farm-tree-menu strong {font-size:12px}
+}
+
+.farm-pick-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px}
+.farm-pick-row:has(>[hidden]) {display:none}
+.farm-pets:has(.farm-pick-row) {grid-template-columns:repeat(auto-fill,minmax(min(100%,246px),1fr))}
+.season-native .ss-farm .farm-pick-row button:last-child {display:flex;align-items:center;justify-content:center;padding:6px 9px;min-width:50px;font-size:13px;text-align:center;color:#ffe09f;border-color:#685436;word-break:keep-all}
+.season-native .ss-farm .farm-pets .farm-pick-row button:last-child {max-width:68px}
+@media(max-width:780px) {
+  .farm-toolbar:has([data-ss14-action=farm-back-pact]) {grid-template-columns:1fr auto;gap:4px}
+  .farm-toolbar:has([data-ss14-action=farm-back-pact]) nav {grid-row:2;grid-column:1/-1}
+  .farm-toolbar [data-ss14-action=farm-back-pact] {justify-self:start}
+  .season-native .ss-farm .farm-toolbar nav {grid-template-columns:1fr 1fr 1.28fr 1fr}
+  .season-native .ss-farm .farm-toolbar nav button {font-size:13px;min-height:38px;padding:4px 1px;word-break:keep-all}
+  .season-native .ss-farm .farm-toolbar :is([data-ss14-action=farm-back-pact],[data-ss14-action=farm-save-copy]) {min-height:36px;font-size:13px;padding:4px 7px}
+  .farm-gear-slots {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .farm-gear,.farm-nodes {grid-template-columns:minmax(0,1fr)}
+  .season-native .ss-farm .farm-catalog .farm-filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+  .season-native .ss-farm .farm-catalog .farm-filters button {font-size:13px;padding:3px;min-height:34px}
+  .season-native .ss-farm .farm-pets .farm-pick-row button:last-child {max-width:none}
+  .season-native .ss-farm .farm-choices label {gap:2px}
+  .season-native .ss-farm .farm-choices select {padding:5px;min-height:35px}
+  .season-native .ss-farm .farm-inspector {scroll-margin:5px;gap:8px}
+  .season-native .ss-farm .farm-apply {position:sticky;bottom:0;background:var(--farm-panel);z-index:1}
+}
+@media(max-width:495px) {
+  .season-native .ss-farm .farm-toolbar:not(:has([data-ss14-action=farm-back-pact])) nav {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .season-native .ss-farm .farm-toolbar nav button {font-size:clamp(12px,3.5vw,14px);min-height:36px}
+  .season-native .ss-farm .farm-slots button {padding:5px;gap:1px}
+  .season-native .ss-farm .farm-tree-menu .farm-filters {gap:3px}
+  .season-native .ss-farm .farm-tree-menu .farm-filters button {font-size:13px;padding:3px 6px}
+  .season-native .ss-farm .farm-tree-menu strong {line-height:1.4;align-self:center;text-align:right;word-break:keep-all}
+  .ss-farm .farm-toolbar {padding-bottom:5px;gap:4px}
+}
+
+.ss-farm .farm-target-picker summary {cursor:pointer;min-height:38px;padding:8px;color:#ffe09f;border:1px solid var(--farm-border);border-radius:4px;font-size:14px}
+.ss-farm .farm-target-picker summary small {display:inline;float:right;color:#bcd0e6}
+.ss-farm .farm-target-picker[open] summary {margin-bottom:8px}
+.ss-farm .farm-drop-choices {grid-template-columns:repeat(3,minmax(0,1fr))}
+.ss-farm .farm-tools {display:flex;align-items:center;justify-content:end;gap:10px}
+@media(max-width:780px) {
+  .ss-farm .farm-drop-choices {gap:3px}
+  .season-native .ss-farm .farm-drop-choices select {font-size:14px;padding-inline:4px}
+  .ss-farm .farm-toolbar .farm-tools {gap:3px}
+  .ss-farm .farm-ref {min-height:34px;font-size:13px}
+}
+@media(max-width:495px) {
+  .ss-farm .farm-toolbar:not(:has([data-ss14-action=farm-back-pact])) .farm-tools {display:grid;justify-content:stretch}
 }

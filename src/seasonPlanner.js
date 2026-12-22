@@ -253,6 +253,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     Object.assign(panel,{candidate:entry.id,candidateIndex:index,candidateTargets:targets,preview,previewError});
   }
   let viewportEvents;
+  // Removing a focused number input can dispatch change/blur synchronously.
+  // Its value was already collected by input and committed by the action.
+  let replacingEditor=false;
   let customOptionTimer;
   let skillCandidateTimer;
   let mobileEditReturn;
@@ -540,6 +543,14 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.focusRole='reset-build';state.notice='빌드를 초기화했습니다. 되돌리기로 복구할 수 있습니다.';
       recalculate();
     },
+    equipWorkshop(draft) {
+      const entry=draft.kind==='gear'||draft.document.targetBuild.hero.memories[draft.index]?finishedWorkshopItem(draft):null;
+      api.edit(entry
+        ? {kind:'shelf-apply',slotIndex:draft.index,value:entry}
+        : {kind:'memory-selection',slotIndex:draft.index,value:''});
+      if(entry)keepConfirmed(draft.kind,draft.index,entry);
+      api.closeOverlay(true);
+    },
     flushWorkshop() {
       const draft = workshop();
       let doc = draft.document;
@@ -554,8 +565,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       // Commit pending fields inside the click action. A blur-triggered dock
       // refresh can otherwise move/remove the button between pointer down/up.
       root.onpointerdown = event => {
-        if (event.button === 0 && globalThis.document.activeElement?.matches?.('input[data-season-edit],textarea[data-season-edit],input[data-skill-candidate-level],input[data-candidate-support-roll]')
-          && event.target.closest?.('button[data-ss14-action], button[data-action]')) event.preventDefault();
+        const field=globalThis.document.activeElement;
+        if (event.button!==0 || !field?.matches?.('input[data-season-edit],textarea[data-season-edit],input[data-skill-candidate-level],input[data-candidate-support-roll],input[data-candidate-support-condition]'))return;
+        if(event.target.closest?.('button[data-ss14-action], button[data-action], summary[data-role]'))event.preventDefault();
       };
       root.ondragstart = event => api.slateDragStart(event);
       root.oncontextmenu = event => api.talentContextMenu(event);
@@ -577,8 +589,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       root.ondragend = () => { state.slateDrag=null;showSlateFootprint(root,null); };
       const previousFocus=globalThis.document.activeElement;
       const modalFocus=previousFocus?.closest?.('[role="dialog"]') ? previousFocus : null;
-      const scroll = globalThis.document.querySelector?.(".season-native-scroll")?.scrollTop ?? 0;
-      const contentScroll = globalThis.document.querySelector?.('.native-content')?.scrollTop ?? 0;
+      const oldContent=root.querySelector?.('.native-content');
+      const section=state.fromOverview&&state.overlay?'overview':state.section;
+      const sameSection=oldContent?.dataset?.editorSection===section;
+      const scroll = sameSection?oldContent?.querySelector?.(".season-native-scroll")?.scrollTop??0:0;
+      const contentScroll = sameSection?oldContent.scrollTop:0;
       const resultScroll = globalThis.document.querySelector?.('.native-dps-dock')?.scrollTop ?? 0;
       const modalScroll = globalThis.document.querySelector?.(".season-native-modal-body")?.scrollTop ?? 0;
       const cardScroll = root.querySelector?.('.pact-cards')?.scrollTop ?? 0;
@@ -591,7 +606,10 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const candidatePane=root.querySelector?.('.gear-comparison-body[data-candidate]');
       const candidateScroll=candidatePane?.dataset.candidate===state.picker?.candidate?candidatePane?.scrollTop:0;
       const open = [...(globalThis.document.querySelectorAll?.(".season-native details[open][data-role], .season-native-backdrop details[open][data-role]") ?? [])].map(el => el.dataset.role);
-      setPlannerHtml(root, renderSeasonPlanner(state));
+      const html=renderSeasonPlanner(state);
+      replacingEditor=true;
+      try {setPlannerHtml(root,html);}
+      finally {replacingEditor=false;}
       if(state.overlay?.type==='effects')api.filterEffects();
       if(state.numericOptionQuery)api.filterNumericOptions();
       api.bindScreenshotRegion(root.querySelector?.('[data-screenshot-preview]'));
@@ -686,7 +704,10 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const focusTarget=detail.matches?.('button,input,select,textarea,summary,[tabindex]') ? detail
             : detail.querySelector?.(detail.tagName==='DETAILS'?'summary':'input,select,textarea');
           focusTarget?.focus({preventScroll:true});
-          (focusTarget??detail).scrollIntoView?.({ block: state.focusRole==='skill-selection-pane'?'start':'nearest' });
+          const showReasons=['calculation-requirements','partial-dps-review'].includes(state.focusRole);
+          const block=state.focusRole.startsWith('farm-point-')?'center'
+            :showReasons||state.focusRole==='skill-selection-pane'?'start':'nearest';
+          (focusTarget??detail).scrollIntoView?.({block});
           if(slateCell)showSlateFootprint(root,slateCell,state.slateDrag);
         }
         state.focusRole = null;
@@ -774,7 +795,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           return;
         }
         if(all){
-          state.overlay=null;
+          state.overlay=null;state.fromOverview=false;state.homeGearRole=null;
           state.focusRole='home-shelf';
           return;
         }
@@ -871,7 +892,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const target = redo ? state.history.redo(state.document.targetBuild,followSkillSwap) : state.history.undo(state.document.targetBuild,followSkillSwap);
       if (!target) return;
       state.document = { ...state.document, targetBuild: target };
-      if(state.farmUi)state.farmUi={tab:state.farmUi.tab,cluster:state.farmUi.cluster,
+      if(state.farmUi)state.farmUi={returnToPact:state.farmUi.returnToPact,tab:state.farmUi.tab,cluster:state.farmUi.cluster,
         treeList:state.farmUi.treeList,petSlot:state.farmUi.petSlot,slot:state.farmUi.slot,paste:state.farmUi.paste};
       state.dirty = Boolean(draft&&!savedDocument) || JSON.stringify(target) !== savedTarget;
       state.error = ""; state.notice = redo ? "다시 실행했습니다." : "이전 편집으로 되돌렸습니다.";
@@ -1629,6 +1650,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if (history) history.outerHTML = renderEditHistory(state);
     },
     change(event) {
+      if(replacingEditor)return;
       const input = event.target;
       if(input.dataset?.farmSelect){
         handleFarmAction(state,api,'farm-'+input.dataset.farmSelect,{id:input.value,value:input.value});
@@ -2066,6 +2088,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       });
     },
     blur(event) {
+      if(replacingEditor)return;
       const input = event.target;
       const pending=workshop()?.pending??state.pending;
       if (input?.tagName === "INPUT" && input.dataset?.seasonEdit
@@ -2092,7 +2115,27 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     click(event) {
       const target = event.target.closest?.("[data-ss14-action]");
       const legacy = event.target.closest?.("[data-action]");
-      if (!target && !legacy) return;
+      if (!target && !legacy) {
+        // Changing a number used to replace the disclosure before its first click.
+        const summary=event.target.closest?.('summary[data-role]');
+        const draft=workshop();
+        if(summary&&(draft?.pending.size||state.overlay?.pending?.size||state.pending.size)){
+          event.preventDefault?.();
+          const role=summary.dataset.role,expanded=summary.parentElement?.open;
+          api.run(()=>{
+            if(draft)api.flushWorkshop();
+            else api.flush();
+          });
+          const next=Array.from(root?.querySelectorAll?.('summary[data-role]')??[]).find(el=>el.dataset.role===role);
+          if(next&&!state.error){
+            next.parentElement.open=!expanded;
+            next.focus({preventScroll:true});
+            next.scrollIntoView({block:'nearest'});
+          }
+          return true;
+        }
+        return;
+      }
       const d = target?.dataset ?? legacy.dataset;
       const action = d.ss14Action ?? d.action;
       if (action === "open-preserved-build") return false;
@@ -2160,7 +2203,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           return;
         }
         if(action==='show-skill-links'&&state.overlay?.type==='skills'){
-          state.focusRole=`skill-board-row-${state.overlay.index}`;
+          state.overlay.boardOnly=!state.overlay.boardOnly;
+          state.focusRole=state.overlay.boardOnly?`skill-board-row-${state.overlay.index}`:'skill-selection-pane';
           return;
         }
         if(action==='memory-option-pick' && workshop()?.kind==='memory'){
@@ -2255,7 +2299,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(action==='open-drop-slot'&&state.section==='pact'&&!state.overlay){
           api.flush();
           state.section='farming';
-          state.farmUi={tab:'drops',petSlot:Number(d.index),paste:state.farmUi?.paste};
+          state.farmUi={tab:'drops',returnToPact:true,petSlot:Number(d.index),paste:state.farmUi?.paste};
           state.focusRole='farm-tab-drops';
           return;
         }
@@ -2300,12 +2344,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             draft.document=editItemWorkshop(draft,draft.document,{kind:action,value:Number(d.quality)});
             state.focusRole=draft.document.targetBuild.hero.memories?.[draft.index]?'memory-level-number':'memory-preset-'+d.quality;
           } else if (action === 'workshop-equip') {
-            const entry=draft.kind==='gear'||draft.document.targetBuild.hero.memories[draft.index]?finishedWorkshopItem(draft):null;
-            api.edit(entry
-              ? {kind:'shelf-apply',slotIndex:draft.index,value:entry}
-              : {kind:'memory-selection',slotIndex:draft.index,value:''});
-            if(entry)keepConfirmed(draft.kind,draft.index,entry);
-            api.closeOverlay(true);
+            api.equipWorkshop(draft);
           } else if (action === 'workshop-remove') {
             draft.document=editItemWorkshop(draft,draft.document,{kind:action,value:d.key});
             draft.craftPicker=null;
@@ -2399,14 +2438,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
               if(state.overlay.candidate!==d.id||!shelfGearTargets(list[pos],state.document.targetBuild).includes(index))throw Error('장착할 수 있는 부위를 선택하세요.');
             }
             api.edit({kind:'shelf-apply',slotIndex:index,value:list[pos]});
-            state.overlay=null;state.picker=null;
-            if(kind==='memory')api.openMemory(index);
-            if(kind==='gear')api.openGear(index);
-            state.slateEditor=createSlateEditorState();state.notice='보관 항목을 적용했습니다.';return;
+            const {slotReturn,all:fromShelf}=state.overlay;
+            if(slotReturn)state.overlay=slotReturn.overlay;
+            state.picker=null;
+            api.closeOverlay(true);
+            if(!fromShelf&&!state.overlay&&!state.focusRole)state.focusRole=kind+'-slot-'+index;
+            state.notice='보관 항목을 장착했습니다.';return;
           }
         }
         if (handleSlateEditorAction(api,action,d)) {
-          if (['slate-type','slate-select'].includes(action) || action==='slate-cell' && !state.slateEditor.draft) state.focusRole='slate-inspector';
+          if (['slate-type','slate-select','slate-place-first'].includes(action) || action==='slate-cell' && !state.slateEditor.draft) state.focusRole='slate-inspector';
           return;
         }
         if (action === 'talent-slot') { state.talentIndex=Number(d.index); state.talentNode=null;state.talentPicking=false;if(state.overlay){delete state.overlay.prism;delete state.overlay.inverse;delete state.overlay.talentPanelQuery;}return; }
@@ -2467,9 +2508,15 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           }
           state.pactRoster=null; state.pactIndex=Number(d.index); state.pactRing=d.key??null; state.focusRole='pact-inspector'; return;
         }
-        if (action === 'pact-roster') {
+        if (action === 'pact-roster' || action === 'pact-quick') {
+          const quick=action==='pact-quick';
           if(d.id && selectedSeasonSpirit(d.id)?.drop)return;
           const index=Number(d.index);
+          if(quick){
+            const draft=state.overlay, base=draft?.rosterBase??draft?.document;
+            if(draft?.section!=='pact'||base!==state.document||draft.pending.size||state.pactRoster?.index!==index
+              ||base.targetBuild.pact?.slots?.[index]?.spirit?.spiritId||!selectedSeasonSpirit(d.id))return;
+          }
           const levels=state.pactRoster?.index===index?state.pactRoster.levels:undefined;
           if(state.overlay?.type==='board'){
             const original=state.overlay.rosterBase??=state.overlay.document;
@@ -2481,7 +2528,10 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
               api.stageBoard(candidate,{record:false});
             }
           }
-          state.pactIndex=index;state.pactRoster={index,id:d.id||null,query:state.pactRoster?.query??'',group:state.pactRoster?.group??'all',levels};return;
+          if(quick){api.applyBoard();return;}
+          state.pactIndex=index;state.pactRoster={index,id:d.id||null,query:state.pactRoster?.query??'',group:state.pactRoster?.group??'all',levels};
+          if(d.id)state.focusRole='pact-roster-selection';
+          return;
         }
         if(action==='pact-roster-filter'){
           if(state.pactRoster&&(d.value==='all'||SPIRIT_PICKER_GROUPS.some(([key])=>key===d.value)))state.pactRoster.group=d.value;
@@ -2830,7 +2880,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if (action === 'reset-comparison') { api.resetComparison(); return; }
         if (["section", "advisor-open-section", "inspect-skill", "inspect-gear", "inspect-socket", "edit-slot", "requirement"].includes(action)) state.picker = null;
         if (["inspect-skill","inspect-gear"].includes(action) && globalThis.matchMedia?.("(max-width:760px)").matches) state.focusRole = "slot-detail-heading";
-        if (action === "section" || action === "advisor-open-section") { state.section = d.section === "dps" ? "combat" : d.section; state.overlay = null; }
+        if (action === "section" || action === "advisor-open-section") { if(state.farmUi)delete state.farmUi.returnToPact; state.section = d.section === "dps" ? "combat" : d.section; state.overlay = null; }
         else if(action==='compare-hunters'&&state.overlay?.type==='hero'){
           const picker=state.overlay;
           Object.assign(picker,{compare:!picker.compare,candidate:null,candidateId:null});
@@ -2954,6 +3004,32 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             state.focusRole='candidate-detail';
           }
         }
+        else if (action === 'quick-equip') {
+          const panel=state.overlay;
+          if(!d.id||!panel||!['gear','skills'].includes(panel.type))return;
+          const build=state.document.targetBuild,index=panel.index;
+          if(panel.type==='gear'){
+            const slots=normalizeBuild(build).gear.slots;
+            if(!Number.isInteger(index)||index<0||index>=slots.length||slots[index]?.itemId || (index===0&&slots[1]?.itemId&&isTwoHandedWeapon(d.id))
+              ||(index===1&&isTwoHandedWeapon(slots[0]?.itemId)))return;
+            selectGearCandidate(index,d.id);
+            if(workshop())api.equipWorkshop(workshop());
+            else {
+              api.edit(state.picker.edit);
+              keepConfirmed('gear',index);
+              api.closeOverlay(true);
+            }
+          }else{
+            const skills=build.skills,row=index<5?skills.active[index]:skills.passive[index-5];
+            if(!row||state.picker?.unlockSupportSlot||state.skillIndex!==index)return;
+            if(Number.isInteger(state.supportIndex)){
+              if(!row.skillId||state.supportIndex<0||state.supportIndex>=row.unlockedSupportCount||row.supports[state.supportIndex]?.supportId)return;
+            }else if(row.skillId)return;
+            selectSkillCandidate(d.id);
+            api.edit(state.picker.edit);
+            api.closeOverlay(true);
+          }
+        }
         else if (action === "preview-item") {
           const gear=state.section==='gear', index=gear?state.gearIndex:state.skillIndex;
           if(gear&&state.picker?.candidate===d.id&&workshop())return;
@@ -2972,7 +3048,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             supportIndex,value:action==='clear-slot'?'':d.id});
           state.picker = null;
           if(action==='equip-item'&&d.kind==='gear-selection')keepConfirmed('gear',Number(d.index));
-          if (d.kind==='gear-selection'&&state.overlay?.type==='gear') state.focusRole='gear-drawer-heading';
+          if (['gear','skills'].includes(state.overlay?.type))api.closeOverlay(true);
         }
         else if (action === "effect-sources") state.overlay = { type: "effects" };
         else if (action==='edit-effect-source'&&(!state.overlay||state.overlay.type==='effects')){

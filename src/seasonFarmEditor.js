@@ -37,17 +37,25 @@ function clearCandidate(ui){
   Object.assign(ui,{gear:null,pet:null,rank:null,point:null,clear:false,query:'',filter:'all',preview:null});
 }
 export function farmAction(s,api,action,d={}){
-  const {f,cluster,slot,petSlot,gear,pet,rank,target}=farmScreen(s);
+  const {f,cluster,slot,petSlot,gear,gearId,pet,petId,rank,target}=farmScreen(s);
   const ui=s.farmUi??={};
   const set=value=>api.edit({kind:'farming',value});
   const apply=edit=>set(editFarm(f,edit));
   const focus=role=>{s.focusRole='farm-'+role;};
+  const backToPact=()=>{
+    if(!ui.returnToPact)return false;
+    delete ui.returnToPact;
+    clearCandidate(ui);
+    s.section='pact';s.focusRole='drop-pet-'+petSlot;
+    return true;
+  };
   ui.error='';ui.notice='';
   const id=Number(d.id);
   switch(action){
+    case 'farm-back-pact':backToPact();break;
     case 'farm-tab':
       if(!farmTabs.some(([key])=>key===d.key))return;
-      clearCandidate(ui);ui.tab=d.key;
+      clearCandidate(ui);ui.tab=d.key;if(ui.tab!=='drops')delete ui.returnToPact;
       focus('tab-'+ui.tab);
       break;
     case 'farm-mode':
@@ -62,19 +70,22 @@ export function farmAction(s,api,action,d={}){
     case 'farm-reset-cluster':
       ui.clear=true;ui.point=null;focus('node-detail');break;
     case 'farm-cancel-node':
-      ui.point=null;ui.clear=false;break;
+      focus(ui.point?'point-'+ui.point:'cluster');ui.point=null;ui.clear=false;break;
     case 'farm-apply-node':
       apply({type:ui.clear?'clear':'node',id:ui.clear?cluster.id*100:ui.point});
-      ui.clear=false;ui.point=null;focus('node-detail');break;
+      focus(ui.point?'point-'+ui.point:'cluster');ui.clear=false;ui.point=null;break;
     case 'farm-slot':
       if(!farmSlots.includes(farmSlots[id]))return;
       clearCandidate(ui);ui.slot=farmSlots[id];focus('gear-query');break;
     case 'farm-gear':
       if(farmItem(id)?.type!==farmSlotType(slot))return;
       ui.gear=id;focus('gear-detail');break;
-    case 'farm-equip':case 'farm-unequip':
-      apply({type:'gear',slot,id:action==='farm-equip'?gear:0});
+    case 'farm-quick-gear':case 'farm-equip':case 'farm-unequip':{
+      const quick=action==='farm-quick-gear';
+      if(quick&&(gearId||farmItem(id)?.type!==farmSlotType(slot)||f.compasses.includes(id)))return;
+      apply({type:'gear',slot,id:quick?id:action==='farm-equip'?gear:0});
       ui.gear=null;focus('gear-slot-'+farmSlots.indexOf(slot));break;
+    }
     case 'farm-pet-slot':
       if(!f.pets[id])return;
       clearCandidate(ui);ui.petSlot=id;focus('pet-query');break;
@@ -92,11 +103,15 @@ export function farmAction(s,api,action,d={}){
     case 'farm-rank':
       if(id>=1&&id<=6)ui.rank=id;
       focus('rank');break;
-    case 'farm-contract':case 'farm-release':{
-      const next=editFarm(f,{type:'pet',slot:petSlot,id:action==='farm-contract'?pet:0,rank});
-      if(action==='farm-contract')next.target=target.id;
+    case 'farm-quick-pet':case 'farm-contract':case 'farm-release':{
+      const quick=action==='farm-quick-pet';
+      if(quick&&(petId||!farmPet(id)||f.pets.some(([other])=>other===id)))return;
+      const next=editFarm(f,{type:'pet',slot:petSlot,id:quick?id:action==='farm-contract'?pet:0,rank});
+      if(action!=='farm-release')next.target=target.id;
       set(next);
-      ui.pet=null;ui.rank=null;focus('pet-slot-'+petSlot);break;
+      ui.pet=null;ui.rank=null;
+      if(!backToPact())focus('pet-slot-'+petSlot);
+      break;
     }
     case 'farm-preview':
       ui.preview=null;

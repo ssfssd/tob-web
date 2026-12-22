@@ -83,7 +83,7 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
   const rail=[0,1,2,3].map(j=>{
     const item=options.find(o=>o.id===boards[j]?.treeSlug), art=talentTreeIcon({slug:item?.id});
     const locked=j===1&&!boards[0]?.treeSlug&&!item;
-    return button(`${art?treeEmblem(art,esc):'<b>◇</b>'}<span><small>패널 ${j+1}</small>${esc(item?.name??(locked?'첫 패널 선택 필요':'패널 선택'))}</span>`,'talent-slot',`data-index="${j}" aria-pressed="${j===i}"${locked?' disabled':''}`);
+    return button(`${art?treeEmblem(art,esc):'<b>◇</b>'}<span><small>패널 ${j+1}</small>${esc(item?.name??(locked?'1번 먼저 선택':'패널 선택'))}</span>`,'talent-slot',`data-index="${j}" aria-pressed="${j===i}"${locked?' disabled':''}`);
   }).join('');
   const mirror=build.talents?.placedInverseImage;
   const mirrorNode=mirror?.boardIndex===i?mirror.nodeId:null;
@@ -105,7 +105,7 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
     const change=delta?`<span class="tree-point-delta" aria-hidden="true">${delta>0?'+':'−'}${Math.abs(delta)}</span>`:'';
     const effects=compact&&s.talentEffects?`<span class="tree-node-effect">${esc(n.detail)}</span>`:'';
     const badge=n.id===prismNode?'◆':n.id===mirrorNode?'역상':(n.sourceId?'◇ ':'')+countLabel;
-    return button(`${icon(n.sourceId??n.id)}${compact?'':`<span>${esc(n.name)}</span>`}<small>${badge}</small>${change}${effects}`,!s.boardOverview&&!n.core?'talent-allocate':'talent-inspect',
+    return button(`${icon(n.sourceId??n.id)}${compact?'':`<span>${esc(n.name)}</span>`}<small>${badge}</small>${change}${effects}`,!n.core?'talent-allocate':'talent-inspect',
       `data-id="${esc(n.id)}" ${!s.boardOverview&&!n.core?`data-talent-node data-talent-search-node="${esc(searchText(n))}" data-role="talent-node-${esc(n.id)}" aria-keyshortcuts="Enter Space Delete"`:''} style="${style}" class="tree-point${count?' allocated':''}${inArea.has(n.id)?' prism-area':''}${matches(n)?' tree-search-match':''}" aria-pressed="${active?.id===n.id}" aria-label="${esc(n.name+' · '+n.detail+' · '+countLabel+(delta?` · ${previousPoints(n)}에서 ${count}포인트로 변경`:''))}" title="${esc(n.detail+(s.boardOverview?'':'\n클릭·Enter: 1포인트 투자 · 우클릭·Delete: 1포인트 회수'))}"`);
   };
   const paths=cells.filter(c=>c.prerequisite && cells.some(p=>p.x===c.prerequisite.x&&p.y===c.prerequisite.y)).map(c=>
@@ -140,7 +140,7 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
   }).join('')}</nav>${coreCandidates.length?`<div class="tree-core" aria-label="핵심 재능 후보">${coreIssues.map(issue=>`<p class="tree-core-lock">${esc(issue)}</p>`).join('')}${coreCandidates.map(({node,selected,issue})=>button(
     `${icon(node.id)}<span><strong>${esc(node.name)}</strong>${node.detail?`<small>${esc(node.detail)}</small>`:''}</span>`,'talent-core-select',
     `data-index="${i}" data-id="${esc(node.id)}" class="tree-core-candidate" aria-pressed="${selected}"${issue?' disabled':''}`)).join('')}</div>`:''}`:'';
-  if(!s.boardOverview && (!board?.treeSlug || s.talentPicking)){
+  if(!board?.treeSlug || (!s.boardOverview&&s.talentPicking)){
     const allowed=revelation?new Set(revelationBoardOptions().map(o=>o.slug)):null;
     const panelQuery=i>=2?s.overlay?.talentPanelQuery??'':'', panelKey=talentSearchKey(panelQuery);
     let hasMatch=false;
@@ -193,7 +193,7 @@ export function renderPactRosterSelection(s,{button,esc,icon}) {
   const previousId=previous?.spirit?.spiritId;
   const replacementLoss=candidate&&previousId&&previousId!==candidate.id&&!candidate.aliases.includes(previousId)
     ?renderPactReplacementLoss(previous,i,esc):'';
-  return `<section class="pact-roster-selection">${candidate?`<header>${icon(candidate.id)}<h3>${esc(candidate.name)}</h3></header>${levelPicker}${effects?.length?`<ul aria-label="${level}레벨 효과">${effects.map(effect=>`<li>${esc(effect)}</li>`).join('')}</ul>`:''}${inner.length?`<details><summary>내환 효과</summary><ul>${inner.map(effect=>`<li>${esc(effect)}</li>`).join('')}</ul></details>`:''}${replacementLoss}${button(s.overlay?.type==='board'?'선택한 정령 설정':'정령 '+(i+1)+'에 장착','pact-roster-apply')}`:''}${button('계약판으로','pact-inspect',`data-index="${i}"`)}</section>`;
+  return `<section class="pact-roster-selection" data-role="pact-roster-selection" tabindex="-1">${candidate?`<header>${icon(candidate.id)}<h3>${esc(candidate.name)}</h3></header>${levelPicker}${effects?.length?`<ul aria-label="${level}레벨 효과">${effects.map(effect=>`<li>${esc(effect)}</li>`).join('')}</ul>`:''}${inner.length?`<details><summary>내환 효과</summary><ul>${inner.map(effect=>`<li>${esc(effect)}</li>`).join('')}</ul></details>`:''}${replacementLoss}${button(s.overlay?.type==='board'?'숙명·포인트 편집':'정령 '+(i+1)+'에 장착','pact-roster-apply')}`:''}${button(candidate?'선택 취소':'계약판으로','pact-inspect',`data-index="${i}"`)}</section>`;
 }
 export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}={}) {
   const i=s.pactIndex??0, slots=s.document.targetBuild.pact?.slots??[], options=seasonSpiritOptions();
@@ -204,8 +204,15 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
     const candidate=selectedSeasonSpirit(s.pactRoster.id,options);
     const entries=options.filter(row=>!row.drop).map(spiritPickerEntry),query=s.pactRoster.query??'',group=s.pactRoster.group??'all';
     const matches=e=>spiritPickerMatches(e,query,group),count=entries.filter(matches).length;
-    const card=e=>button(`${icon(e.option.id)}<strong>${esc(e.option.name)}</strong>`,'pact-roster',
-      `data-spirit-search="${esc(e.search)}" data-spirit-group-key="${e.group}"${matches(e)?'':' hidden'} data-index="${i}" data-id="${esc(e.option.id)}" aria-label="${esc(e.option.name)}" aria-pressed="${e.option.id===candidate?.id}"`);
+    const canEquip=s.overlay?.rosterBase&&!s.overlay.rosterBase.targetBuild.pact?.slots?.[i]?.spirit?.spiritId
+      &&!s.overlay.pending.size&&!s.stagedBeforeRoster;
+    const card=e=>{
+      const preview=button(`${icon(e.option.id)}<strong>${esc(e.option.name)}</strong>`,'pact-roster',
+        `data-spirit-search="${esc(e.search)}" data-spirit-group-key="${e.group}"${matches(e)?'':' hidden'} data-index="${i}" data-id="${esc(e.option.id)}" aria-label="${esc(e.option.name)}" aria-pressed="${e.option.id===candidate?.id}"`);
+      if(!canEquip)return preview;
+      const level=s.pactRoster.levels?.get(e.option.id)??e.option.levels[0];
+      return `<span class="pact-pick-row">${preview}${button(`${level}레벨 장착`,'pact-quick',`data-index="${i}" data-id="${esc(e.option.id)}" aria-label="${esc(e.option.name)} ${level}레벨 바로 장착"`)}</span>`;
+    };
     const groups=SPIRIT_PICKER_GROUPS.filter(([key])=>entries.some(e=>e.group===key));
     const sections=groups.map(([key,label])=>{
       const rows=entries.filter(e=>e.group===key),visible=rows.filter(matches).length;
@@ -257,7 +264,7 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
       const pet=farmPet(petId);
       const image=pet?`<img src="${esc(ss14PactIcons[pet.name])}" alt="">`:'＋';
       return button(`<b aria-hidden="true">${image}</b><span><small>드롭 정령 ${j+1}${pet?' · '+rank+'단계':''}</small><strong>${esc(pet?.name??'미장착')}</strong></span>`,
-        'open-drop-slot',`data-index="${j}"`);
+        'open-drop-slot',`data-index="${j}" data-role="drop-pet-${j}"`);
     }).join('');
     return `<div class="ss-board-scene pact-overview">${wheel}
       <nav class="board-slot-list" aria-label="장착한 정령">${combat}</nav>
