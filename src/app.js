@@ -14589,7 +14589,7 @@ if (releaseBar?.dataset?.currentRelease) {
   watchWebRelease(releaseBar, () => {
     if (location.hash.startsWith('#build=')) throw new Error('공유 빌드를 연 뒤 업데이트하세요.');
     if (seasonPlanner.active) {
-      seasonPlanner.save();
+      seasonPlanner.save({ifChanged:true});
       sessionStorage.setItem(resumeKey, JSON.stringify({id:seasonPlanner.state.document.id, section:seasonPlanner.state.section}));
     } else {
       if (state.advisorWorkspaceDirty || state.advisorWorkspaceInputStale || document.querySelector('[role="dialog"],dialog[open]'))

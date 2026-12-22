@@ -696,7 +696,8 @@ export function renderEquippedSkillStats(s) {
   const base = support ? slot?.supports[s.supportIndex]?.level : slot?.level;
   const activation=auraActivationControl(s.report.componentProjection,s.skillIndex);
   return stats+(activation?renderBuffActivation(activation,activation.value,{slot:true}):'')+equippedSkillResourceCost(s.report,s.skillIndex)
-    +(id?`<details class="skill-candidate-effect" data-role="equipped-skill-source"><summary>스킬 효과</summary>${skillLevelEffects(id,entry,support,base)}</details>`:'');
+    +(id?`<details class="skill-candidate-effect" data-role="equipped-skill-source"><summary>스킬 효과</summary>${skillLevelEffects(id,entry,support,base)}</details>`:'')
+    +(support?renderSupportFacts(entry):'');
 }
 
 function exclusiveSupportLinks(s, row) {
@@ -980,7 +981,6 @@ function slotEditor(s) {
       const move=destinations?`<details data-role="skill-swap-options"><summary>보조 칸 이동</summary><div class="native-slot-actions">${destinations}</div></details>`:'';
       return `${actions}${move}<fieldset><legend class="panel-heading-accessible">보조 ${c + 1}</legend>${field(`보조 ${c + 1} 레벨`, "support-level", row.supports[c].level, `data-row="${index}" data-support="${c}" min="1" max="100" step="1"`)}
         <div data-role="equipped-skill-level-stats">${renderEquippedSkillStats(s)}</div>
-        ${renderSupportFacts(calculation)}
         ${calculation?.tiers?.length ? `<label>옵션 등급<select data-season-edit="support-tier" data-row="${index}" data-support="${c}">${calculation.tier == null ? '<option value="" selected disabled>등급 선택</option>' : ""}${calculation.tiers.map(t => `<option value="${t.tier}"${t.tier === calculation.tier ? " selected" : ""}>T${t.tier}</option>`).join("")}</select></label>` : ""}
         ${(calculation?.controls ?? []).map((control, n) => field(`${current===MOON_LUNAR_RING_ID?'환형 공격 발동 확률':`보조 옵션 ${n + 1}`} (${control.min}~${control.max})`, "support-roll", control.value,
           `data-row="${index}" data-support="${c}" data-key="${esc(control.key)}" min="${control.min}" max="${control.max}" step="any"`)).join("")}

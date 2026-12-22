@@ -871,8 +871,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.slateEditor = createSlateEditorState();
       recalculate();
     },
-    save() {
+    save({ifChanged=false}={}) {
       api.flush();
+      // A release reload only needs the ID when the open copy is unchanged.
+      // A fresh workspace can be clean but still have no saved version.
+      if(ifChanged&&!state.dirty&&savedDocument&&savedDocument.id===state.document?.id)return;
       state.document = saveSeasonWorkspace(storage, state.document);
       state.documents = loadSeasonWorkspaces(storage).documents;
       state.dirty = false;
