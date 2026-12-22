@@ -16,7 +16,7 @@ export function mirroredTalentCells(build,index,cells,nodes) {
 export function renderInverseEditor(s,index,active,cells,{button,esc}) {
   if(s.boardOverview||!index)return '';
   const form=s.overlay?.inverse;
-  if(!form)return button('역상','inverse-open','aria-expanded="false"');
+  if(!form)return button(s.document.targetBuild.talents.placedInverseImage?.boardIndex===index?'역상 · 배치됨':'역상','inverse-open','aria-expanded="false"');
   const t=s.document.targetBuild.talents, p=t.placedInverseImage, inv=t.inverseImageInventory??[], b=t.boards[index];
   const key=i=>i.instanceId??i.id, selected=inv.find(i=>key(i)===form.selected)??inv.find(i=>key(i)===p?.instanceId)??inv[0];
   const id=selected&&key(selected),here=p?.boardIndex===index;
@@ -25,10 +25,10 @@ export function renderInverseEditor(s,index,active,cells,{button,esc}) {
   const spent=b=>Object.values(b?.nodePoints??{}).some(Boolean)||Object.values(b?.reflectedNodePoints??{}).some(Boolean)||b?.coreTalentIds?.length||b?.selectedNodeIds?.length;
   const needsRefund=spent(b)||p&&spent(t.boards[p.boardIndex]);
   const control=s.report.componentProjection.rows.find(r=>r.path==='talents.placedInverseImage')?.extensionControls.find(c=>c.key==='inverse:layout');
-  return `<section class="prism-workbench" aria-label="역상"><header><b>역상</b>${button('닫기','inverse-close','aria-label="역상 닫기"')}</header>
+  return `<section class="prism-workbench" aria-label="역상" data-role="inverse-tools" tabindex="-1"><header><b>역상</b>${button('닫기','inverse-close','aria-label="역상 닫기"')}</header>
     ${selected?`<label>보관함<select aria-label="역상 보관함" data-inverse-select>${inv.map((i,n)=>`<option value="${esc(key(i))}"${key(i)===id?' selected':''}>역상 #${n+1}${key(i)===p?.instanceId?' · 패널 '+(p.boardIndex+1):''}</option>`).join('')}</select></label>
     <small>${inverseFields.map(([key,label])=>label+' '+esc(selected[key]??'미입력')+'%').join(' · ')}</small>
-    <div class="prism-actions">${button(p?.instanceId===id?'선택한 칸으로 이동':'선택한 칸에 배치','inverse-place',`data-node="${esc(active?.id??'')}" data-id="${esc(id)}"${!outer||needsRefund||t.placedPrism?.boardIndex===index||p&&(p.instanceId!==id||here&&p.nodeId===active?.id)?' disabled':''}`)}
+    <div class="prism-actions">${here&&id!==p.instanceId?button('이 자리에 교체','inverse-replace',`data-id="${esc(id)}"${needsRefund?' disabled':''}`):here&&!needsRefund?'<small>이동할 외곽 칸 선택</small>':button(p?.instanceId===id?'선택한 칸으로 이동':'선택한 칸에 배치','inverse-place',`data-node="${esc(active?.id??'')}" data-id="${esc(id)}"${!outer||needsRefund||t.placedPrism?.boardIndex===index||p&&(p.instanceId!==id||here&&p.nodeId===active?.id)?' disabled':''}`)}
     ${here?button('배치 해제','inverse-remove',`data-id="${esc(p.instanceId)}"${needsRefund?' disabled':''}`):''}
     ${p?.instanceId!==id?button('보관함에서 제거','inverse-discard',`data-id="${esc(id)}"`):''}</div>
     ${needsRefund?'<small>배치를 바꾸려면 패널 포인트를 회수하세요.</small>':!outer?'<small>외곽 재능 칸을 선택하세요.</small>':''}`:''}

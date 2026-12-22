@@ -1,4 +1,4 @@
-import {FARM_LIMITS, farmClusters, farmTargets, farmTarget, farmItems, farmItem, farmPet,
+import {FARM_LIMITS, farmClusters, farmCluster, farmTargets, farmTarget, farmItems, farmItem, farmPet,
   farmPoint, farmCost, previewFarmNodes, dropResults, dropDetails} from './seasonFarming.js';
 import {farmScreen, farmSlotTitle, farmSlotType, farmSlotValue, farmSlots, farmTabs, farmSearchKey} from './seasonFarmEditor.js';
 import {encodeFarmCode, miniChartLink} from './seasonFarmCode.js';
@@ -23,6 +23,13 @@ function viewTools({esc,button,icon}){
   return {esc,icon,button,action,select,search,filter,lines,empty};
 }
 
+function transfer(action,kind,from,to,id,occupied,label='') {
+  const type=kind==='gear'?'나침반':'드롭 정령';
+  const summary=occupied?`${type} ${from+1}번과 ${to+1}번 맞교환`:`${type} ${from+1}번을 ${to+1}번 칸으로 이동`;
+  return action(label||(occupied?'맞교환':'여기로 이동'),'move-'+kind,
+    `data-id="${id}" data-from="${from}" data-to="${to}" aria-label="${summary}" title="${summary}" class="farm-transfer${label?' farm-primary':''}"`);
+}
+
 function petView(a,v){
   const {f,ui,target,petSlot,petId,pet,rank,query}=a;
   const {esc,action,select,search,filter,empty}=v;
@@ -38,18 +45,19 @@ function petView(a,v){
     const p=farmPet(id),row=rows.find(r=>r.pet.id===id);
     const slot=action(`<small>드롭 정령 ${i+1}</small><strong>${p?esc(p.name)+' · '+level+'단계':'＋'}</strong>${p?`<span class="farm-status-${row.status}">${farmStatus(row)}</span>`:''}`,'pet-slot',
       `data-id="${i}" data-role="farm-pet-slot-${i}" aria-pressed="${i===petSlot}"`);
-    if(!p||i!==petSlot||!same)return slot;
-    return `<div class="farm-equipped-pet">${slot}${action('해제','release',`aria-label="드롭 정령 ${i+1} ${esc(p.name)} 해제"`)}</div>`;
+    if(!same||!petId)return slot;
+    const tool=i===petSlot?action('해제','release',`aria-label="드롭 정령 ${i+1} ${esc(p.name)} 해제"`):transfer(action,'pet',petSlot,i,petId,p);
+    return `<div class="farm-active-slot">${slot}${tool}</div>`;
   }).join('');
   const filters=[['all','전체',()=>true],['rec','추천',r=>r.recommended],...[2,1,0,-1].map(x=>[String(x),stateLabel(x),r=>r.status===x])];
   const current=filters.find(x=>x[0]===ui.filter)??filters[0];
   const filterButtons=filters.map(([key,label,match])=>action(esc(label)+' '+rows.filter(match).length,'filter',
     `data-role="farm-filter-${key}" data-key="${key}" aria-pressed="${key===current[0]}"`)).join('');
   const list=rows.filter(current[2]).map(r=>{
-    const p=r.pet,details=dropDetails(r,rank);
-    const preview=action(`${portrait(p)}<span><strong>${esc(p.name)}</strong><small class="farm-status-${r.status}">${farmStatus(r)}${r.recommended?' · 추천':''}</small></span>`,'pet',
+    const p=r.pet,details=dropDetails(r,rank),at=f.pets.findIndex(([id])=>id===p.id);
+    const preview=action(`${portrait(p)}<span><strong>${esc(p.name)}${at>=0?` <small>· ${at+1}번</small>`:''}</strong><small class="farm-status-${r.status}">${farmStatus(r)}${r.recommended?' · 추천':''}</small></span>`,'pet',
       `data-id="${p.id}" aria-pressed="${p.id===pet}" ${filter([p.name,p.xdName,...details.map(d=>d.effect)].join(' '))}`);
-    if(petId||f.pets.some(([id])=>id===p.id))return preview;
+    if(petId||at>=0)return preview;
     const quick=action(`${rank}단계 배치`,'quick-pet',`data-id="${p.id}" aria-label="${esc(p.name)} ${rank}단계 바로 배치"`);
     return `<div class="farm-pick-row">${preview}${quick}</div>`;
   }).join('');
@@ -68,13 +76,14 @@ function petView(a,v){
       <div class="farm-list farm-pets" data-farm-scroll="pets-${current[0]}-${esc(target.id)}">${list}${empty}</div></div>
       <section class="farm-inspector" tabindex="-1" data-role="farm-pet-detail" aria-label="정령 드롭 효과">
         <small>${esc(target.branch)} · ${esc(target.loot)}&ensp; / &ensp;드롭 정령 ${petSlot+1}</small>
+        ${!same&&petId?`<div class="farm-pet-before">현재 · ${esc(farmPet(petId).name)} ${a.petRank}단계</div>`:''}
         <h2>${portrait(active.pet)}${esc(active.pet.name)}</h2>
         ${active.pet.xdName&&active.pet.xdName!==active.pet.name?`<small>공식 조회명 · ${esc(active.pet.xdName)}</small>`:''}
-        ${select('승급 단계','rank',rank,Array.from({length:6},(_,i)=>[i+1,(i+1)+'단계']))}
+        ${conflict?`<strong>드롭 정령 ${used+1} · ${rank}단계</strong>`:select('승급 단계','rank',rank,Array.from({length:6},(_,i)=>[i+1,(i+1)+'단계']))}
         ${details}
-        ${same?'':`<div class="farm-apply">${action(conflict?'정령 '+(used+1)+'에 배치됨':petId===pet?'승급 반영':petId?'정령 교체':'정령 배치','contract',
-          'class="farm-primary"'+(conflict?' disabled':''))}
-          ${petId?action('취소','pet-slot',`data-id="${petSlot}" aria-label="드롭 정령 변경 취소"`):''}</div>`}
+        ${same?'':`<div class="farm-apply">${conflict?transfer(action,'pet',used,petSlot,pet,petId,petId?'맞교환':'이 칸으로 이동')
+          :action(petId===pet?'승급 반영':petId?'정령 교체':'정령 배치','contract','class="farm-primary"')}
+          ${petId||conflict?action('취소','pet-slot',`data-id="${petSlot}" aria-label="드롭 정령 변경 취소"`):''}</div>`}
       </section></div>`;
 }
 
@@ -82,11 +91,15 @@ function gearView(a,v){
   const {f,slot,gearId,gear,query}=a;
   const {esc,action,search,filter,lines,empty}=v;
   const equipped=farmItem(gearId), candidate=farmItem(gear);
-  const taken=gear&&gear!==gearId&&f.compasses.includes(gear);
+  const taken=gear&&gear!==gearId?f.compasses.indexOf(gear):-1;
   const slots=farmSlots.map((k,i)=>{
     const item=farmItem(farmSlotValue(f,k));
-    return action(`<small>${farmSlotTitle(k)}</small><strong>${item?esc(item.name):'＋'}</strong>`,'slot',
+    const pick=action(`<small>${farmSlotTitle(k)}</small><strong>${item?esc(item.name):'＋'}</strong>`,'slot',
       `data-id="${i}" data-role="farm-gear-slot-${i}" aria-pressed="${k===slot}"`);
+    if(!gearId||gear!==gearId)return pick;
+    const tool=k===slot?action('장착 해제','unequip',`aria-label="${farmSlotTitle(slot)} 장착 해제"`)
+      :Number.isInteger(k)&&Number.isInteger(slot)?transfer(action,'gear',slot,k,gearId,item):'';
+    return tool?`<div class="farm-active-slot">${pick}${tool}</div>`:pick;
   }).join('');
   const list=farmItems.filter(item=>item.type===farmSlotType(slot)).map(item=>{
     const at=f.compasses.indexOf(item.id);
@@ -104,9 +117,9 @@ function gearView(a,v){
       <div class="farm-list farm-gear" data-farm-scroll="gear-${slot}">${list}${empty}</div></div>
       <section class="farm-inspector" tabindex="-1" data-role="farm-gear-detail" aria-label="파밍 장비 비교">
         <small>${farmSlotTitle(slot)} · 현재</small>${card(equipped)}
-        ${gear!==gearId?`<hr><small>교체 후</small>${card(candidate)}`:''}
-        <div class="farm-apply">${gear!==gearId?action(taken?'다른 칸에 장착됨':'장착','equip','class="farm-primary"'+(taken?' disabled':'')):''}
-        ${gearId?action('장착 해제','unequip'):''}</div>
+        ${gear!==gearId?`<hr><small>${taken>=0?'나침반 '+(taken+1)+'에서 이동':'교체 후'}</small>${card(candidate)}
+        <div class="farm-apply">${taken>=0?transfer(action,'gear',taken,slot,gear,gearId,gearId?'맞교환':'이 칸으로 이동')
+          :action(gearId?'교체':'장착','equip','class="farm-primary"')}${action('취소','gear-cancel')}</div>`:''}
       </section></div>`;
 }
 
@@ -155,7 +168,7 @@ function treeView(a,v){
   const groups=farmClusters.map(c=>[c.id,c.name+(assigned(c).length?' · '+assigned(c).length:'')]);
   const allocated=assigned(cluster);
   const chosen=farmPoint(ui.point);
-  const preview=ui.clear||chosen?previewFarmNodes(f,ui.clear?cluster.id*100:chosen.id,{clear:ui.clear}):null;
+  const preview=ui.clear||chosen?previewFarmNodes(f,ui.clear?cluster.id*100:chosen.id,{clear:ui.clear,from:ui.moveFrom}):null;
   const collect=(ids,source)=>{
     const counts=new Map();
     for(const id of ids)for(const effect of farmPoint(id).effects)counts.set(effect,(counts.get(effect)??0)+1);
@@ -167,10 +180,12 @@ function treeView(a,v){
     const other=delta.filter(id=>id!==chosen?.id);
     return `<h2>${ui.clear?'별무리 회수':esc(chosen.kind)+' '+chosen.id%100}</h2>
       ${chosen?lines(chosen.effects):''}
+      ${ui.moveFrom?collect(preview.remove,'회수'):''}
       ${other.length?collect(other,adding?'함께 배분':'함께 회수'):''}
       <p class="${preview.over?'farm-shortage':'farm-price'}">${cost(preview)}</p>
-      <div class="farm-apply">${action(preview.over?'포인트 부족':delta.length+'개 '+(adding?'배분':'회수'),'apply-node',
-        'class="farm-primary"'+(preview.over||!delta.length?' disabled':''))}${action('취소','cancel-node')}</div>`;
+      <div class="farm-apply">${action(preview.over?'포인트 부족':ui.moveFrom?'이동 적용':delta.length+'개 '+(adding?'배분':'회수'),'apply-node',
+        'class="farm-primary"'+(preview.over||!delta.length?' disabled':''))}
+        ${!adding&&!ui.clear?action('이동','move-node'):''}${action('취소','cancel-node')}</div>`;
   };
   const list=ui.treeList?`${search('이 별무리 재능 검색','tree',query)}
     <div class="farm-list farm-nodes" data-farm-scroll="tree-${cluster.id}">${cluster.points.filter(p=>p.id%100).map(p=>
@@ -179,6 +194,7 @@ function treeView(a,v){
   return `<div class="farm-choices farm-tree-menu">${select('별무리','cluster',cluster.id,groups)}
     <div class="farm-filters">${action('재능판','mode',`data-key="chart" aria-pressed="${!ui.treeList}"`)}${action('목록·검색','mode',`data-key="list" aria-pressed="${!!ui.treeList}"`)}</div>
     <strong>${cost(farmCost(f.nodes))}</strong></div>
+    ${ui.moveFrom?`<div class="farm-moving" tabindex="-1" data-role="farm-move-source"><span>${esc(farmCluster(Math.floor(ui.moveFrom/100)).name)} · ${ui.moveFrom%100}번 → 이동할 재능 선택</span>${action('이동 취소','cancel-node')}</div>`:''}
     <div class="farm-columns"><div class="farm-catalog">${list||chart(a,preview,v)}</div>
       <section class="farm-inspector" tabindex="-1" data-role="farm-node-detail" aria-label="재능 배분">
         <small>${esc(cluster.name)} · ${allocated.length}/${cluster.points.length-1}</small>
@@ -186,7 +202,7 @@ function treeView(a,v){
         ${cluster.unlock?`<small>${esc(cluster.unlock)}</small>`:''}
         ${allocated.length?collect(allocated.map(p=>p.id),'이 별무리 효과'):''}
         ${f.nodes.length?collect(f.nodes,'전체 배분 효과'):''}
-        ${allocated.length&&!ui.clear?action('이 별무리 회수','reset-cluster'):''}
+        ${allocated.length&&!ui.clear&&!ui.moveFrom?action('이 별무리 회수','reset-cluster'):''}
       </section></div>`;
 }
 

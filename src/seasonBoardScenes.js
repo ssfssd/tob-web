@@ -4,7 +4,7 @@ import {renderPrismEditor} from './seasonPrismEditor.js';
 import {farmPet} from './seasonFarming.js';
 import {ss14PactIcons} from './data/ss14PactIndex.generated.js';
 import {mirroredTalentCells,renderInverseEditor} from './seasonInverseEditor.js';
-import { talentPanelGroups, seasonTalentBoards, seasonTalentNodes, seasonSpiritOptions, selectedSeasonSpirit } from './seasonNativeSelections.js';
+import { canMoveTalentPanel, talentPanelGroups, seasonTalentBoards, seasonTalentNodes, seasonSpiritOptions, selectedSeasonSpirit } from './seasonNativeSelections.js';
 import { hasRevelation, revelationBoardOptions, revelationNodeOptions } from './seasonTheaRevelation.js';
 import { SS14_DESTINY } from './data/ss14Destiny.generated.js';
 import { seasonDestinyOptions, pactNodeActive, pactRingDisplayName, validFateLayout, pactRingOrder as ringOrder, pactAllocationKeys, pactDestinyPath, pactDestinyPlaces } from './seasonDestiny.js';
@@ -88,6 +88,9 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
   const mirror=build.talents?.placedInverseImage;
   const mirrorNode=mirror?.boardIndex===i?mirror.nodeId:null;
   const occupied=active&&(active.id===mirrorNode||active.id===prismNode);
+  const moving=s.overlay?.movingPoint, placing=s.overlay?.prism||s.overlay?.inverse;
+  const paired=i===0&&Boolean(boards[1]?.treeSlug);
+  const panelName=index=>options.find(o=>o.id===boards[index]?.treeSlug)?.name;
   const query=s.overlay?.talentSearch?.index===i?s.overlay.talentSearch.query:'';
   const normalizedQuery=talentSearchKey(query);
   const searchText=node=>talentSearchKey(node.name+' '+node.detail);
@@ -99,20 +102,23 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
       button(`<span>${node.core&&node.detail?`<strong>${esc(node.name)}</strong> · `:''}${esc(node.detail||node.name)}</span>${location?`<small>${esc(location)}</small>`:''}`,'talent-inspect',
         `data-id="${esc(node.id)}" data-talent-search-result="${esc(searchText(node))}"${matches(node)?'':' hidden'}`)).join('')}
       <p data-talent-search-empty role="status"${searchRows.some(({node})=>matches(node))?' hidden':''}>검색 결과 없음</p></div></div>`:'';
-  const nodeButton=(n,style='',compact=false)=>{
+  const nodeButton=(n,style='',compact=false,location='')=>{
     const count=points(board,n), delta=pointDelta(n);
-    const countLabel=n.id===prismNode?'프리즘 배치됨':`${count}/${n.max}`;
+    const countLabel=n.id===prismNode?'프리즘 배치됨':n.id===mirrorNode?'역상 배치됨':`${count}/${n.max}`;
     const change=delta?`<span class="tree-point-delta" aria-hidden="true">${delta>0?'+':'−'}${Math.abs(delta)}</span>`:'';
     const effects=compact&&s.talentEffects?`<span class="tree-node-effect">${esc(n.detail)}</span>`:'';
     const badge=n.id===prismNode?'◆':n.id===mirrorNode?'역상':(n.sourceId?'◇ ':'')+countLabel;
-    return button(`${icon(n.sourceId??n.id)}${compact?'':`<span>${esc(n.name)}</span>`}<small>${badge}</small>${change}${effects}`,!n.core?'talent-allocate':'talent-inspect',
-      `data-id="${esc(n.id)}" ${!s.boardOverview&&!n.core?`data-talent-node data-talent-search-node="${esc(searchText(n))}" data-role="talent-node-${esc(n.id)}" aria-keyshortcuts="Enter Space Delete"`:''} style="${style}" class="tree-point${count?' allocated':''}${inArea.has(n.id)?' prism-area':''}${matches(n)?' tree-search-match':''}" aria-pressed="${active?.id===n.id}" aria-label="${esc(n.name+' · '+n.detail+' · '+countLabel+(delta?` · ${previousPoints(n)}에서 ${count}포인트로 변경`:''))}" title="${esc(n.detail+(s.boardOverview?'':'\n클릭·Enter: 1포인트 투자 · 우클릭·Delete: 1포인트 회수'))}"`);
+    const inspect=n.core||n.id===prismNode||n.id===mirrorNode||count>0&&(s.boardOverview||s.talentNode!==n.id);
+    const action=moving?'talent-point-place':placing?'talent-target':inspect?'talent-inspect':'talent-allocate';
+    const hint=moving?'1점 이동':placing?'배치할 칸 선택':inspect?'효과 확인':'1포인트 투자';
+    return button(`${icon(n.sourceId??n.id)}${compact?'':`<span>${esc(n.name)}</span>`}<small>${badge}</small>${change}${effects}`,action,
+      `data-id="${esc(n.id)}" ${!s.boardOverview&&!n.core?`data-talent-node data-talent-search-node="${esc(searchText(n))}" data-role="talent-node-${esc(n.id)}" aria-keyshortcuts="Enter Space Delete"`:''} style="${style}" class="tree-point${count?' allocated':''}${moving===n.id?' move-source':''}${inArea.has(n.id)?' prism-area':''}${matches(n)?' tree-search-match':''}" aria-pressed="${active?.id===n.id}" aria-label="${esc(n.name+' · '+n.detail+' · '+countLabel+location+(delta?` · ${previousPoints(n)}에서 ${count}포인트로 변경`:''))}" title="${esc(n.detail+location+('\n'+hint+(count&&!moving&&!placing?' · 우클릭·Delete로 1포인트 회수':'')))}"`);
   };
   const paths=cells.filter(c=>c.prerequisite && cells.some(p=>p.x===c.prerequisite.x&&p.y===c.prerequisite.y)).map(c=>
     `<line x1="${c.prerequisite.x+.5}" y1="${c.prerequisite.y+.5}" x2="${c.x+.5}" y2="${c.y+.5}"/>`).join('');
   const count=active?points(board,active):0;
   const pointTotal=active?`${pointDelta(active)?previousPoints(active)+' → ':''}${count} / ${active.max}`:'';
-  const showInspector=active&&!s.boardOverview&&!s.talentPicking&&(!s.talentInspectorSeparated||inspectorOnly);
+  const showInspector=active&&!moving&&!placing&&!s.talentCoreGroup&&!s.boardOverview&&!s.talentPicking&&(!s.talentInspectorSeparated||inspectorOnly);
   const issueForInvestment=(node,value)=>{
     const kind=node.id.startsWith('reflected:')?'inverse-point':'talent-node';
     try {
@@ -124,22 +130,25 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
   };
   const investmentIssue=showInspector&&!occupied&&count<active.max?issueForInvestment(active,count+1):'';
   const locked=occupied||Boolean(investmentIssue);
-  const inspector=showInspector?`<aside class="board-inspector" aria-label="선택한 재능" data-role="talent-inspector" tabindex="-1"><header>${icon(active.sourceId??active.id)}<h3>${esc(active.name)}</h3></header><p>${esc(active.detail)}</p>${active.sourceId&&Number.isFinite(active.bonus)?`<small>역상 효과 ${active.bonus>0?'+':''}${active.bonus}%</small>`:''}<small>${esc(investmentIssue||`필요 포인트 ${active.required??'미확인'}`)}</small><div class="points-stepper">${[-1,0,1].map(d=>d?button(d<0?'−':'+','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-step="${d}" aria-label="포인트 ${d<0?'회수':'투자'}"${count+d<0||count+d>active.max||d>0&&locked?' disabled':''}`):`<output aria-label="투자 포인트">${pointTotal}</output>`).join('')}</div>${active.max>1?`<div class="tree-quick-points">${[0,active.max].map(v=>button(v?'최대 투자':'모두 회수','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-target="${v}"${v===count||v>0&&locked?' disabled':''}`)).join('')}</div>`:''}</aside>`:'';
+  const canMove=count>0&&!active.core&&!occupied;
+  const inspectorControls=showInspector&&!occupied?`<div class="points-stepper">${[-1,0,1].map(d=>d?button(d<0?'−':'+','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-step="${d}" aria-label="포인트 ${d<0?'회수':'투자'}"${count+d<0||count+d>active.max||d>0&&locked?' disabled':''}`):`<output aria-label="투자 포인트">${pointTotal}</output>`).join('')}</div>${active.max>1||canMove?`<div class="tree-quick-points">${(active.max>1?[0,active.max]:[]).map(v=>button(v?'최대 투자':'모두 회수','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-target="${v}"${v===count||v>0&&locked?' disabled':''}`)).join('')}${canMove?button('1점 이동','talent-point-move',`data-id="${esc(active.id)}" data-index="${i}"`):''}</div>`:''}`:'';
+  const inspector=showInspector?`<aside class="board-inspector" aria-label="선택한 재능" data-role="talent-inspector" tabindex="-1"><header>${icon(active.sourceId??active.id)}<h3>${esc(active.name)}</h3></header><p>${esc(active.detail)}</p>${active.sourceId&&Number.isFinite(active.bonus)?`<small>역상 효과 ${active.bonus>0?'+':''}${active.bonus}%</small>`:''}<small>${esc(investmentIssue||`필요 포인트 ${active.required??'미확인'}`)}</small>${inspectorControls}</aside>`:'';
   if(inspectorOnly)return inspector;
   const invested=b=>[...Object.values(b?.nodePoints??{}),...Object.values(b?.reflectedNodePoints??{})].reduce((a,b)=>a+b,0);
-  const header=`<nav class="tree-rail" aria-label="재능 패널">${rail}</nav><div class="tree-points-total">총 투자 <strong>${boards.reduce((sum,b)=>sum+invested(b),0)}</strong> 포인트</div>`;
+  const header=`<nav class="tree-rail" data-role="talent-panels" tabindex="-1" aria-label="재능 패널">${rail}</nav><div class="tree-points-total">총 투자 <strong>${boards.reduce((sum,b)=>sum+invested(b),0)}</strong> 포인트</div>`;
   const coreGroups=[...new Set(cores.map(n=>n.required))].sort((a,b)=>a-b);
   const coreCandidates=s.boardOverview?[]:cores.filter(n=>n.required===s.talentCoreGroup).map(node=>{
     const selected=Boolean(points(board,node));
     return {node,selected,issue:selected?'':issueForInvestment(node,1)};
   });
   const coreIssues=[...new Set(coreCandidates.map(({issue})=>issue).filter(Boolean))];
+  const currentCore=coreCandidates.find(c=>c.selected)?.node;
   const corePicker=cores.length?`<nav class="tree-core-slots" aria-label="핵심 재능">${coreGroups.map(required=>{
     const selected=cores.find(n=>n.required===required&&board?.coreTalentIds?.includes(n.id));
     return button(`${selected?icon(selected.id):'＋'}<span><small>${required}포인트</small>${esc(selected?.name??'핵심 재능 선택')}</span>`,'talent-core-group',`data-value="${required}" aria-expanded="${s.talentCoreGroup===required}" aria-label="${required}포인트 핵심 재능 · ${esc(selected?.name??'선택')}"`);
-  }).join('')}</nav>${coreCandidates.length?`<div class="tree-core" aria-label="핵심 재능 후보">${coreIssues.map(issue=>`<p class="tree-core-lock">${esc(issue)}</p>`).join('')}${coreCandidates.map(({node,selected,issue})=>button(
+  }).join('')}</nav>${coreCandidates.length?`<div class="tree-core" data-role="talent-core-options" tabindex="-1" aria-label="핵심 재능 후보">${currentCore?button(esc(currentCore.name)+' 해제','talent-core-clear',`data-index="${i}" data-id="${esc(currentCore.id)}"`):''}${coreIssues.map(issue=>`<p class="tree-core-lock">${esc(issue)}</p>`).join('')}${coreCandidates.map(({node,selected,issue})=>button(
     `${icon(node.id)}<span><strong>${esc(node.name)}</strong>${node.detail?`<small>${esc(node.detail)}</small>`:''}</span>`,'talent-core-select',
-    `data-index="${i}" data-id="${esc(node.id)}" class="tree-core-candidate" aria-pressed="${selected}"${issue?' disabled':''}`)).join('')}</div>`:''}`:'';
+    `data-index="${i}" data-id="${esc(node.id)}" class="tree-core-candidate" aria-pressed="${selected}"${selected||issue?' disabled':''}`)).join('')}</div>`:''}`:'';
   if(!board?.treeSlug || (!s.boardOverview&&s.talentPicking)){
     const allowed=revelation?new Set(revelationBoardOptions().map(o=>o.slug)):null;
     const panelQuery=i>=2?s.overlay?.talentPanelQuery??'':'', panelKey=talentSearchKey(panelQuery);
@@ -156,12 +165,22 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
       return cards?`<section data-family="${esc(god.id)}"${groupMatch?'':' hidden'}>${i===0?'':`<h4>${treeEmblem(talentTreeIcon({slug:god.id}),esc)}${esc(god.name)}</h4>`}<div>${cards}</div></section>`:'';
     }).join('');
     const panelSearch=i>=2?`<input class="tree-panel-search" type="search" data-talent-panel-search aria-label="재능 패널 찾기" placeholder="패널명·계열명 검색" value="${esc(panelQuery)}">`:'';
-    return `<div class="ss-board-scene tree-scene">${header}<div class="tree-gallery${i===0?' tree-gods':''}" aria-label="재능 패널 후보">${panelSearch}${groups}${panelSearch?`<p class="tree-panel-empty" data-talent-panel-empty role="status"${hasMatch?' hidden':''}>검색 결과 없음</p>`:''}</div>${board?.treeSlug?button('현재 패널로 돌아가기','talent-picker-close'):''}</div>`;
+    const top=board?.treeSlug?`<div class="tree-gallery-actions"><strong>${esc(panelName(i))} 교체</strong>${button('취소','talent-picker-close')}
+      ${paired?'<small>계열이 바뀌면 2번 패널도 해제됩니다.</small>':''}</div>`:'';
+    return `<div class="ss-board-scene tree-scene">${header}<div class="tree-gallery${i===0?' tree-gods':''}" aria-label="재능 패널 후보" data-role="talent-gallery" tabindex="-1">${top}${panelSearch}${groups}${panelSearch?`<p class="tree-panel-empty" data-talent-panel-empty role="status"${hasMatch?' hidden':''}>검색 결과 없음</p>`:''}</div></div>`;
   }
-  return `<div class="ss-board-scene tree-scene">${header}<div class="tree-stage">${corePicker}<div class="board-picker">${s.boardOverview?'':button('패널 교체','talent-picker-open')}${board?.treeSlug&&!s.boardOverview?button('포인트 초기화','talent-reset',`data-index="${i}"${invested(board)||board.coreTalentIds?.length?'':' disabled'}`)+button('패널 해제','talent-choose',`data-id="" data-index="${i}"`):''}<b>패널 투자 ${invested(board)} 포인트</b></div>
-    ${search}
-    ${board?.treeSlug?renderPrismEditor(s,i,active,{esc,button})+renderInverseEditor(s,i,active,cells,{esc,button}):''}
-    ${nodes.length?`${s.boardOverview?'':button('재능 효과 표시','talent-effects',`class="tree-effects-toggle" aria-pressed="${!!s.talentEffects}"`)}<div class="tree-map-scroll" data-talent-panel="${i}:${esc(board?.treeSlug??'')}"><div class="tree-thresholds" aria-label="열별 필요 포인트">${Array.from({length:7},(_,x)=>`<span>${cells.find(c=>c.x===x)?.node.required??'·'}</span>`).join('')}</div><div class="tree-map${s.talentEffects?' show-effects':''}" role="group" aria-label="재능 노드"><svg viewBox="0 0 7 5" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${cells.map(({node,x,y})=>nodeButton(node,`grid-area:${y+1}/${x+1}`,true)).join('')}</div></div>
+  const destinations=i&&!revelation?[1,2,3].filter(j=>!(j===3&&hasRevelation(build))&&canMoveTalentPanel(build,i,j)):[];
+  const swaps=destinations.map(j=>button(boards[j]?.treeSlug?`${j+1}번과 교환`:`${j+1}번으로 이동`,'talent-swap',
+    `data-index="${i}" data-to="${j}" aria-label="${esc(panelName(i))} ${j+1}번${boards[j]?.treeSlug?' '+esc(panelName(j))+'과 교환':'으로 이동'}"`)).join('');
+  const actionRow=`<div class="board-picker tree-panel-actions">${button('패널 교체','talent-picker-open',`data-index="${i}"`)}
+    ${button(paired?'1·2번 해제':'패널 해제','talent-choose',`data-id="" data-index="${i}"`)}
+    ${!s.boardOverview&&(invested(board)||board.coreTalentIds?.length)?button('포인트 초기화','talent-reset',`data-index="${i}"`):''}
+    ${swaps}<b>패널 투자 ${invested(board)} 포인트</b></div>`;
+  const moveBar=moving?`<div class="tree-move-bar" role="status"><strong>1점 옮길 재능 선택</strong>${button('취소','talent-point-cancel')}</div>`:'';
+  return `<div class="ss-board-scene tree-scene${moving?' is-moving':''}">${header}<div class="tree-stage" tabindex="-1" data-role="talent-stage">${moving?'':corePicker+actionRow}
+    ${moving?'':search}
+    ${!moving&&board?.treeSlug?renderPrismEditor(s,i,active,{esc,button})+renderInverseEditor(s,i,active,cells,{esc,button}):''}
+    ${nodes.length?`${s.boardOverview?'':button('재능 효과 표시','talent-effects',`class="tree-effects-toggle" aria-pressed="${!!s.talentEffects}"`)}${moveBar}<div tabindex="-1" data-role="talent-tree" class="tree-map-scroll" data-talent-panel="${i}:${esc(board?.treeSlug??'')}"><div class="tree-thresholds" aria-label="열별 필요 포인트">${Array.from({length:7},(_,x)=>`<span>${cells.find(c=>c.x===x)?.node.required??'·'}</span>`).join('')}</div><div class="tree-map${s.talentEffects?' show-effects':''}" role="group" aria-label="재능 노드"><svg viewBox="0 0 7 5" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${cells.map(({node,x,y})=>nodeButton(node,`grid-area:${y+1}/${x+1}`,true,` · ${x+1}열 ${y+1}행`)).join('')}</div></div>
     ${extra.length?`<div class="tree-extra">${extra.map(n=>nodeButton(n)).join('')}</div>`:''}`:''}</div>
     ${s.talentInspectorSeparated?'':inspector}</div>`;
 }

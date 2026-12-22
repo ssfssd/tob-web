@@ -1,5 +1,5 @@
 import {defaultFarmTarget, dropResults, emptyFarming, editFarm, farmClusters, farmCluster, farmTarget,
-  farmTargets, farmItem, farmPet, farmPoint} from './seasonFarming.js';
+  farmTargets, farmItem, farmPet, farmPoint, previewFarmNodes} from './seasonFarming.js';
 import {parseFarmInput} from './seasonFarmCode.js';
 
 export const farmTabs=[['drops','드롭 정령'],['tree','이계 재능'],['gear','나침반·탐침'],['codes','파밍 코드']];
@@ -34,7 +34,7 @@ function selectTarget(target,key,value){
   return (choices.find(t=>t?.primary)??choices[0])?.id;
 }
 function clearCandidate(ui){
-  Object.assign(ui,{gear:null,pet:null,rank:null,point:null,clear:false,query:'',filter:'all',preview:null});
+  Object.assign(ui,{gear:null,pet:null,rank:null,point:null,moveFrom:null,clear:false,query:'',filter:'all',preview:null});
 }
 export function farmAction(s,api,action,d={}){
   const {f,cluster,slot,petSlot,gear,gearId,pet,petId,rank,target}=farmScreen(s);
@@ -42,16 +42,29 @@ export function farmAction(s,api,action,d={}){
   const set=value=>api.edit({kind:'farming',value});
   const apply=edit=>set(editFarm(f,edit));
   const focus=role=>{s.focusRole='farm-'+role;};
-  const backToPact=()=>{
+  const backToPact=(position=petSlot)=>{
     if(!ui.returnToPact)return false;
     delete ui.returnToPact;
     clearCandidate(ui);
-    s.section='pact';s.focusRole='drop-pet-'+petSlot;
+    s.section='pact';s.focusRole='drop-pet-'+position;
     return true;
   };
   ui.error='';ui.notice='';
   const id=Number(d.id);
   switch(action){
+    case 'farm-move-pet':case 'farm-move-gear':{
+      const isPet=action==='farm-move-pet';
+      const from=Number(d.from),to=Number(d.to),current=isPet?petSlot:slot;
+      const item=isPet?f.pets[from]?.[0]:f.compasses[from];
+      if((ui.tab??'drops')!==(isPet?'drops':'gear')||item!==id||!id||(current!==from&&current!==to))return;
+      apply({type:isPet?'move-pet':'move-gear',from,to});
+      clearCandidate(ui);
+      if(isPet){
+        ui.petSlot=to;
+        if(!backToPact(to))focus('pet-slot-'+to);
+      }else{ui.slot=to;focus('gear-slot-'+to);}
+      break;
+    }
     case 'farm-back-pact':backToPact();break;
     case 'farm-tab':
       if(!farmTabs.some(([key])=>key===d.key))return;
@@ -63,32 +76,43 @@ export function farmAction(s,api,action,d={}){
     case 'farm-cluster':
       if(!farmCluster(id))return;
       Object.assign(ui,{cluster:id,point:null,clear:false,query:''});focus('cluster');break;
+    case 'farm-move-node':
+      if(!f.nodes.includes(ui.point))return;
+      ui.moveFrom=ui.point;ui.point=null;ui.query='';ui.clear=false;
+      focus('move-source');break;
     case 'farm-point':
       if(!farmPoint(id)||id%100===0)return;
+      if(ui.moveFrom){
+        ui.point=null;
+        previewFarmNodes(f,id,{from:ui.moveFrom});
+      }
       ui.cluster=Math.floor(id/100);ui.point=id;ui.clear=false;
       focus('node-detail');break;
     case 'farm-reset-cluster':
-      ui.clear=true;ui.point=null;focus('node-detail');break;
+      ui.moveFrom=null;ui.clear=true;ui.point=null;focus('node-detail');break;
     case 'farm-cancel-node':
-      focus(ui.point?'point-'+ui.point:'cluster');ui.point=null;ui.clear=false;break;
+      focus(ui.point?'point-'+ui.point:'cluster');ui.point=null;ui.clear=false;ui.moveFrom=null;break;
     case 'farm-apply-node':
-      apply({type:ui.clear?'clear':'node',id:ui.clear?cluster.id*100:ui.point});
-      focus(ui.point?'point-'+ui.point:'cluster');ui.clear=false;ui.point=null;break;
+      apply({type:ui.clear?'clear':'node',id:ui.clear?cluster.id*100:ui.point,from:ui.moveFrom});
+      focus(ui.point?'point-'+ui.point:'cluster');ui.clear=false;ui.point=null;ui.moveFrom=null;break;
     case 'farm-slot':
       if(!farmSlots.includes(farmSlots[id]))return;
-      clearCandidate(ui);ui.slot=farmSlots[id];focus('gear-query');break;
+      clearCandidate(ui);ui.slot=farmSlots[id];focus(farmSlotValue(f,ui.slot)?'gear-slot-'+id:'gear-query');break;
     case 'farm-gear':
       if(farmItem(id)?.type!==farmSlotType(slot))return;
       ui.gear=id;focus('gear-detail');break;
+    case 'farm-gear-cancel':
+      ui.gear=null;focus('gear-query');break;
     case 'farm-quick-gear':case 'farm-equip':case 'farm-unequip':{
       const quick=action==='farm-quick-gear';
       if(quick&&(gearId||farmItem(id)?.type!==farmSlotType(slot)||f.compasses.includes(id)))return;
+      if(action==='farm-unequip'&&(!gearId||gear!==gearId))return;
       apply({type:'gear',slot,id:quick?id:action==='farm-equip'?gear:0});
       ui.gear=null;focus('gear-slot-'+farmSlots.indexOf(slot));break;
     }
     case 'farm-pet-slot':
       if(!f.pets[id])return;
-      clearCandidate(ui);ui.petSlot=id;focus('pet-query');break;
+      clearCandidate(ui);ui.petSlot=id;focus(f.pets[id][0]?'pet-slot-'+id:'pet-query');break;
     case 'farm-play':case 'farm-branch':case 'farm-loot':{
       const next=selectTarget(target,action.slice(5),d.value);
       if(!next)throw Error('드롭 대상을 확인하세요.');
@@ -106,6 +130,7 @@ export function farmAction(s,api,action,d={}){
     case 'farm-quick-pet':case 'farm-contract':case 'farm-release':{
       const quick=action==='farm-quick-pet';
       if(quick&&(petId||!farmPet(id)||f.pets.some(([other])=>other===id)))return;
+      if(action==='farm-release'&&(!petId||pet!==petId||rank!==f.pets[petSlot][1]))return;
       const next=editFarm(f,{type:'pet',slot:petSlot,id:quick?id:action==='farm-contract'?pet:0,rank});
       if(action!=='farm-release')next.target=target.id;
       set(next);

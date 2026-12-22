@@ -316,3 +316,43 @@
   .season-native .pact-cards {max-height:clamp(200px,48dvh,440px)}
   .season-native .pact-cards [data-ss14-action=pact-quick] {max-width:none;padding-inline:9px}
 }
+
+.tree-gallery-actions,.tree-move-bar {display:flex;grid-column:1/-1;width:100%;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.tree-gallery-actions small {width:100%;color:#f4d099}
+.season-native .tree-gallery .tree-gallery-actions button {display:block;width:auto;padding:5px 13px;min-height:38px;background:#24282d;border:1px solid #48505c}
+.season-native .tree-gallery:has(>section:only-of-type) {grid-template-columns:minmax(0,1fr)}
+.season-native .tree-gallery>section:only-of-type {width:100%;max-width:560px;border-radius:6px}
+.tree-gallery>section:only-of-type>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,88px),1fr))}
+.tree-panel-actions {align-items:center;gap:5px;margin-bottom:8px}
+.tree-panel-actions>b {display:inline-flex;align-items:center;min-height:32px}
+.season-native .tree-panel-actions button {min-height:40px;padding:5px 9px;white-space:nowrap}
+.season-native .tree-point.move-source {outline:2px solid #f6ce86}
+.tree-move-bar {margin-top:5px;color:#ffe0a1}
+.tree-quick-points {display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-top:6px}
+.season-native .tree-quick-points button {flex:1;min-width:max-content;min-height:40px;padding:4px 7px}
+.season-native .tree-core button[data-ss14-action="talent-core-clear"] {margin-left:auto;min-height:38px}
+.season-native .tree-core .tree-core-candidate[aria-pressed="true"] {opacity:1;box-shadow:inset 3px 0 #d7b980}
+.season-native .talent-drawer .prism-workbench {margin-block:8px}
+@media(max-width:849px) {
+  .season-native .talent-drawer .tree-scene {grid-template-columns:minmax(0,1fr);gap:6px;padding:6px}
+  .season-native .talent-drawer .tree-scene>:is(.tree-points-total,.tree-rail,.tree-stage,.tree-gallery) {grid-area:auto;min-height:0}
+  .season-native .talent-drawer .tree-points-total {padding:3px 6px}
+  .season-native .talent-drawer .tree-panel-actions button {padding:5px 7px;font-size:13px}
+  .season-native .talent-drawer .tree-stage>.tree-core-slots {margin-bottom:6px;gap:5px}
+  .season-native .talent-drawer .tree-core-slots>button {flex:1;min-width:0;justify-content:center;padding:5px}
+  .season-native .talent-drawer .tree-map-scroll {padding:2px 0 10px}
+  .season-native .talent-drawer .tree-map-scroll:not(:has(.show-effects)) .tree-thresholds,
+  .season-native .talent-drawer .tree-map:not(.show-effects) {min-width:252px}
+  .season-native .talent-drawer .tree-map:not(.show-effects) {height:clamp(235px,73vw,315px)}
+  .season-native .talent-drawer .tree-map:not(.show-effects) .tree-point {width:min(12cqw,44px);height:auto;min-width:0;min-height:0}
+  .season-native .talent-drawer .tree-map:not(.show-effects) .tree-point small {right:-2px}
+  .season-native .talent-drawer .tree-map-scroll .tree-thresholds {margin:7px 0 4px}
+  .season-native .talent-drawer .board-comparison {padding:8px;margin-top:6px}
+  .season-native .talent-drawer .board-comparison .board-inspector {display:grid;gap:5px;margin:0;padding:0;border:0}
+  .season-native .talent-drawer .board-inspector>header {padding:0;margin:0}
+  .season-native .talent-drawer .points-stepper {margin-block:0;justify-content:space-between}
+  .season-native .talent-drawer .points-stepper button {width:28%}
+}
+.season-native .talent-drawer .prism-workbench label:has(input[type="checkbox"]) {display:flex;align-items:center;gap:7px;min-height:38px}
+.season-native .talent-drawer .prism-workbench input[type="checkbox"] {width:20px;height:20px;min-height:0;flex:none;margin:0;accent-color:#e1bc7d}
+.season-native .talent-drawer .prism-actions>small {font-size:14px;color:#ffdb95}

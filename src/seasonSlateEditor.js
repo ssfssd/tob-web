@@ -1,5 +1,5 @@
-import { createDivinityBoard, transformedShape, divinityCellIsOpen } from './divinityBoardModel.js';
-import { nativeSlateOptions, nativeSlateShapes, nativeSlateDraft, canPlaceNativeSlate, nativeSlatePlacementIssue } from './seasonNativeDivinity.js';
+import { createDivinityBoard, unplaceSlate, transformedShape, divinityCellIsOpen } from './divinityBoardModel.js';
+import { exchangeNativeSlates, nativeSlateOptions, nativeSlateShapes, nativeSlateDraft, canPlaceNativeSlate, nativeSlatePlacementIssue } from './seasonNativeDivinity.js';
 import { seasonSlateTemplates, seasonSlateOptions, regularSlateFamilies, hasDuplicatePedigreeCore } from './seasonDivinity.js';
 import { isSeasonNether, netherLayouts, netherQualityOptions } from './seasonNether.js';
 
@@ -67,7 +67,7 @@ export function showSlateFootprint(root,cell,drag) {
 export function slatePreviewOffsets(piece) {
   return piece ? transformedShape(piece.shape,piece.rotation,piece.flippedH,piece.flippedV).map(p=>[p.x,p.y]) : [];
 }
-export const createSlateEditorState = () => ({selectedId:null,draft:null,moving:false,socket:null,query:''});
+export const createSlateEditorState = () => ({selectedId:null,draft:null,moving:false,switching:false,replaceNew:false,socket:null,query:''});
 export function slateEditorBoard(build) {
   return build.divinity?.boards?.find(b=>b.boardId===build.divinity.activeBoardId) ?? createDivinityBoard({boardId:'ss14-divinity'});
 }
@@ -102,10 +102,53 @@ function placementAnchors(board,piece,moving=false){
 function selectControl(label,kind,value,options,attrs) {
   return `<label>${label}<select aria-label="${label}" data-season-edit="${kind}" ${attrs}>${options.map(o=>`<option value="${esc(o.id)}"${String(value)===String(o.id)?' selected':''}>${esc(o.name)}</option>`).join('')}</select></label>`;
 }
+const sameShape=(a,b)=>a.length===b.length&&a.every(p=>b.some(q=>p.x===q.x&&p.y===q.y));
+const shapeOf=piece=>nativeSlateShapes(piece?.slateId).find(s=>sameShape(piece.shape,s.shape));
+function placementBoard(board,draft){
+  return draft?.replaceId?unplaceSlate(board,draft.replaceId):board;
+}
+const placedNether=board=>board.slateInventory.find(p=>p.anchor&&isSeasonNether(p.slateId));
+function returnNether(piece,active,attrs){
+  return button(active?'명왕 교체':'다시 배치','slate-replace-nether',attrs+(active?` data-other="${esc(active.instanceId)}"`:''));
+}
+function netherSwitchList(board,current,nameOf,hints){
+  const stored=board.slateInventory.map((piece,i)=>isSeasonNether(piece.slateId)&&!piece.anchor
+    ?button(`<span>${i+1}. ${esc(nameOf(piece))}</span><small>보관한 석판</small>`,'slate-replace-nether',
+      `data-id="${esc(piece.instanceId)}" data-other="${esc(current.instanceId)}" title="${esc(hints.get(piece.instanceId))}"`):'').join('');
+  const types=nativeSlateOptions().filter(o=>isSeasonNether(o.id)&&o.id!==current.slateId)
+    .map(o=>button(esc(o.name),'slate-type',`data-id="${o.id}" data-replace-id="${esc(current.instanceId)}"`)).join('');
+  return `<div class="slate-exchange-list" aria-label="명왕 교체">${stored}${types}${button('취소','slate-cancel')}</div>`;
+}
+function slateExchangeList(board,current,nameOf,hints){
+  const choices=board.slateInventory.map((piece,i)=>{
+    if(piece===current||!nativeSlateShapes(piece.slateId).length)return '';
+    let issue='';
+    try {exchangeNativeSlates(board,current.instanceId,piece.instanceId);}
+    catch(error){issue=error.message;}
+    const label=piece.anchor?'위치 교환':'이 자리에 교체';
+    return button(`<span>${i+1}. ${esc(nameOf(piece))}</span><small>${esc(issue||label)}</small>`,
+      'slate-exchange',`data-id="${esc(current.instanceId)}" data-other="${esc(piece.instanceId)}" title="${esc(hints.get(piece.instanceId))}"${issue?' disabled':''}`);
+  }).join('');
+  return `<div class="slate-exchange-list" aria-label="석판 교체">
+    ${choices}${button('새 석판으로 교체','slate-replace-new')}
+    ${button('취소','slate-cancel')}</div>`;
+}
+function placedSlateList(board,selected,placed,nameOf,overview){
+  return board.slateInventory.map((piece,i)=>{
+    const id=esc(piece.instanceId), attrs=`data-id="${id}"`, on=placed.has(piece.instanceId);
+    const pick=button(`<b>${i+1}</b><span>${esc(nameOf(piece))}</span><small>${on?'배치됨':'미배치'}</small>`,
+      'slate-select',`${attrs} aria-pressed="${selected===piece}"`);
+    if(!overview)return pick;
+    const move=isSeasonNether(piece.slateId)?(on?'':returnNether(piece,placedNether(board),attrs))
+      :button(on?'이동':'배치','slate-move-mode',`${attrs} aria-label="석판 ${i+1} ${on?'이동':'배치'}"`);
+    const release=on?button('해제','slate-unplace',`${attrs} aria-label="석판 ${i+1} 배치 해제"`):'';
+    return `<div class="slate-overview-row">${pick}${move}${release}</div>`;
+  }).join('');
+}
 export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspector=false,readOnly=false}={}) {
   const build=s.document.targetBuild,board=slateEditorBoard(build),ui=s.slateEditor??createSlateEditorState();
   const rows=seasonSlateTemplates(build,{requireBindings:false,includeUnplaced:true}),options=nativeSlateOptions();
-  const selected=board.slateInventory.find(r=>r.instanceId===ui.selectedId) ?? (!ui.draft?board.slateInventory[0]:null);
+  const selected=board.slateInventory.find(r=>r.instanceId===ui.selectedId) ?? (!ui.draft?board.slateInventory.find(p=>p.anchor)??board.slateInventory[0]:null);
   const row=rows.find(r=>r.slate.instanceId===selected?.instanceId);
   const preview=draftSlate(ui.draft),moving=ui.moving?selected:null,placing=preview??moving;
   const placed=new Set(board.cells.map(c=>c.slateInstanceId));
@@ -122,7 +165,8 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
     const effects=(r.controls??[]).filter(c=>c.value).map(c=>optionsFor(c.type).find(o=>o.id===c.value)?.detail).filter(Boolean);
     return [r.slate.instanceId,[nameOf(r.slate),...effects].join(' · ')];
   }));
-  const anchors=placementAnchors(board,placing,!!moving);
+  const availableBoard=placementBoard(board,ui.draft);
+  const anchors=placementAnchors(availableBoard,placing,!!moving);
   const validAnchors=new Set(anchors.map(({x,y})=>`${x}:${y}`));
   const placementHint=anchors.length?(preview?'배치할 칸 선택':'이동할 칸 선택'):(preview?'배치 가능한 칸 없음':'이동 가능한 칸 없음');
   const boardHtml=Array.from({length:board.width*board.height},(_,i)=>{
@@ -134,62 +178,101 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
     const chosen=!!slate&&slate.instanceId===selected?.instanceId;
     const corner=cell&&!board.cells.some(c=>c.slateInstanceId===cell.slateInstanceId&&(c.y<y||c.y===y&&c.x<x));
     const edges=cell?[[0,-1],[1,0],[0,1],[-1,0]].map(([dx,dy])=>board.cells.some(c=>c.x===x+dx&&c.y===y+dy&&c.slateInstanceId===cell.slateInstanceId)?'0px':'2px').join(' '):'1px';
-    const issue=placing&&!canPlace?(nativeSlatePlacementIssue(board,placing,{x,y})||'현재 위치입니다.'):'';
+    const issue=placing&&!canPlace?(nativeSlatePlacementIssue(availableBoard,placing,{x,y})||'현재 위치입니다.'):'';
     const label=`${x+1}열 ${y+1}행 · ${slate?`${index+1}. ${nameOf(slate)}`:'빈 칸'}${placing?(canPlace?' · 배치 가능':' · '+issue):''}`;
     const hint=!placing&&slate?hints.get(slate.instanceId):'';
     if(readOnly)return `<span class="slate-board-cell${slate?' is-filled':''}" style="--edges:${edges};--slate-color:${colors[Math.max(0,index)%colors.length]}"${corner?` role="img" aria-label="${esc(label)}" title="${esc(hint||label)}"`:' aria-hidden="true"'}>${corner?index+1:''}</span>`;
     return button(corner?String(index+1):'','slate-cell',`class="slate-board-cell ${cell?'is-filled':''} ${chosen?'is-selected':''} ${canPlace?'can-place':''} ${!active?'is-legacy':''}" ${compact&&!corner?'tabindex="-1"':''} data-role="slate-cell-${x}-${y}" data-x="${x}" data-y="${y}" data-slate-id="${esc(slate?.instanceId??'')}"${issue?` data-placement-issue="${esc(issue)}"`:''} style="--edges:${edges};--slate-color:${colors[Math.max(0,index)%colors.length]}" aria-label="${esc(label)}" aria-pressed="${!!chosen}" title="${esc(hint||label)}"${!compact&&cell&&!isSeasonNether(slate.slateId)?' draggable="true"'+(s.boardOverview?'':' aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete"'):''}`);
   }).join('');
   if(compact||readOnly)return `<div class="home-slate-grid" role="group" aria-label="신격 석판 배치" style="--slate-columns:${board.width}">${boardHtml}</div>`;
+  const nether=placedNether(board);
   const palette=[...options].sort((a,b)=>Number(b.id==='six_gods')-Number(a.id==='six_gods')).map((o,i)=>{
     const shape=shapesFor(o.id).find(l=>l.shape.length===3)??shapesFor(o.id)[0];
     const count=board.slateInventory.filter(r=>placed.has(r.instanceId)&&r.slateId===o.id).length;
-    return button(`${miniShape(shape?.shape,colors[i%colors.length])}<span>${esc(o.id==='six_gods'?'일반 석판':o.name)}</span><small>${count}${o.cap?`/${o.cap}`:''}</small>`,'slate-type',`data-id="${o.id}" aria-label="${esc(o.id==='six_gods'?'일반 석판':o.name)}" aria-pressed="${ui.draft?.type===o.id}"${o.cap&&count>=o.cap?' disabled':''}`);
+    const replace=isSeasonNether(o.id)&&nether&&nether.slateId!==o.id&&!ui.replaceNew;
+    const label=(o.id==='six_gods'?'일반 석판':o.name)+(replace?' 교체':'');
+    const full=o.cap&&count-Number(ui.replaceNew&&selected?.slateId===o.id)>=o.cap;
+    return button(`${miniShape(shape?.shape,colors[i%colors.length])}<span>${esc(o.id==='six_gods'?'일반 석판':o.name)}</span><small>${replace?'교체':count+(o.cap?'/'+o.cap:'')}</small>`,
+      'slate-type',`data-id="${o.id}" aria-label="${esc(label)}" aria-pressed="${ui.draft?.type===o.id}"${replace?` data-replace-id="${esc(nether.instanceId)}"`:''}${ui.replaceNew&&isSeasonNether(o.id)||full?' disabled':''}`);
   }).join('');
   let detail='';
   if (ui.draft) {
     const shapes=shapesFor(ui.draft.type),option=options.find(o=>o.id===ui.draft.type);
     const familyPicker=ui.draft.type==='six_gods' && !ui.draft.editingId ? `<div class="slate-families" role="group" aria-label="일반 석판의 신">${regularSlateFamilies.map(f=>button(esc(f.name),'slate-family',`data-id="${f.id}" aria-pressed="${ui.draft.regularFamily===f.id}"`)).join('')}</div>` : '';
-    detail=`<header><h2>${esc(option?.name)}</h2><span>${ui.draft.editingId?'모양 변경':'새 석판'}</span></header>${familyPicker}<div class="slate-shapes" aria-label="석판 모양 선택">${shapes.map((shape,i)=>button(`${miniShape(shape.id===ui.draft.shape?transformedShape(shape.shape,ui.draft.rotation):shape.shape)}<span>${isSeasonNether(ui.draft.type)?esc(shape.name):`${shape.shape.length}칸 · 모양 ${i+1}`}</span>`,'slate-shape',`data-id="${shape.id}" aria-pressed="${ui.draft.shape===shape.id}"`)).join('')}</div><div class="native-slot-actions">${preview?.layout?button('이 배치로 놓기','slate-cell',`data-x="${preview.layout.anchor.x}" data-y="${preview.layout.anchor.y}"${canPlaceNativeSlate(board,preview,preview.layout.anchor)?'':' disabled'}`):''}${!isSeasonNether(ui.draft.type)&&!shapes.find(o=>o.id===ui.draft.shape)?.fixed?button('↻ 모양 회전','slate-draft-rotate'):''}${button(ui.draft.editingId?'변경 취소':'추가 취소','slate-cancel')}</div>`;
+    const shapeButtons=shapes.map((shape,i)=>{
+      if(isSeasonNether(ui.draft.type)){
+        const {x,y}=shape.anchor;
+        const issue=nativeSlatePlacementIssue(availableBoard,draftSlate({...ui.draft,shape:shape.id}),shape.anchor);
+        return button(`${miniShape(shape.shape)}<span>${esc(shape.name)}</span>`,'slate-cell',
+          `data-layout="${esc(shape.id)}" data-x="${x}" data-y="${y}"${issue?` disabled title="${esc(issue)}"`:''}`);
+      }
+      const selected=shape.id===ui.draft.shape;
+      return button(`${miniShape(selected?transformedShape(shape.shape,ui.draft.rotation):shape.shape)}<span>${shape.shape.length}칸 · 모양 ${i+1}</span>`,
+        'slate-shape',`data-id="${shape.id}" aria-pressed="${selected}"`);
+    }).join('');
+    detail=`<header><h2>${esc(option?.name)}</h2><span>${ui.draft.editingId?'모양 변경':ui.draft.replaceId?'석판 교체':'새 석판'}</span></header>${familyPicker}
+      <div class="slate-shapes" aria-label="석판 모양 선택">${shapeButtons}</div>
+      <div class="native-slot-actions">${!isSeasonNether(ui.draft.type)&&!shapes.find(o=>o.id===ui.draft.shape)?.fixed?button('↻ 모양 회전','slate-draft-rotate'):''}${button(ui.draft.editingId||ui.draft.replaceId?'변경 취소':'추가 취소','slate-cancel')}</div>`;
+  } else if(selected&&ui.switching){
+    detail=`<header><h2>${esc(nameOf(selected))} 교체</h2></header>${(isSeasonNether(selected.slateId)?netherSwitchList:slateExchangeList)(board,selected,nameOf,hints)}`;
+  } else if(selected&&ui.replaceNew){
+    detail=`<header><h2>${esc(nameOf(selected))} 교체</h2></header>${button('교체 취소','slate-cancel')}`;
   } else if (selected) {
     const shape=transformedShape(selected.shape,selected.rotation,selected.flippedH,selected.flippedV),controls=row?.controls??[];
     const control=controls.find(c=>c.slot===ui.socket);
     const equipped=Object.fromEntries(controls.map(c=>[c.slot,c.value]));
     const choices=control?optionsFor(control.type).filter(option=>selected.slateId!=='genealogy'
       || !hasDuplicatePedigreeCore(selected.slateId,{...equipped,[control.slot]:option.id})):[];
-    const fixed=isSeasonNether(selected.slateId)||nativeSlateShapes(selected.slateId).every(s=>s.fixed);
+    const fixed=isSeasonNether(selected.slateId)||shapeOf(selected)?.fixed||nativeSlateShapes(selected.slateId).every(s=>s.fixed);
     const slateAttrs=`data-id="${esc(selected.instanceId)}"`;
     const placement=isSeasonNether(selected.slateId)
-      ? (selected.anchor?'':button('다시 배치','slate-replace-nether',slateAttrs))
-      : button(ui.moving?'배치 취소':selected.anchor?'이동':'배치','slate-move-mode',`${slateAttrs} aria-pressed="${ui.moving}"`)
-        +(nativeSlateShapes(selected.slateId).length?button('모양 변경','slate-change-shape',slateAttrs):'');
+      ? (selected.anchor?button('교체','slate-switch',slateAttrs):returnNether(selected,nether,slateAttrs))
+      : (selected.anchor&&nativeSlateShapes(selected.slateId).length?button('교체','slate-switch',slateAttrs):'')
+          +button(ui.moving?'이동 취소':selected.anchor?'이동':'배치','slate-move-mode',`${slateAttrs} aria-pressed="${ui.moving}"`)
+        +(nativeSlateShapes(selected.slateId).length>1?button('모양 변경','slate-change-shape',slateAttrs):'');
     detail=`<header>${miniShape(shape,colors[board.slateInventory.indexOf(selected)%colors.length])}<h2>${esc(nameOf(selected))}</h2><span>${shape.length}칸</span></header>
-      <div class="native-slot-actions">${!fixed&&selected.anchor?button('↻ 회전','rotate-slate',slateAttrs):''}${placement}${selected.anchor?button('배치 해제','slate-unplace',slateAttrs):button('석판 삭제','remove-slate',slateAttrs)}</div>
-      ${row?.nether?selectControl('명왕 배치','nether-layout',selected.nether?.layout,netherLayouts(selected.slateId),`data-key="${esc(selected.instanceId)}"`):''}
+      <div class="native-slot-actions slate-place-controls">${!fixed&&selected.anchor?button('↻ 회전','rotate-slate',slateAttrs):''}${placement}${selected.anchor?button('배치 해제','slate-unplace',slateAttrs):button('석판 삭제','remove-slate',slateAttrs)}</div>
+      ${row?.nether&&(!nether||nether===selected)?selectControl('명왕 배치','nether-layout',selected.nether?.layout,netherLayouts(selected.slateId),`data-key="${esc(selected.instanceId)}"`):''}
       ${selected.slateId==='nether_banishment'?selectControl('추방 효과','nether-banishment',selected.nether?.banishment,[{id:'',name:'선택하기'},...['파괴','슬래시','그림자','버스트','오멘','수렁','투사','공양','부착','불멸'].map((name,i)=>({id:String(i+1),name}))],`data-key="${esc(selected.instanceId)}"`):''}
-      <div class="slate-socket-heading"><h3>옵션 소켓</h3><span>${controls.filter(c=>c.value).length} / ${controls.length}</span></div>
+      <div class="slate-socket-heading"><h3>옵션 소켓</h3>${control?button('목록으로','slate-cancel','aria-label="옵션 선택 취소"'):''}<span>${controls.filter(c=>c.value).length} / ${controls.length}</span></div>
       <div class="slate-sockets">${controls.map(c=>{
         const available=c.value?optionsFor(c.type):[],option=available.find(o=>o.id===c.value);
         const source=option?.source&&available.some(o=>o.id!==option.id&&o.detail===option.detail&&o.name===option.name);
         const effect=esc(option?.detail||(c.value?'이전 옵션 · 확인 필요':'옵션 선택'));
-        return `<div>${row.nether?selectControl(`소켓 ${c.index+1} 색상`,'nether-quality',c.quality,netherQualityOptions,`data-key="${esc(selected.instanceId)}" data-slot="${c.index}"`):''}${button(`<small>${c.index+1}. ${esc(c.type.startsWith('regular:')?'재능':labels[c.type]??'명왕 재능')}</small><span>${effect}</span>${source?`<small>${esc(option.source)}</small>`:''}`,'slate-socket',`data-id="${esc(selected.instanceId)}" data-slot="${esc(c.slot)}" data-role="slate-socket-${esc(c.slot)}" class="slate-socket" aria-expanded="${control?.slot===c.slot}" aria-label="옵션 ${c.index+1} 선택"`)}</div>`;
+        return `<div>${row.nether?selectControl(`소켓 ${c.index+1} 색상`,'nether-quality',c.quality,netherQualityOptions,`data-key="${esc(selected.instanceId)}" data-slot="${c.index}"`):''}${button(`<small>${c.index+1}. ${esc(c.type.startsWith('regular:')?'재능':labels[c.type]??'명왕 재능')}</small><span>${effect}</span>${source?`<small>${esc(option.source)}</small>`:''}`,'slate-socket',`data-id="${esc(selected.instanceId)}" data-slot="${esc(c.slot)}" data-role="slate-socket-${esc(c.slot)}" class="slate-socket" aria-expanded="${control?.slot===c.slot}" aria-label="옵션 ${c.index+1} 선택"`)}${c.value?button('해제','slate-option',`data-key="${esc(c.key)}" data-id="" data-slot="${esc(c.slot)}" class="slate-clear-option" aria-label="옵션 ${c.index+1} 해제"`):''}</div>`;
       }).join('')}</div>
       ${!row?'<p>이전 석판의 종류를 확인할 수 없습니다. 배치와 저장된 옵션은 유지합니다.</p>':''}
-      ${control?`<section class="slate-option-picker" aria-label="석판 옵션 선택"><header><input type="search" data-slate-search data-role="slate-option-search" value="${esc(ui.query)}" placeholder="이름·효과·출처 검색" aria-label="석판 옵션 검색" />${control.value?button('옵션 비우기','slate-option',`data-key="${esc(control.key)}" data-id=""`):''}</header>${renderSlateOptions(choices,control,ui.query)}</section>`:''}
+      ${control?`<section class="slate-option-picker" aria-label="석판 옵션 선택"><header><input type="search" data-slate-search data-role="slate-option-search" value="${esc(ui.query)}" placeholder="이름·효과·출처 검색" aria-label="석판 옵션 검색" /></header>${renderSlateOptions(choices,control,ui.query)}</section>`:''}
       ${row?.detail?`<details class="native-option-source"><summary>석판 효과·출처</summary><p>${esc(row.detail)}</p>${/^https:\/\/tlidb\.com\/(ko|en)\//u.test(row.page?.sourceUrl??'')?`<a href="${esc(row.page.sourceUrl)}" target="_blank" rel="noreferrer">SS14 원문 보기</a>`:''}</details>`:''}`;
   } else detail='';
-  const placeFirst=preview&&!preview.layout&&!ui.draft.editingId
+  const placeFirst=preview&&!preview.layout&&!ui.draft.editingId&&!ui.draft.replaceId
     ?button('첫 빈칸에 배치','slate-place-first',anchors.length?'':'disabled'):'';
-  const goToBoard=placing?`<div class="native-slot-actions">${placeFirst}${button(preview||!moving.anchor?'배치 위치 보기':'이동 위치 보기','slate-find-placement',anchors.length?'':'disabled')}</div>`:'';
-  const inspector=detail?`<section class="slate-detail-panel" aria-label="선택한 석판" data-role="slate-inspector" tabindex="-1">${detail}${goToBoard}</section>`:'';
+  const here=ui.draft?.editingId||ui.draft?.replaceId?selected?.anchor:null;
+  const useHere=here&&validAnchors.has(`${here.x}:${here.y}`)
+    ?button(ui.draft.replaceId?'이 자리에 교체':'이 위치에서 변경','slate-cell',`data-x="${here.x}" data-y="${here.y}" data-role="slate-use-here"`):'';
+  const goToBoard=preview&&!preview.layout?`<div class="native-slot-actions">${useHere}${placeFirst}${button('배치 위치 보기','slate-find-placement',anchors.length?'':'disabled')}</div>`:'';
+  const inspector=detail&&!ui.moving?`<section class="slate-detail-panel" aria-label="선택한 석판" data-role="slate-inspector" tabindex="-1">${detail}${goToBoard}</section>`:'';
   if(inspectorOnly)return inspector;
   const pages=s.document.targetBuild.divinity?.boards??[];
   const pageSelector=pages.length>1?`<select data-slate-page data-role="slate-page" aria-label="석판 페이지">${pages.map((page,i)=>
     `<option value="${esc(page.boardId)}"${page.boardId===board.boardId?' selected':''}>페이지 ${i+1}</option>`).join('')}</select>`:'';
   const copyPage=board.slateInventory.length?button('페이지 복제','slate-page-duplicate'):'';
   const pageActions=s.boardOverview?'':`<div class="native-slot-actions">${pageSelector}${button('새 페이지','slate-page-add','data-role="slate-page-add"')}${copyPage}</div>`;
-  return `<section class="native-slate-editor${ui.draft?' is-placing':''}" aria-label="신격 석판 편집"><div class="slate-editor-heading">${pageActions}<span>석판 ${placed.size}개 · 사용 ${board.cells.length}칸 / ${board.mask.flat().filter(Boolean).length}칸</span></div>
-    <div class="slate-editor-columns"><nav class="slate-library" aria-label="석판 목록"><h3>석판 목록</h3><div class="slate-palette">${palette}</div></nav><div class="slate-board-panel"><div class="slate-interactive-board" role="group" aria-label="신격 석판 보드" data-offsets="${slatePreviewOffsets(placing).map(p=>p.join(',')).join(';')}" style="--slate-columns:${board.width}">${boardHtml}</div>${placing?`<p class="slate-board-hint" role="status" data-slate-placement-hint="${placementHint}">${placementHint}</p>`:''}<details class="slate-help"><summary>조작 도움말</summary><p>방향키: 이동 · R: 회전 · Delete: 해제</p></details><div class="slate-placed-list" aria-label="페이지 석판">${board.slateInventory.map((slate,i)=>button(`<b>${i+1}</b><span>${esc(nameOf(slate))}</span><small>${placed.has(slate.instanceId)?'배치됨':'미배치'}</small>`,'slate-select',`data-id="${esc(slate.instanceId)}" aria-pressed="${selected?.instanceId===slate.instanceId}"`)).join('')}</div></div></div>${s.boardOverview||hideInspector?'':inspector}</section>`;
+  const mode=ui.moving?' is-moving':ui.draft?' is-placing':ui.replaceNew?' is-replacing':'';
+  const library=`<nav class="slate-library" aria-label="석판 목록" tabindex="-1" data-role="slate-library"><h3>${ui.replaceNew?'교체할 석판 선택':'석판 목록'}</h3>
+    <div class="slate-palette">${palette}</div></nav>`;
+  const enterMove=moving?`<div class="slate-move-bar"><strong>${board.slateInventory.indexOf(selected)+1}. ${esc(nameOf(selected))}</strong>
+    ${button('취소','slate-cancel', 'aria-label="석판 이동 취소"')}</div>`:'';
+  return `<section class="native-slate-editor${mode}" aria-label="신격 석판 편집">
+    <div class="slate-editor-heading">${pageActions}<span>석판 ${placed.size}개 · 사용 ${board.cells.length}칸 / ${board.mask.flat().filter(Boolean).length}칸</span></div>
+    <div class="slate-editor-columns">${library}
+      <div class="slate-board-panel" tabindex="-1" data-role="slate-board">
+        ${enterMove}<div class="slate-interactive-board" role="group" aria-label="신격 석판 보드" data-offsets="${slatePreviewOffsets(placing).map(p=>p.join(',')).join(';')}" style="--slate-columns:${board.width}">${boardHtml}</div>
+        ${placing?`<p class="slate-board-hint" role="status" data-slate-placement-hint="${placementHint}">${placementHint}</p>`:''}
+        <div class="slate-placed-list" aria-label="페이지 석판">${placedSlateList(board,selected,placed,nameOf,s.boardOverview)}</div>
+        <details class="slate-help"><summary>조작 도움말</summary><p>방향키로 이동 · R로 회전 · Delete로 해제</p></details>
+      </div>
+    </div>${s.boardOverview||hideInspector?'':inspector}</section>`;
 }
 
 export function handleSlateEditorAction(api, action, data) {
@@ -199,62 +282,94 @@ export function handleSlateEditorAction(api, action, data) {
     api.edit({kind:action});
     Object.assign(ui,createSlateEditorState());
     state.focusRole=(build().divinity?.boards?.length??0)>1?'slate-page':'slate-page-add';
+  } else if(action==='slate-switch'){
+    const current=board.slateInventory.find(p=>p.instanceId===data.id);
+    if(!current?.anchor||!isSeasonNether(current.slateId)&&!nativeSlateShapes(current.slateId).length)return true;
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.id,switching:true});
+    state.focusRole='slate-inspector';
+  } else if(action==='slate-exchange'){
+    if(!ui.switching||data.id!==ui.selectedId)return true;
+    api.edit({kind:'slate-exchange',key:data.id,value:data.other});
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.other});
+    state.focusRole='slate-inspector';
+  } else if(action==='slate-replace-new'){
+    if(!ui.switching)return true;
+    ui.replaceNew=true;ui.switching=false;state.focusRole='slate-library';
   } else if (action==='slate-type') {
     const shapes=shapesFor(data.id),shape=shapes.find(l=>l.shape.length===3)??shapes[0];
     if (!shape) throw new Error('석판 모양을 확인할 수 없습니다.');
-    Object.assign(ui,{draft:{type:data.id,shape:shape.id,rotation:0,regularFamily:data.id==='six_gods'?regularSlateFamilies[0].id:undefined},moving:false,socket:null,query:''});
+    if(ui.replaceNew&&isSeasonNether(data.id))throw Error('명왕은 지정된 위치에 배치하세요.');
+    const replaceId=ui.replaceNew?ui.selectedId:data.replaceId??null;
+    const current=board.slateInventory.find(p=>p.instanceId===replaceId);
+    if(replaceId&&!current?.anchor)throw Error('교체할 석판을 다시 선택하세요.');
+    const matching=current&&shapes.find(s=>sameShape(current.shape,s.shape));
+    const draft={type:data.id,shape:matching?.id??shape.id,rotation:matching?current.rotation:0,
+      regularFamily:data.id==='six_gods'?regularSlateFamilies[0].id:undefined,replaceId};
+    Object.assign(ui,createSlateEditorState(),{selectedId:replaceId,draft});
   } else if (action==='slate-family') {
     if(ui.draft?.type==='six_gods' && regularSlateFamilies.some(f=>f.id===data.id))ui.draft.regularFamily=data.id;
   } else if (action==='slate-change-shape') {
-    const slate=board.slateInventory.find(r=>r.instanceId===data.id),shape=shapesFor(slate?.slateId)[0];
+    const slate=board.slateInventory.find(r=>r.instanceId===data.id),shape=shapeOf(slate)??shapesFor(slate?.slateId)[0];
     if(!shape)throw new Error('석판 모양을 확인할 수 없습니다.');
-    Object.assign(ui,{selectedId:data.id,draft:{type:slate.slateId,shape:shape.id,rotation:0,editingId:data.id},moving:false,socket:null,query:''});
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.id,draft:{type:slate.slateId,shape:shape.id,rotation:shape.fixed?0:slate.rotation,editingId:data.id},moving:false,socket:null,query:''});
+    state.focusRole='slate-inspector';
   } else if (action==='slate-shape') { ui.draft.shape=data.id;ui.draft.rotation=0; }
   else if (action==='slate-draft-rotate') ui.draft.rotation=(ui.draft.rotation+1)%4;
   else if(action==='slate-find-placement'||action==='slate-place-first'){
     const piece=draftSlate(ui.draft)??(ui.moving?board.slateInventory.find(s=>s.instanceId===ui.selectedId):null);
-    const [anchor]=placementAnchors(board,piece,ui.moving);
+    const [anchor]=placementAnchors(placementBoard(board,ui.draft),piece,ui.moving);
     if(action==='slate-place-first'){
-      if(!ui.draft||ui.draft.editingId||piece?.layout||ui.moving)return true;
+      if(!ui.draft||ui.draft.editingId||ui.draft.replaceId||piece?.layout||ui.moving)return true;
       if(!anchor)throw Error('이 모양을 놓을 빈칸이 없습니다.');
       return handleSlateEditorAction(api,'slate-cell',anchor);
     }
     if(anchor)state.focusRole=`slate-cell-${anchor.x}-${anchor.y}`;
   }
-  else if (action==='slate-cancel') { ui.draft=null;ui.moving=false; }
+  else if (action==='slate-cancel') {
+    const selectedId=ui.selectedId;
+    Object.assign(ui,createSlateEditorState(),{selectedId});
+    state.focusRole=selectedId?'slate-inspector':'slate-library';
+  }
   else if (action==='slate-select'||action==='slate-socket') {
     const open=action==='slate-socket'&&(ui.selectedId!==data.id||ui.socket!==data.slot);
-    Object.assign(ui,{selectedId:data.id,draft:null,moving:false,socket:open?data.slot:null,query:''});
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.id,socket:open?data.slot:null});
     if(action==='slate-socket')state.focusRole=open?'slate-option-search':'slate-socket-'+data.slot;
   }
-  else if (action==='slate-move-mode') Object.assign(ui,{selectedId:data.id,draft:null,moving:!ui.moving});
+  else if (action==='slate-move-mode') {
+    const piece=board.slateInventory.find(s=>s.instanceId===data.id);
+    if(!piece||isSeasonNether(piece.slateId))return true;
+    const moving=ui.selectedId!==data.id||!ui.moving;
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.id,moving});
+    state.focusRole=moving?'slate-board':'slate-inspector';
+  }
   else if (action==='slate-unplace'||action==='slate-replace-nether'){
     const piece=board.slateInventory.find(s=>s.instanceId===data.id);
     if(!piece)throw Error('편집할 석판을 선택하세요.');
     api.edit(action==='slate-unplace'?{kind:'slate-unplace',key:data.id}
-      :{kind:'nether-layout',key:data.id,value:piece.nether?.layout});
-    Object.assign(ui,{selectedId:data.id,draft:null,moving:false,socket:null});
+      :{kind:'nether-layout',key:data.id,value:piece.nether?.layout,replaceId:data.other});
+    Object.assign(ui,createSlateEditorState(),{selectedId:data.id});
     state.focusRole='slate-inspector';
   }
   else if (action==='slate-option') {
     api.edit({kind:'slate-affix',key:data.key,value:data.id});
-    if(ui.socket!==null)state.focusRole='slate-socket-'+ui.socket;
+    if(ui.socket!==null||data.slot)state.focusRole='slate-socket-'+(data.slot??ui.socket);
     Object.assign(ui,{socket:null,query:''});
   }
   else if (action==='slate-cell') {
     const anchor={x:Number(data.x),y:Number(data.y)};
-    const placing=draftSlate(ui.draft)??(ui.moving?board.slateInventory.find(s=>s.instanceId===ui.selectedId):null);
+    const draft=ui.draft&&data.layout&&isSeasonNether(ui.draft.type)?{...ui.draft,shape:data.layout}:ui.draft;
+    const placing=draftSlate(draft)??(ui.moving?board.slateInventory.find(s=>s.instanceId===ui.selectedId):null);
     if(placing){
-      const issue=nativeSlatePlacementIssue(board,placing,anchor);
+      const issue=nativeSlatePlacementIssue(placementBoard(board,draft),placing,anchor);
       if(issue){state.focusRole=`slate-cell-${anchor.x}-${anchor.y}`;throw Error(issue);}
     }
-    if (ui.draft) {
-      const draft=ui.draft;
-      api.edit({kind:draft.editingId?'slate-shape':'slate-add',value:draft.editingId?draft.shape:draft.type,key:draft.editingId??draft.shape,regularFamily:draft.regularFamily,layout:isSeasonNether(draft.type)?draft.shape:undefined,rotation:draft.rotation,anchor});
+    if (draft) {
+      api.edit({kind:draft.editingId?'slate-shape':'slate-add',value:draft.editingId?draft.shape:draft.type,key:draft.editingId??draft.shape,regularFamily:draft.regularFamily,layout:isSeasonNether(draft.type)?draft.shape:undefined,rotation:draft.rotation,replaceId:draft.replaceId,anchor});
       Object.assign(ui,{selectedId:draft.editingId??slateEditorBoard(build()).slateInventory.at(-1).instanceId,draft:null,socket:null,query:''});
     } else if (ui.moving&&ui.selectedId) {
       api.edit({kind:'slate-move',key:ui.selectedId,value:anchor});ui.moving=false;
-    } else if (data.slateId) Object.assign(ui,{selectedId:data.slateId,socket:null,query:''});
+      state.focusRole='slate-board';
+    } else if (data.slateId) Object.assign(ui,createSlateEditorState(),{selectedId:data.slateId});
   } else return false;
   return true;
 }

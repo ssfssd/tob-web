@@ -41,6 +41,26 @@ export function talentPanelGroups(build,index) {
     god:catalog.get(god), choices:(index===0?[god]:children).filter(id=>!used.has(id)).map(id=>catalog.get(id)).filter(Boolean)
   })).filter(g=>g.god&&g.choices.length);
 }
+export function canMoveTalentPanel(build,from,to) {
+  const boards=build.talents?.boards??[];
+  if(from===to||![from,to].every(i=>Number.isInteger(i)&&i>=1&&i<=3)||!boards[from]?.treeSlug)return false;
+  const fits=(slug,i)=>!slug||(i===1?TALENT_SUBTREE_SLUGS_BY_GOD[boards[0]?.treeSlug]?.includes(slug)
+    :Object.values(TALENT_SUBTREE_SLUGS_BY_GOD).some(children=>children.includes(slug)));
+  return Boolean(fits(boards[from].treeSlug,to)&&fits(boards[to]?.treeSlug,from));
+}
+function moveTalentPanel(target,from,to){
+  if(!canMoveTalentPanel(target,from,to))throw Error('이동할 수 있는 전문 재능 패널을 선택하세요.');
+  const talents=target.talents, boards=talents.boards;
+  const swap=index=>index===from?to:index===to?from:index;
+  while(boards.length<=to)boards.push({boardId:null,slotType:'sub',treeSlug:null,nodePoints:{},reflectedNodePoints:{},selectedNodeIds:[],coreTalentIds:[]});
+  [boards[from],boards[to]]=[boards[to],boards[from]];
+  for(const placed of [talents.placedPrism,talents.placedInverseImage]){
+    if(placed)placed.boardIndex=swap(placed.boardIndex);
+  }
+  const inputs=target.ss14Inputs;
+  if(inputs.componentConditions)inputs.componentConditions=Object.fromEntries(Object.entries(inputs.componentConditions)
+    .map(([key,value])=>[key.replace(/^(talents\.boards\.)([1-3])(?=[.:]|$)/u,(_,prefix,i)=>prefix+swap(Number(i))),value]));
+}
 export function seasonTalentNodes(slug) {
   const en = SS14_COMPONENTS.pages[`https://tlidb.com/en/${slug}`];
   const korean = SS14_COMPONENTS.pages[`https://tlidb.com/ko/${slug}`];
@@ -225,10 +245,12 @@ export function editNativeSeasonSelection(target, edit) {
       throw Error("SS14 패널의 일반 재능 칸을 선택하세요.");
     editSeasonPrism(target,edit);
     capture(target,"talents");
-  } else if (["talent-board", "talent-node", "talent-reset"].includes(edit.kind)) {
+  } else if (["talent-board", "talent-swap", "talent-node", "talent-reset"].includes(edit.kind)) {
     if (!Number.isInteger(index) || index < 0 || index > 3) throw new Error("재능 패널을 확인하세요.");
     target.talents ??= { boards: [] };
-    if (edit.kind === "talent-reset") {
+    if(edit.kind==='talent-swap'){
+      moveTalentPanel(target,index,edit.value);
+    }else if (edit.kind === "talent-reset") {
       const board=target.talents.boards[index];
       if(!board?.treeSlug)throw new Error('재능 패널을 먼저 선택하세요.');
       board.nodePoints={};board.reflectedNodePoints={};board.selectedNodeIds=[];board.coreTalentIds=[];

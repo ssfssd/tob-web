@@ -91,7 +91,14 @@ function pathTo(f,id){
   }
   throw Error('시작 노드까지의 연결을 확인하세요.');
 }
-export function previewFarmNodes(f,id,{clear=false}={}){
+export function previewFarmNodes(f,id,{clear=false,from=null}={}){
+  if(from!==null){
+    if(clear||!f.nodes.includes(from)||f.nodes.includes(id))throw Error('이동할 빈 재능을 선택하세요.');
+    const released=previewFarmNodes(f,from).next;
+    const result=previewFarmNodes(released,id);
+    if(result.next.nodes.includes(from))throw Error('기존 재능을 선행 조건으로 쓰지 않는 칸을 선택하세요.');
+    return {...result,add:result.next.nodes.filter(n=>!f.nodes.includes(n)),remove:f.nodes.filter(n=>!result.next.nodes.includes(n))};
+  }
   if(!Number.isInteger(id)||!points.has(id)||(!clear&&id%100===0))throw Error('편집할 별무리 노드를 선택하세요.');
   const before=f.nodes;
   let after;
@@ -111,7 +118,15 @@ export function editFarm(f,edit){
   let next=structuredClone(f);
   switch(edit.type){
     case 'node':case 'clear':
-      next=previewFarmNodes(f,edit.id,{clear:edit.type==='clear'}).next;break;
+      next=previewFarmNodes(f,edit.id,{clear:edit.type==='clear',from:edit.from}).next;break;
+    case 'move-pet':case 'move-gear':{
+      const slots=edit.type==='move-pet'?next.pets:next.compasses;
+      const {from,to}=edit;
+      if(![from,to].every(i=>Number.isInteger(i)&&i>=0&&i<slots.length)||from===to||
+        !(edit.type==='move-pet'?slots[from][0]:slots[from]))throw Error('옮길 항목과 위치를 확인하세요.');
+      [slots[from],slots[to]]=[slots[to],slots[from]];
+      break;
+    }
     case 'target':next.target=edit.id;break;
     case 'gear':
       if(edit.slot==='probe'||edit.slot==='seasonCompass')next[edit.slot]=edit.id;

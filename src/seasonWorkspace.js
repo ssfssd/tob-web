@@ -446,6 +446,8 @@ export function editSeasonWorkspace(document, edit) {
     if(placed && placed.boardIndex===(edit.kind==='thea-node'?3:edit.slotIndex) && placed.nodeId===edit.key)
       throw new Error("프리즘이 배치된 재능은 포인트를 투자할 수 없습니다.");
   }
+  if(edit.kind==='talent-swap'&&[edit.slotIndex,edit.value].includes(3)&&hasRevelation(target))
+    throw Error('계시의 예언으로 변환된 4번 패널은 이동할 수 없습니다.');
   if (edit.slotIndex===3 && (edit.kind==='talent-node' || edit.kind==='talent-board' && edit.value) && hasRevelation(target)) {
     edit={...edit,kind:edit.kind==='talent-node'?'thea-node':'thea-board'};
   }
@@ -897,6 +899,7 @@ export function editSeasonWorkspace(document, edit) {
   if (gearId) inheritGearResourceStates(document.targetBuild, next.targetBuild, edit.slotIndex);
   if(edit.kind==='shelf-apply'&&!validDocument(next))throw Error('보관 항목의 SS14 수치 연결을 확인할 수 없습니다.');
   if(edit.kind==='swap-rings'&&!validDocument(next))throw Error('교환할 반지의 SS14 옵션 연결을 확인하세요.');
+  if(edit.kind==='talent-swap'&&!validDocument(next))throw Error('이동할 재능 패널과 연결된 입력을 확인하세요.');
   if(['skill-swap','support-swap'].includes(edit.kind)&&!validDocument(next))throw Error('이동할 스킬과 연결된 입력을 확인하세요.');
   return next;
 }

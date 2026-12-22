@@ -61,6 +61,18 @@ function placeNativeSlate(board, slate, anchor) {
   if(issue)throw new Error(issue);
   return placeSlate(board,slate.instanceId,anchor);
 }
+// Keep both inventory instances and their socket bindings. Only their anchors change.
+export function exchangeNativeSlates(board,fromId,toId) {
+  const first=board.slateInventory.find(s=>s.instanceId===fromId);
+  const second=board.slateInventory.find(s=>s.instanceId===toId);
+  if(!first?.anchor||!second||first===second)throw Error('서로 다른 석판을 선택하세요.');
+  if([first,second].some(p=>isSeasonNether(p.slateId)||!nativeSlateShapes(p.slateId).length))
+    throw Error('지정된 위치에 놓는 석판은 맞교환할 수 없습니다.');
+  let next=unplaceSlate(board,fromId);
+  if(second.anchor)next=unplaceSlate(next,toId);
+  next=placeNativeSlate(next,second,first.anchor);
+  return second.anchor?placeNativeSlate(next,first,second.anchor):next;
+}
 function bindDivinityConfiguration(target) {
   target.ss14Inputs.configurations ??= {};
   target.ss14Inputs.configurations.divinity = captureSeasonConfiguration(target, "divinity");
@@ -111,7 +123,7 @@ export function editNativeDivinity(target, edit) {
     }
     return bindDivinityConfiguration(target);
   }
-  if (!["slate-add", "slate-remove", "slate-unplace", "slate-shape", "slate-rotate", "slate-move", "slate-x", "slate-y", "nether-layout", "nether-quality", "nether-banishment"].includes(edit.kind)) return false;
+  if (!["slate-add", "slate-exchange", "slate-remove", "slate-unplace", "slate-shape", "slate-rotate", "slate-move", "slate-x", "slate-y", "nether-layout", "nether-quality", "nether-banishment"].includes(edit.kind)) return false;
   target.divinity ??= { boards: [] };
   let board = target.divinity.boards.find(b => b.boardId === target.divinity.activeBoardId);
   if (!board) {
@@ -119,13 +131,22 @@ export function editNativeDivinity(target, edit) {
     board = createDivinityBoard({ boardId: "ss14-divinity" });
     target.divinity.boards.push(board); target.divinity.activeBoardId = board.boardId;
   }
-  if (edit.kind === "slate-add") {
+  if (edit.kind === 'slate-exchange') {
+    board=exchangeNativeSlates(board,edit.key,edit.value);
+  } else if (edit.kind === "slate-add") {
+    if(edit.replaceId!=null){
+      const current=board.slateInventory.find(p=>p.instanceId===edit.replaceId);
+      if(!current?.anchor||isSeasonNether(current.slateId)!==isSeasonNether(edit.value)
+          ||!isSeasonNether(current.slateId)&&!nativeSlateShapes(current.slateId).length)throw Error('교체할 석판을 다시 선택하세요.');
+      board=unplaceSlate(board,current.instanceId);
+    }
     const option = nativeSlateOptions().find(o => o.id === edit.value), shape = [...nativeSlateShapes(edit.value),...nativeSlateShapes()].find(o => o.id === edit.key);
     if (!option || !shape && !isSeasonNether(option.id)) throw new Error("SS14 석판과 배치 모양을 선택하세요.");
     const placed = new Set(board.cells.map(c => c.slateInstanceId));
     if (option.cap && board.slateInventory.filter(s => s.slateId === option.id && placed.has(s.instanceId)).length >= option.cap) throw new Error("SS14 석판 활성 개수 상한에 도달했습니다.");
     if(isSeasonNether(option.id)) {
-      if(board.slateInventory.some(s=>isSeasonNether(s.slateId)||s.slateId.startsWith('hades_')))throw new Error('명왕의 신격은 하나만 추가할 수 있습니다.');
+      if(board.slateInventory.some(s=>placed.has(s.instanceId)&&(isSeasonNether(s.slateId)||s.slateId.startsWith('hades_'))))
+        throw new Error('명왕의 신격은 하나만 배치할 수 있습니다.');
       let next;
       for(const layout of netherLayouts(option.id).filter(l=>!edit.layout||l.id===edit.layout)){
         const slate=createSlateInstance({instanceId:globalThis.crypto.randomUUID(),slateId:option.id,shape:layout.shape,
@@ -149,11 +170,17 @@ export function editNativeDivinity(target, edit) {
     } else if(edit.kind==='slate-unplace') {
       board=unplaceSlate(board,edit.key);
     } else if(edit.kind==='nether-layout') {
+      if(!isSeasonNether(slate.slateId))throw Error('명왕의 신격을 선택하세요.');
+      const other=board.slateInventory.find(p=>p.anchor&&p!==slate&&(isSeasonNether(p.slateId)||p.slateId.startsWith('hades_')));
+      if(other&&(!isSeasonNether(other.slateId)||other.instanceId!==edit.replaceId))throw Error('명왕의 신격은 하나만 배치할 수 있습니다.');
+      if(edit.replaceId!=null&&other?.instanceId!==edit.replaceId)throw Error('교체할 명왕의 신격을 다시 선택하세요.');
+      if(other)board=unplaceSlate(board,other.instanceId);
       const layout=netherLayouts(slate.slateId).find(l=>l.id===edit.value);
       if(!layout)throw new Error('현재 자료에 있는 명왕 배치를 선택하세요.');
       if(layout.cells.length!==slate.shape.length&&Object.keys(slate.slotSelectionsByKey??{}).length)throw new Error('소켓 수를 바꾸려면 장착된 명왕 옵션을 먼저 해제하세요.');
       const replacement=createSlateInstance({...slate,shape:layout.shape,nether:{...slate.nether,layout:layout.id,qualities:layout.cells.map((_,i)=>slate.nether.qualities[i]??'blue')}});
-      board=placeSlate(addSlateToInventory(deleteSlateInstance(board,slate.instanceId),replacement),slate.instanceId,layout.anchor);
+      const candidate={...board,slateInventory:board.slateInventory.map(s=>s.instanceId===slate.instanceId?replacement:s)};
+      board=placeNativeSlate(candidate,replacement,layout.anchor);
     } else if(edit.kind==='nether-quality') {
       const slot=edit.slotIndex??edit.slot;
       if(!isSeasonNether(slate.slateId)||!netherQualityOptions.some(q=>q.id===edit.value)||!Number.isInteger(slot)||!slate.nether.qualities[slot])throw new Error('명왕 소켓 색상을 확인하세요.');
@@ -173,6 +200,9 @@ export function editNativeDivinity(target, edit) {
     }
     else if (edit.kind === "slate-move") board = placeNativeSlate(board,slate,edit.value);
     else if (edit.kind === "slate-rotate") {
+      const rotatedShape=transformedShape(slate.shape,1);
+      if(slate.shape.every(p=>rotatedShape.some(r=>r.x===p.x&&r.y===p.y)))
+        throw Error('회전해도 같은 모양입니다.');
       try {
         const next=rotatePlacedSlate(board, edit.key), rotated=next.slateInventory.find(s=>s.instanceId===edit.key);
         board=placeNativeSlate(next,rotated,rotated.anchor);
