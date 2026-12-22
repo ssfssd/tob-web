@@ -283,15 +283,32 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
   // A channel reset is not a free hit. Without the host's final-strike
   // observations the isolated card can only expose its tier and level facts.
   const needsChannelHost=record.sourceRecordKey==='Savage_Charge_Raid_Noble'&&!build?.skills?.active?.[rowIndex]?.skillId;
-  const rule=verified&&!needsChannelHost&&supportClauseModel(record,parsed.blockers,binding,build);
+  const rule=verified&&!needsChannelHost&&supportClauseModel(record,parsed.blockers,binding,build,rowIndex);
   if(rule) {
     base.conditionControls.push(...rule.controls);
     base.supportFacts=rule.facts;
+    const observed=build?.ss14Inputs?.dps?.skills?.[rowIndex];
+    const step=rule.mechanics.find(m=>m.kind==='ghost-continuous');
+    const gain=rule.mechanics.find(m=>m.kind==='ghost-quantity');
+    if(step?.value>0&&gain&&Number.isFinite(observed?.ghostChance)){
+      // Additional targets do not multiply the damage to one enemy.
+      base.supportFacts.push({label:'현재 연속 공격 확률로 추가된 투사체',unit:'개',
+        value:Math.floor(observed.ghostChance/step.value)*gain.value,sourceText:gain.sourceText});
+    }
     rule.handled.forEach(text=>handled.add(text));
     if(rule.unsupported)base.unsupportedReason=rule.unsupported;
     if(rule.missing)conditionBlockers.push(rule.missing);
     mechanics.push(...rule.mechanics);
     parsed.effects.push(...rule.effects);
+    if(rule.mechanics.some(m=>m.kind==='ailment-ignite'||m.kind==='ailment-wilt')){
+      // The observed uptime or stack count includes failed applications.
+      // Keep the source chance as a fact, never multiply it into damage twice.
+      parsed.effects=parsed.effects.filter(e=>{
+        if(!['supported-skill-wilt-chance','supported-skill-ignite-chance'].includes(e.stat))return true;
+        base.supportFacts.push({label:e.stat.includes('wilt')?'몰락 확률':'점화 확률',value:e.value,unit:'%',sourceText:e.sourceText});
+        return false;
+      });
+    }
     if(rule.mechanics.some(m=>m.kind==='no-base-ailment')){
       parsed.effects=parsed.effects.filter(e=>!['supported-skill-wilt-chance','supported-skill-ignite-chance'].includes(e.stat));
     }

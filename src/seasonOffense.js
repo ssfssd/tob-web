@@ -1,3 +1,4 @@
+import {cardHelp} from './seasonLinkedHelp.js';
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { mechanicPage } from './seasonMechanicInputs.js';
 import { SS14_OFFENSE_RULES } from "./data/ss14OffenseRules.generated.js";
@@ -35,6 +36,7 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
   const rows = direct.rows.map((row) => {
     const record = skills.records?.[row.id]; const mainStats = record?.detail && !record.detail.includes("Main Stat:") ? [] : readSkillMainStats(record);
     const blockers = []; const criticalBlockers = []; const receipts = [...row.receipts];
+    if(row.flameExplosion)return {id:row.id,rowIndex:row.rowIndex,supported:row.supported,values:{},receipts,blockers:row.blockers};
     const basis = row.offenseBasis;
     if (!row.supported && row.blockers.length) blockers.push(...row.blockers);
     else if (!row.supported || !basis || basis.hitDps < 0 || basis.otherExpectation
@@ -69,8 +71,11 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
     }
     const weapon = record?.tags?.includes('Attack') ? seasonWeaponProfile(build) : null;
     const hands = basis?.weaponHands;
-    const offensePins = weapon?.enabled ? seasonOffenseRulePins() : build.ss14Inputs?.offenseRuleReceipts;
-    const input = weapon?.enabled ? weapon.supported ? { itemId: row.id, sourcePageSha256: record?.sourcePageSha256,
+    const melting=row.meltingStrike?cardHelp(387):null;
+    if(melting)receipts.push(melting);
+    const offensePins = weapon?.enabled||melting ? seasonOffenseRulePins() : build.ss14Inputs?.offenseRuleReceipts;
+    const input = melting?{itemId:row.id,sourcePageSha256:record.sourcePageSha256,baseCriticalRating:melting.critical}:
+      weapon?.enabled ? weapon.supported ? { itemId: row.id, sourcePageSha256: record?.sourcePageSha256,
       baseCriticalRating: weapon.values.baseCriticalRating } : null : build.ss14Inputs?.offense?.[row.rowIndex];
     if (hands) receipts.push({season:'SS14',sourceUrl:DUAL_WIELD_ATTACK_SOURCE},...hands.flatMap(hand=>hand.receipts));
     else if (weapon?.enabled) { criticalBlockers.push(...weapon.blockers); receipts.push(...weapon.receipts); }

@@ -11,7 +11,10 @@ import { resolveSeasonSkillLevel, seasonOverlevelDamageMultiplier } from './seas
 import { hasObservedDarkGate } from './seasonMindInfusion.js';
 import { theaState } from './seasonTheaState.js';
 
+import { summonActionProfile, summonActions, summonFields } from './seasonSummonActions.js';
+
 export const SEASON_MINION_FIELDS = {
+  ...summonFields,
   magusOtherSkills: { label: "마령의 공격 구성", min: 0, max: 1, integer: true, choices:[[0,'기본기만 사용'],[1,'강화·자극·궁극기도 사용']] },
   minionCount: { label: "해당 종류의 현재 소환체 수", min: 0, max: 8, integer: true },
   minionUptime: { label: "소환체 공격 유지율 (%)", min: 0, max: 100 },
@@ -30,9 +33,9 @@ export const SEASON_MINION_FIELDS = {
   ...Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`frostEmpower${i + 1}`, { label: `프리징 릴리즈 버프 ${i + 1}의 남은 사용 횟수 (없으면 0)`, min: 0, max: 5, integer: true }])),
 };
 const common = ["minionCount", "minionUptime", "minionBaseMin", "minionBaseMax", "minionCriticalRating", "minionBasicRate"];
-export const seasonMinionFieldKeys = profile => [...common, ...(profile.kind === "synthetic-troop" ? ["command", "minionSpecialRate"]
+export const seasonMinionFieldKeys = profile => [...common, ...(profile.fields ?? (profile.kind === "synthetic-troop" ? ["command", "minionSpecialRate"]
   : profile.basicOnly ? ['growth','magusOtherSkills']
-  : ["minionEnhancedRate", "minionEmpowerRate", "minionUltimateRate", "growth", "enemyFrostbite", "frostEmpowerActive", ...Array.from({ length: 5 }, (_, i) => `frostEmpower${i + 1}`)])];
+  : ["minionEnhancedRate", "minionEmpowerRate", "minionUltimateRate", "growth", "enemyFrostbite", "frostEmpowerActive", ...Array.from({ length: 5 }, (_, i) => `frostEmpower${i + 1}`)]))];
 export function seasonObservedCommandSlot(build) {
   const slots = [...(build?.skills?.active ?? []), ...(build?.skills?.passive ?? [])];
   const synthetic = slot => SS14_CARDS_EN.records[slot?.skillId]?.tags?.includes("Synthetic Troop");
@@ -47,6 +50,8 @@ export function seasonMinionProfile(id, cards = SS14_CARDS_EN) {
   const card = cards.records[id];
   if (card?.season !== "SS14" || card.status !== "collected-preview") return null;
   const detail = card.detail.split("Details\n")[1];
+  const actions=summonActionProfile(card);
+  if(actions)return actions;
   const basic={
     Summon_Rock_Magus:['Shattered_Stone','physical','Attack','Shattered Stone'],
     Summon_Thunder_Magus:['Lightning_Star','physical','Attack','Lightning Star.'],
@@ -66,11 +71,27 @@ export function seasonMinionProfile(id, cards = SS14_CARDS_EN) {
 export function inspectSeasonMinionLevel(profile, level) {
   const {card} = profile;
   const item = { id:card.itemId, categoryId:'skills', tlidbText:{en:{...card,sourcePageVersion:'SS14'}} };
+  if(card.sourceRecordKey==='Summon_Grim_Phantom'){
+    // Unlike the other summons this SS14 card has inline breakpoint pairs.
+    // The level-20 description also repeats the current cap on its own line.
+    const line=card.detail.split('\n').find(s=>s.startsWith('This skill summons up to 2 Minions (Lv'));
+    const points=[...(line??'').matchAll(/\(Lv(\d+):(\d+)\)/gu)].map(m=>[+m[1],+m[2]]);
+    const left=points.findLast(([n])=>n<=level);
+    const right=points.find(([n])=>n>=level);
+    if(!Number.isInteger(level)||!left||left[1]!==right?.[1]||!card.sourceSeasonEvidence?.verificationComplete)return null;
+    return {slotCap:left[1],receipt:{season:'SS14',level,sourceUrl:card.sourceUrl,sourcePageSha256:card.sourcePageSha256,sourceText:line}};
+  }
   const resolved = resolveSeasonSkillLevel(item, level);
   if (resolved.blockers.length || !resolved.receipt) return null;
   const body = resolved.item.tlidbText.en.detail.split("\nDetails\n").at(-1);
   const count = body.match(/^This skill summons up to (\d+) Minions$/mu);
   const slotCap = Number(count?.[1]);
+  if(profile.fields){
+    const stable=detail=>detail.replace(/^This skill summons up to \d+ Minions(?: \(Lv.*)?$/gmu,'')
+      .replace(/^-?[\d.]+ % additional Damage Over Time taken, up to -50 % additional damage$/mu,'').replace(/\n+/gu,'\n');
+    if(!Number.isInteger(slotCap)||slotCap<1||stable(body)!==stable(card.detail.split('\nDetails\n').at(-1)))return null;
+    return {slotCap,receipt:resolved.receipt};
+  }
   if(profile.basicOnly)return level===20&&slotCap===1?{slotCap,receipt:resolved.receipt}:null;
   // The level rows change the cap or the separate Origin recovery, not the summon attack descriptions.
   const variable = profile.kind === 'synthetic-troop' ? /^This skill summons up to \d+ Minions$/mu
@@ -172,9 +193,36 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     else if (e.operation === 'add_percent' && /^minion_(fire|cold|lightning|erosion)_penetration$/u.test(e.stat)) penetration[e.stat.split('_')[1]] += e.value;
     else blockers.push(`소환체 효과 미지원: ${e.sourceText ?? e.stat}`);
   }
+  const links=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+    .filter(link=>link.rowIndex===rowIndex).flatMap(link=>link.mechanics??[]);
+  if(profile.skills[0].slug==='High_Energy_Beam')
+    damageEffects.push({stat:'skill-lightning-damage-conversion',value:100,operation:'set',unit:'percent',
+      sourceDependency:'Physical Damage',sourceText:profile.lines[2],effectSource:{itemId:profile.card.itemId}});
   if(profile.skills[0].slug==='Lightning_Star')
     damageEffects.push({stat:'skill-lightning-damage-conversion',value:100,operation:'set',unit:'percent',
       sourceDependency:'Physical Damage',sourceText:"Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.",effectSource:{itemId:profile.card.itemId}});
+  if(profile.kind==='spirit-magus'){
+    const active=report.componentProjection.rows.find(row=>row.summonSlot!=null&&
+      input?.skills?.[row.summonSlot]?.minionCount>0&&row.mechanics?.some(m=>m.kind==='magus-convert'));
+    if(active){
+      const bonus=active.mechanics.find(m=>m.kind==='magus-erosion');
+      const conversion=active.mechanics.find(m=>m.kind==='magus-convert');
+      const scale=1+(active.originBonus??0)/100;
+      addTyped('erosion',{...bonus,value:bonus.value*scale,operation:'more'});
+      const type=profile.skills[0].slug==='Lightning_Star'?'lightning':profile.type;
+      if(type!=='erosion'){
+        if(scale!==1||effects.some(e=>seasonMinionDamageConversion(e)))blockers.push('다른 전환과 마령의 근원을 함께 적용하는 순서는 미지원입니다.');
+        else damageEffects.push({...conversion,stat:'skill-erosion-damage-conversion',operation:'set',unit:'percent',
+          sourceDependency:type+' Damage',effectSource:{itemId:active.itemId}});
+      }
+    }
+    const observed=links.find(m=>m.kind==='wicked-count');
+    if(observed){
+      const total=Object.values(input?.skills??{}).reduce((n,s)=>n+(s?.minionCount??0),0);
+      if(observed.value<total)blockers.push('현재 전체 소환체 수가 입력한 소환체의 합보다 적습니다.');
+      if(b?.minionCount>1)blockers.push('이 보조 적용 시 부패의 영혼 소환 상한은 1기입니다.');
+    }
+  }
   let supportRating=0, supportDurationIncrease=0, doubleCastCritical=0;
   const skillBonus=new Map();
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) {
@@ -190,6 +238,8 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     if (link.progressionReceipt) receipts.push(link.progressionReceipt);
     for (const e of link.effects ?? []) {
       if(!e.condition&&!e.per&&Number.isFinite(e.value)){
+        if(profile.skills[0].slug==='Aimed_Shot'&&['minion-attack-speed','minion-cast-speed'].includes(e.stat)
+          &&e.operation==='more')continue; // summonActions applies the selected rate basis once.
         if(profile.basicOnly&&b?.magusOtherSkills===0&&e.stat==='minion-double-casting-chance'&&e.operation==='add'){
           const share=link.mechanics.find(m=>m.kind==='magus-double-share')?.value;
           const rate=link.mechanics.find(m=>m.kind==='magus-double-crit')?.value;
@@ -221,6 +271,12 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
         else blockers.push("소환체 보조의 대미지 연산 미지원");
       } else if (!["mana-cost-multiplier", "supported-skill-area", "minion-skill-area"].includes(e.stat)) blockers.push(`소환체 보조의 효과 미지원: ${e.sourceText ?? e.stat}`);
     }
+  }
+  if(profile.damageForm==='Spell'&&links.some(m=>m.kind==='destruct-rate'&&m.value>0)){
+    const spellOnly=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+      .some(link=>link.rowIndex===rowIndex&&link.effects?.some(e=>/^supported-skill-(?:spell|attack)-damage$/u.test(e.stat)));
+    if(spellOnly||effects.some(e=>e.stat==='spell_damage_taken'))
+      blockers.push('점멸 자폭의 공격과 광선 주술에 서로 다른 배율이 붙는 경우는 미지원입니다.');
   }
   const armor = input?.enemy?.armor;
   const command = sharedCommand ? sharedCommand.value : b?.command;
@@ -282,7 +338,7 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
   const poolMeanSum = pools.reduce((total, pool) => total + (pool.min + pool.max) / 2, 0);
   const base = poolMeanSum
     * (1 + mainStatBonus) * more * stateMultiplier * criticalMultiplier * taken * b?.hitChance / 100 * levelMultiplier;
-  const skills = profile.skills.map(skill => {
+  const skills = profile.fields ? summonActions(profile,b,command,links,base,blockers,receipts,build) : profile.skills.map(skill => {
     const page = mechanicPage(build, skill.slug);
     const type=profile.type[0].toUpperCase()+profile.type.slice(1);
     const coefficient = page?.body.match(new RegExp(`Deals ${profile.damageForm} ${type} Damage equal to ([\\d.]+)% (?:of )?Base Damage\\.?$`, "mu"))?.[1];

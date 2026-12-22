@@ -198,6 +198,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         supportEffects.push(...linked.effects.filter(e=>
           !(support.id==='supports-ss14-current-empowered-element'&&e.stat==='supported-skill-elemental-damage')
           &&!(support.id==='supports-ss14-current-mighty-bulwark'&&e.stat==='supported-skill-damage-taken')
+          &&!(record?.sourceRecordKey==='Icebound_Beam'&&linked.mechanics?.some(m=>m.kind==='ring-blade')
+            &&e.stat==='supported-skill-projectile-quantity'&&e.value===1&&e.operation==='add')
           &&!(singlePath&&e.stat==='supported-skill-projectile-quantity'
           &&e.operation==='add'&&e.value===2)).map(effect => ({ ...effect, effectSource: {
           path: `skills.rows.${linked.rowIndex}.supports.${linked.supportIndex}`, itemId: support.id, sourceText: effect.sourceText, stat: effect.stat,
@@ -216,6 +218,12 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const voltageJolt=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-jolt'));
     const voltageAfterwave=linkedSupports.some(c=>c.mechanics?.some(m=>m.kind==='voltage-afterwave'));
     const linkedMechanics=linkedSupports.flatMap(c=>c.mechanics??[]);
+    if(entry.flame&&!linkedMechanics.some(m=>m.kind==='melting-cost')){
+      if(linkedSupports.some(link=>link.mechanics?.some(m=>!['flame-kill-gain','flame-kill-bonus','flame-kill-interval','melting-critical'].includes(m.kind))))
+        reasons.push('주입 처치 폭발과 다른 발동 효과의 적용 순서 미지원');
+      return {id:row.id,rowIndex:entry.rowIndex,level:entry.level,name:row.name,supported:!reasons.length,
+        flameExplosion:true,values:{dps:null},trace:[],blockers:[...new Set(reasons)],receipts:[entry.receipt,...supportReceipts]};
+    }
     if(entry.rowIndex!==0&&linkedMechanics.some(m=>m.kind==='damaging-ailment-chance'))
       reasons.push('이상 강화는 주력 스킬의 점화만 계산합니다.');
     const supportCharges=linkedMechanics.filter(m=>m.kind==='terra-charge-limit').reduce((sum,m)=>sum+m.value,0);
@@ -281,6 +289,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       if (moonStrike && effects.some(e=>e.effectSource?.stat==='slash_strike_damage'))
         reasons.push('문 스트라이크의 슬래시 전용 대미지 배율은 형태별 적용을 확인해야 합니다.');
       const tags = new Set((record.tags ?? []).map((tag) => tag.toLowerCase()));
+      if(entry.flame)for(const tag of ['hit','persistent','damage over time'])tags.add(tag);
+      if(linkedMechanics.some(m=>m.kind==='spark-chain'))tags.add('chain');
       if(linkedMechanics.some(m=>m.kind==='force-steep'))tags.delete('area');
       if(linkedMechanics.some(m=>m.kind==='spike-mobility'))tags.add('mobility');
       if(linkedMechanics.some(m=>m.kind==='whirlwind-projectile'))tags.add('projectile');
@@ -320,7 +330,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       if(large&&build.ss14Inputs?.dps?.skills?.[entry.rowIndex]?.largeOrb===0)
         applicable.push({stat:'skill-hit-damage',operation:'more',unit:'percent',value:large.value,sourceText:large.sourceText});
       for(const link of linkedSupports){
-        const shell=link.mechanics?.find(m=>m.kind==='single-shell');
+        const shell=link.mechanics?.find(m=>['single-shell','shadow-cooldown'].includes(m.kind));
         if(shell)applicable.push({stat:'cooldown',operation:'set',unit:'seconds',value:shell.value,sourceText:shell.sourceText});
         const lunar=link.mechanics?.find(m=>m.kind==='moon-max-damage');
         if(lunar){
@@ -460,7 +470,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const blastHitChance=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='fire-burst-repeat-hit')?.value;
     const supportBurstHit=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='support-burst-hit')?.value;
     const multi=linkedSupports.flatMap(c=>c.mechanics??[]).filter(m=>m.kind.startsWith('multistrike-'));
-    return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported, shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost, cascadeHits,
+    return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported,...(entry.flame&&{meltingStrike:true}), shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost, cascadeHits,
       supportBurstHit,blastHitChance,
       ...(multi.length && {supportMultistrike:{
         chance:multi.filter(m=>m.kind==='multistrike-chance').reduce((s,m)=>s+m.value,0),

@@ -1,3 +1,4 @@
+import {bindFlameFocus} from './seasonFlameFocus.js';
 import { parseTlidbSkillTooltipCalculation } from "./tlidbSkillTooltipCalculation.js";
 import { SS14_ICE_LANCES_CADENCE } from "./data/ss14IceLancesCadence.generated.js";
 import { resolveSeasonSkillLevel } from "./seasonSkillLevels.js";
@@ -72,6 +73,7 @@ export function parseSeasonSkillMechanics(item, options) {
     }
   }
   if(options.season==='SS14'&&locale?.sourceSeasonEvidence?.actualSeason===14&&locale.sourceSeasonEvidence.verificationComplete) {
+    bindFlameFocus(locale,parsed,options);
     bindObservedStrikes(locale,parsed,mechanics,options);
     const geometry = parsed.blockers.filter(b=>b.sourceText==='The skill fires 1 Projectile in its base state.'
       || b.sourceText==='Projectiles from this skill always Penetrate' || /^\+\d+ Penetration for this skill$/u.test(b.sourceText));

@@ -1,3 +1,5 @@
+import {flameFocusSource} from './seasonFlameFocus.js';
+import {resolveSeasonSkillLevel} from './seasonSkillLevels.js';
 import { findItemById } from "./catalog.js";
 import { normalizeBuild } from "./engine.js";
 import { parseSeasonSkillMechanics } from "./seasonSkillMechanics.js";
@@ -46,6 +48,12 @@ export function calculateSeasonSkill(itemId, level, season, { preview = SS14_CAR
     const castTime = /^Cast Speed\n(\d+(?:\.\d+)?) s$/mu.exec(locale.detail);
     return { ...result, minionLevel, progressionReceipt:minionLevel.receipt, scope:'summon-skill',
       values:{ ...(mana ? {manaCost:Number(mana[1])} : {}), ...(castTime ? {castTime:Number(castTime[1])} : {}) } };
+  }
+  if(season==='SS14'&&locale.sourceRecordKey==='Flame_Focus'){
+    const resolved=resolveSeasonSkillLevel({id:itemId,categoryId:'skills',tlidbText:{en:locale}},level);
+    const flame=!resolved.blockers.length&&flameFocusSource(resolved.item.tlidbText.en,level);
+    if(flame)return {...result,scope:'flame-focus',flame,progressionReceipt:resolved.receipt,mechanics:[{kind:'flame-focus'}]};
+    return {...result,levelUnavailable:true,blockers:['화염의 주입의 해당 레벨 SS14 수치 미확인']};
   }
   const utility = season === "SS14" && inspectSeasonUtilitySkill({ id: itemId, tlidbText: { en: locale } }, level);
   if (utility) return { ...result, ...utility, scope: "utility-skill-without-direct-hit-damage" };

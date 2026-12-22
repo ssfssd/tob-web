@@ -14,6 +14,7 @@ const minion = 'minion-damage', aura = 'supported-skill-aura-effect';
 const crit = 'supported-skill-critical-strike-rating';
 const compound = (rate,n) => 100*((1+rate/100)**n-1);
 const yesNo = [[0,'아니요'],[1,'예']];
+const speedBasis=(state,name)=>state(name+' 횟수 기준',['속도를 반영한 최종 횟수','이 보조 적용 전 횟수 (속도에 비례)']);
 const missing = '보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.';
 const named = {
   [damage]:'추가 대미지', [hit]:'추가 적중 대미지', [minion]:'소환체 추가 대미지',
@@ -26,7 +27,7 @@ const named = {
 // A manual count is the observed state of this hit, not a timeline simulator.
 // Only stat effects consumed by the existing damage runtime go to effects.
 // Additional slot-specific numbers stay explicit and never scale all damage.
-export function supportClauseModel(record, blockers, binding, build) {
+export function supportClauseModel(record, blockers, binding, build, rowIndex) {
   const spec=rules.get(record.sourceRecordKey);
   if(!spec)return null;
   const lines=parts(blockers.map(b=>b.sourceText));
@@ -40,7 +41,9 @@ export function supportClauseModel(record, blockers, binding, build) {
   let pending=false,unsupported=spec.unsupported;
   function input(label,max=1000000000,choices,automatic,integer=true) {
     // Keep fractional observations separate from discrete counts and choices.
-    const key='snapshot-'+((integer?1000:2000)+controls.length);
+    // Older Focus Fire documents recorded Command here. It must not become the new buff switch.
+    const offset=record.sourceRecordKey==='Summon_Spider_Tank_Focus_Fire_Noble'?100:0;
+    const key='snapshot-'+((integer?1000:2000)+offset+controls.length);
     const raw=automatic??binding?.conditions?.[key];
     const valid=Number.isFinite(raw)&&(!integer||Number.isInteger(raw))&&raw>=0&&raw<=max;
     controls.push({key,label,min:0,max,integer,choices,value:valid?raw:'',automatic:automatic!==undefined,sourceText});
@@ -63,7 +66,7 @@ export function supportClauseModel(record, blockers, binding, build) {
   const flag=label=>input(label,1,yesNo);
   const state=(label,labels)=>input(label,labels.length-1,labels.map((text,i)=>[i,text]));
   const percent=(label,max)=>input(label,max,undefined,undefined,false);
-  const api={input,percent,flag,state,effect,fact,mechanic,build,
+  const api={input,percent,flag,state,effect,fact,mechanic,build,record,rowIndex,
     block(reason){unsupported=reason;}};
   spec.apply(api,values);
   // TLIDB SS14 /en/Trauma, /en/Wilt and /en/Ignite require non-zero base
@@ -668,21 +671,24 @@ rule("Thunder_Focus_Tremor_Noble", [
 
 rule("Corrosion_Focus_Splash_Noble", [
   "For every +# to Projectile Quantity, @ launches # additional Projectile(s), up to # additional Projectile(s)",
-], ({input,fact},[step,rate,max])=>{
-  fact('추가 투사체',Math.min(max,rate*Math.floor(input('추가 투사체 수량')/step)),'개');
-}, "추가 투사체 적중 계산 미지원");
+], ({input,mechanic,record,block},[step,rate,max])=>{
+  const falloff=record.detail.match(/Corrosion Orb's Shotgun Effect falloff coefficient is ([\d.]+)%/u);
+  if(!falloff)return block('침식 오브의 후속 적중 감쇠 미확인');
+  mechanic('orb-falloff',+falloff[1],'후속 적중 감쇠');
+  mechanic('orb-extra',Math.min(max,rate*Math.floor(input('추가 투사체 수량')/step)),'추가 투사체','개');
+});
 
 rule("Corrosion_Focus_Clustering_Magnificent", [
   "If the character is within # m of a Projectile launched by @, +# % additional damage for the Projectile",
-], ({flag,fact},[distance,rate])=>{
-  fact('투사체 추가 대미지',flag('투사체와 거리 '+distance+'m 이내')*rate);
-}, "투사체별 거리 분리 계산 미지원");
+], ({flag,mechanic},[distance,rate])=>{
+  mechanic('orb-more',flag('적중한 오브가 모두 캐릭터와 '+distance+'m 이내')*rate,'오브 추가 대미지');
+});
 
 rule("Corrosion_Focus_Infection_Magnificent", [
   "-# % Elemental and Erosion Resistance for enemies when @ hits. Lasts for # s",
-], ({flag,fact},[amount,duration])=>{
-  fact('원소·부식 저항',-amount*flag('적중 후 '+duration+'초 이내'));
-}, "대상 저항 감소 합산 미지원");
+], ({flag,mechanic},[amount,duration])=>{
+  mechanic('orb-resist',-amount*flag('적중 후 '+duration+'초 이내'),'대상 원소·부식 저항');
+});
 
 rule("Blizzard_Numbing_Cold_Noble", [
   "+# % Cold Penetration for @ for every Barrage wave",
@@ -822,19 +828,19 @@ rule("Weakness_Infiltration", [
 rule("Burning_Shot_Ignition_Noble", [
   "When @'s Projectiles cause an explosion, spreads # stack of Ignite inflicted by the Projectiles this time to nearby targets",
   "When @'s explosions deal damage, +# % additional Ignite Damage taken by enemies for # s",
-], ({flag,fact},[count,rate,duration])=>{
-  fact('적이 받는 추가 점화 대미지',rate*flag('폭발 대미지 후 '+duration+'초 이내'));
+], ({flag,mechanic,fact},[count,rate,duration])=>{
+  mechanic('burn-taken',rate*flag('폭발 대미지 후 '+duration+'초 이내'),'적이 받는 추가 점화 대미지');
   fact('주변으로 확산하는 점화',count,'중첩');
-}, "폭발·점화 확산 계산 미지원");
+});
 
 rule("Burning_Shot_Fiery_Blast_Magnificent", [
   "When a Projectile of @ hits, +# % additional damage for the explosion for every stack of Ignite the enemy has",
   "When a Projectile of @ hits, +# % base radius for the explosion for every stack of Ignite the enemy has",
-], ({input,fact},[rate,radius])=>{
-  const n=input('대상의 점화 중첩 수');
-  fact('폭발 추가 대미지',n*rate);
+], ({input,mechanic,fact},[rate,radius])=>{
+  const n=input('폭발 직전 대상의 점화 중첩 수',100);
+  mechanic('burn-explosion',n*rate,'폭발 추가 대미지');
   fact('폭발 기본 반경',n*radius);
-}, "폭발 대미지 분리 계산 미지원");
+});
 
 rule("Sluggish", [
   "# % chance to inflict # stack(s) of Slow when @ deals damage",
@@ -853,23 +859,26 @@ rule("Gale_Slash_Brutality_Noble", [
 
 rule("Wilt_Spike_Wither_Magnificent", [
   "+# % chance for @ to inflict # additional stack(s) of Wilt for every stack of buff of @",
-], ({input,fact},[rate])=>{
-  fact('적중 시 몰락 부여 확률 증가',rate*input('이 스킬의 버프 중첩 수'));
-}, "지속 대미지 적용과 소모 순서 계산 미지원");
+], ({mechanic},[rate])=>{
+  mechanic('wilt-extra',rate,'버프당 추가 몰락 부여 확률');
+});
 
 rule("Wilt_Spike_Evanescence_Noble", [
   "For every stack of Wilt inflicted by @ recently, # % additional Deterioration Damage and -# % additional Deterioration Duration for @. Stacks up to # time(s)",
-], ({input,fact},[rate,loss,max])=>{
+], ({input,mechanic},[rate,loss,max])=>{
   const n=input('최근 이 스킬이 부여한 몰락 중첩 수',max);
-  fact('추가 악화 대미지',n*rate);
-  fact('추가 악화 지속 시간',-n*loss);
-}, "악화 지속 시간과 대미지 계산 미지원");
+  mechanic('deterioration-more',n*rate,'추가 악화 대미지');
+  mechanic('deterioration-time',-n*loss,'추가 악화 지속 시간');
+});
 
 rule("Scorching_Beam_Disintegrate_Noble", [
   "For each stack of Ignite additionally inflicted, +# % additional Ignite Damage for @",
-], ({input,fact},[rate])=>{
-  fact('추가 점화 대미지',rate*input('추가 부여한 점화 중첩'));
-}, "점화 중첩별 대미지 계산 미지원");
+], ({input,percent,mechanic},[rate])=>{
+  const count=input('추가 부여한 점화 중첩',99);
+  mechanic('ignite-extra-more',rate*count,'점화 중첩별 추가 대미지');
+  mechanic('ailment-ignite',percent('추가 보정 전 기본 점화 대미지 평균',1e12),'기본 점화 대미지','');
+  mechanic('status-count',percent('이 스킬로 유지한 평균 점화 중첩',Number.isFinite(count)?count+1:100),'평균 적용 중첩','회');
+});
 
 rule("Blazing_Meteor_Spark_Magnificent", [
   "+# to Ash generated when @'s Jump count is greater than or equal to #",
@@ -963,24 +972,27 @@ rule("Storm_Field_Conduction_Noble", [
 
 rule("Ghost_Blade_Einherjar_Heroes_Noble", [
   "+# % additional Multistrike Damage Increment for every # Sentry(ies) deployed by @",
-], ({input,fact},[rate,step])=>{
-  fact('연속 공격 대미지 증가량',rate*Math.floor(input('이 스킬로 설치한 보초병 수')/step));
-}, "보초병 연속 공격 계산 미지원");
+], ({mechanic},[rate,step])=>{
+  mechanic('ghost-increment-more',rate/step,'배치당 연속 공격 대미지 증가량 추가');
+});
 
 rule("Ghost_Blade_Einherjar_Unbroken_Magnificent", [
   "+# Projectile Quantity for every # % Multistrike chance of the Sentry deployed by @",
-], ({percent,fact},[gain,step])=>{
-  fact('투사체 수량 증가',gain*Math.floor(percent('보초병 연속 공격 확률 (%)')/step),'개');
-}, "보초의 추가 투사체 적중 계산 미지원");
+], ({mechanic,flag,block},[gain,step])=>{
+  mechanic('ghost-continuous',step,'추가 투사체당 연속 공격 확률');
+  mechanic('ghost-quantity',gain,'연속 공격 확률 '+step+'%당 추가 수량','개');
+  if(flag('추가 유령 칼날이 같은 대상에 중복 적중')===1)
+    block('유령 칼날 추가 투사체의 중복 적중 근거 미확인');
+});
 
 rule("Ghost_Blade_Einherjar_Prestige_Magnificent", [
   "# % additional Detonation Skill Area for every # % Multistrike chance of the Sentry deployed by @",
   "# % additional Detonation Hit Damage for every # % Multistrike chance of the Sentry deployed by @. Stacks up to # time(s)",
-], ({percent,fact},[area,per,rate,step,max])=>{
-  const n=percent('보초병 연속 공격 확률 (%)');
-  fact('추가 폭발 범위',area*Math.floor(n/per));
-  fact('폭발 추가 적중 대미지',rate*Math.min(max,Math.floor(n/step)));
-}, "보초병 폭발 적중 계산 미지원");
+], ({mechanic},[area,per,rate,step,max])=>{
+  mechanic('ghost-area',area/per,'연속 공격 확률 1%당 추가 폭발 범위');
+  mechanic('ghost-explosion',rate/step,'연속 공격 확률 1%당 폭발 추가 적중 대미지');
+  mechanic('ghost-cap',max*step,'폭발 추가 적중 대미지 적용 상한');
+});
 
 rule("Well-Fought_Battle", [
   "@ +# % Effect every time it is cast, stacking up to # time(s)",
@@ -1033,9 +1045,9 @@ rule("Fire_Burst_Heart_of_Flame_Magnificent", [
 
 rule("Marked_Rain_of_Arrows_Heartpiercer_Magnificent", [
   "For every time you used @ recently, +# % Mark Effect, stacking up to # time(s)",
-], ({input,fact},[rate,max])=>{
-  fact('표식 효과',rate*input('최근 이 스킬의 사용 중첩 수',max));
-}, "표식 대상별 적용 계산 미지원");
+], ({input,mechanic},[rate,max])=>{
+  mechanic('rain-mark',rate*input('최근 이 스킬의 사용 중첩 수',max),'표식 효과');
+});
 
 rule("Frost_Terra_Snow_Shell_Magnificent", [
   "When you and your allies are on a Terra spawned by @, # % Max Energy Shield will be restored per second",
@@ -1045,9 +1057,11 @@ rule("Frost_Terra_Snow_Shell_Magnificent", [
 
 rule("Frost_Spike_Ice_Fission_Noble", [
   "+# % additional Phantom Damage when @ hits a Frozen enemy",
-], ({flag,fact},[rate])=>{
-  fact('추가 대미지',rate*flag('동결된 적에게 적중'));
-}, "환영의 대미지 분리 계산 미지원");
+], ({flag,mechanic,input},[rate])=>{
+  const frozen=flag('동결된 적에게 적중');
+  mechanic('frozen-phantom',rate*frozen,'환영 추가 대미지');
+  mechanic('phantom-hits',input('같은 적에 적중한 환영 수 (찌르기만)',100),'같은 적의 환영 적중 수','회');
+});
 
 rule("Frost_Impact_Chilling_Buildup_Noble", [
   "+# % additional Ice Spike Interval for @",
@@ -1070,20 +1084,25 @@ rule("Frost_Core_Puncture_Noble", [
 rule("Summon_Grim_Phantom_Glare_Magnificent", [
   "For every # time(s) a Minion summoned by @ casts High Energy Beam, # % Skill Area for that cast for every # Command the character has, stacking up to # time(s)",
   "For every # time(s) a Minion summoned by @ casts High Energy Beam, +# % additional damage for that cast for every # Command the character has, stacking up to # time(s)",
-], ({input,fact},[nth,area,step,max,every,rate,per,cap])=>{
-  const n=input('소환자의 통솔 수치');
-  fact(nth+'회째 범위',area*Math.min(max,Math.floor(n/step)));
-  fact(every+'회째 추가 대미지',rate*Math.min(cap,Math.floor(n/per)));
-}, "소환체 시전 순서별 적중 미지원");
+], ({mechanic,input},[nth,area,step,max,every,rate,per,cap])=>{
+  const start=input('한 마리당 직전 고성능 광속 사용 횟수 (강화 후)',every-1);
+  const sample=input('한 마리당 이번 구간 광속 시전 수 (0은 연속 시전)');
+  mechanic('phantom-share',sample===0?100/every:100*Math.floor((start+sample)/every)/sample,'강화 시전 비율');
+  mechanic('phantom-nth',every,'소환체별 고성능 광속 강화 주기','회');
+  mechanic('phantom-rate',rate/per,'강화 시 통솔당 추가 대미지');
+  mechanic('phantom-cap',cap*per,'강화 통솔 상한','');
+  mechanic('phantom-area',area/step,'강화 시 통솔당 범위');
+});
 
 rule("Summon_Grim_Phantom_Spur_Magnificent", [
   "+# % additional Cast Speed for the Destructive Light Cannon cast by Minions summoned by @ when having at least # Command",
   "+# % additional damage for the Destructive Light Cannon cast by Minions summoned by @ when having at least # Command",
-], ({input,fact},[speed,need,rate,threshold])=>{
-  const n=input('현재 통솔 수치');
-  fact('별도 스킬 시전 속도',n>=need?speed:0);
-  fact('별도 스킬 추가 대미지',n>=threshold?rate:0);
-}, "소환체 스킬별 시전·적중 분리 계산 미지원");
+], ({mechanic,state},[speed,need,rate,threshold])=>{
+  mechanic('phantom-speed-threshold',need,'시전 속도 증가에 필요한 통솔','');
+  mechanic('phantom-threshold',threshold,'파멸의 페이저 강화에 필요한 통솔','');
+  mechanic('phantom-more',rate,'조건 충족 시 파멸의 페이저 추가 대미지');
+  mechanic('phantom-speed',speed*speedBasis(state,'파멸의 페이저 시전'),'시전 횟수에 적용할 추가 속도');
+});
 
 rule("Serpent_Beam_Inferno_Magnificent", [
   "+# % Spread Radius for Combo Starter # for each time @ casts a Combo Finisher recently. Stacks up to # time(s)",
@@ -1096,9 +1115,7 @@ rule("Serpent_Beam_Inferno_Magnificent", [
 
 rule("Arrow_Einherjar_Arrowstorm_Magnificent", [
   "+# Base Projectile Quantity when the Sentries deployed by @ reach max buffs",
-], ({flag,fact},[gain])=>{
-  fact('기본 투사체 수량 증가',gain*flag('보초병 버프 최대 중첩'),'개');
-}, "보초의 투사체 적중 계산 미지원");
+], ({mechanic},[gain])=>{mechanic('arrow-full',gain,'최대 중첩일 때 추가 화살','개');});
 
 rule("Fire_Explosion", [
   "+# Affliction Per Second if @ has dealt damage recently",
@@ -1115,9 +1132,9 @@ rule("Summon_Fire_Magus_Engulfing_Flames_Noble", [
 
 rule("Flame_Focus_Blast_Noble", [
   "When the Melting Strike generated by @ lands a Critical Strike, additionally increases the Damage Over Time dealt by # % of Critical Strike Damage",
-], ({percent,fact},[rate])=>{
-  fact('크리티컬 시 추가 지속 대미지',percent('크리티컬 대미지 (%)')*rate/100);
-}, "개별 적중과 지속 대미지 연결 미지원");
+], ({mechanic},[rate])=>{
+  mechanic('melting-critical',rate,'크리티컬 시 지속 대미지에 반영할 크리티컬 대미지 비율');
+});
 
 rule("Resurgence", [
   "+# % Life Regain and Shield Regain while @ lasts",
@@ -1194,13 +1211,149 @@ rule("Rain_of_Arrows_Payback_Noble",[
 ],({flag,block})=>{
   if(flag('돌아오는 화살도 대상에 적중'))block('귀환 화살과 착지 적중의 중복 감쇠 미지원');
 });
+rule("Summon_Erosion_Magus_Plague_Source_Magnificent",[
+  "Origin of Spirit Magus provided by @ gains an additional effect: +# % additional Erosion Damage",
+],({mechanic},[rate])=>mechanic('erosion-origin',rate,'근원 적용 중 캐릭터 추가 부식 대미지'));
+rule("Summon_Erosion_Magus_Malady_Noble",[
+  "While the Empower Skill of Minions summoned by @ lasts, the interval of automatically triggered skills is affected by their Cast Speed",
+  "-# % additional Cast Speed for the Enhanced Skill of Minions summoned by @",
+],({mechanic,state},[loss])=>{
+  const before=speedBasis(state,'시든 풀무리 직접 시전');
+  mechanic('erosion-speed',-loss,'강화 스킬 추가 시전 속도');
+  mechanic('enhanced-direct-speed',-loss*before,'직접 시전 횟수에 적용할 추가 속도');
+});
+
+rule("Thunder_Slash_Keen_Edge_Magnificent",[
+  "-# to the number of Multistrikes required for @'s Steep Strike attempts",
+  "+# % additional Attack Speed when @ launches Multistrikes",
+], ({mechanic},[reduction,speed])=>{
+  mechanic('slash-reduction',reduction,'슬래시 시도에 필요한 연속 공격 횟수 감소','회');
+  mechanic('slash-speed',speed,'연속 공격 중 추가 공격 속도');
+});
+rule("Corrosive_Throw_Blitz_Strike_Noble",[
+  "Every # s, the next time @ is cast, Blinks forward by up to # m or to the highest rarity enemy within # m, then gains a buff that lasts for # s",
+], ({mechanic,flag,input,record,block},[cooldown,distance,radius,duration])=>{
+  if(!record.detail.includes("While the buff is active, the supported skill has Shotgun Effect"))
+    return block('점멸 공격의 산탄 효과 근거 미확인');
+  mechanic('throw-blink',flag('점멸 후 '+duration+'초 동안 버프 적용 중'),'점멸 버프','');
+  mechanic('throw-contacts',input('한 번 투척할 때 대상에 닿는 투사체 수',100),'실제 적중 투사체','개');
+});
+rule("Homing_Frost_Bolt_Deep_Chill_Noble",[
+  "+# Critical Strike Rating against Frozen enemies for @",
+  "There is a # % chance for @ to release a nova of secondary Icy Blades centered around the target that always Penetrate upon defeating Frost-Sealed enemies or hitting Frost-Sealed Elites",
+  "Secondary Icy Blades cannot return or be Recalled",
+  "@ deals +# % additional damage to Frozen enemies",
+], ({effect,flag,state,block,fact},[rating,chance,rate])=>{
+  const frozen=flag('현재 동결된 적');
+  const nova=state('냉동 상태의 적 처치 또는 냉동 상태의 강적 적중',['조건 미충족','발생했지만 후속 공격 미적중','후속 공격이 대상에 적중']);
+  effect(rating*frozen,crit,'add','flat');
+  effect(rate*frozen);
+  fact('조건 충족 시 후속 공격 발생 확률',chance);
+  if(nova===2)block('보조가 발사하는 추가 고드름의 SS14 대미지 계수 미확인');
+});
+
+rule("Marked_Rain_of_Arrows_Hyper_Blast_Noble",[
+  "While a Fixate Skill is active, Critical Strikes landed by @ will trigger the Marks after # s",
+], ({record,percent,mechanic,state,block},[seconds])=>{
+  const text=record.detail.match(/True Damage equal to ([\d.]+) % of the supported skill's Hit Damage dealt within ([\d.]+) s/u);
+  const mode=state('포커스 중 크리티컬 표식 폭파',['해당 없음','1초씩 겹치지 않는 구간','구간 중복']);
+  const share=percent('전체 적중 대미지 중 폭파 직전 1초 구간에 들어간 비율 (%)',100);
+  if(!text||+text[2]!==seconds)block('표식 폭파의 기준 시간과 배율 미확인');
+  else if(mode===2||mode===0&&share>0)block('포커스가 적용된 표식 폭파 구간의 중복 여부를 확인하세요.');
+  else mechanic('rain-true',share*Number(text[1])/100,'적중 대미지 대비 표식 폭파 트루 대미지');
+});
+rule("Marked_Rain_of_Arrows_Rainfall_Noble",[
+  "@ becomes a Channeled Skill and no longer launches Marked Arrows.",
+  "When @ is at max channeled stacks, it loses all channeled stacks, marking you and enemies within # m (affected by Skill Area), and casting Marked Rain of Arrows centered around you. Max Channeled Stacks: #",
+  "Marked Rain of Arrows' explosion deals a small amount of Attack Fire Damage to you. Each skill can only hit once",
+  "@'s Attack Speed is fixed at #",
+  "# % of the bonus and additional bonus to @'s Attack Speed is also applied to additional Hit Damage",
+  "-# % Movement Speed while channeling @",
+], ({mechanic,percent},[range,max,speed,ratio,loss])=>{
+  mechanic('rain-channel',speed/max,'최대 중첩 도달 횟수 (초당)','회');
+  mechanic('rain-speed',percent('고정 전 공격 속도 보너스 합계 (추가 배율 포함, %)',10000)*ratio/100,'공격 속도에서 전환한 추가 적중 대미지');
+});
+rule("Marked_Rain_of_Arrows_Chain_Reaction_Magnificent",[
+  "While a Fixate Skill is active, fires an additional Marked Arrow at Marked enemies when casting @, up to # Arrow(s)",
+], ({input,mechanic,state,block},[max])=>{
+  const extra=input('포커스 중 이 대상에 닿는 추가 표식 화살 수',max);
+  const mode=state('추가 표식 화살을 발사할 때',['이 대상에는 추가 적중 없음','원래 화살은 다른 적에게 적중','두 화살비가 겹치지 않고 차례로 적중','동시에 적중']);
+  if(extra>1||extra&&mode===3)block('여러 표식 화살이 같은 대상에 겹칠 때의 폭발 순서 미확인');
+  if(extra&&mode===0||mode>0&&extra===0)block('추가 표식 화살 수와 적중 조건을 함께 확인하세요.');
+  mechanic('rain-extra',extra,'추가 표식 화살 적중','개');
+  mechanic('rain-original',mode===1?0:1,'원래 표식 화살 적중','개');
+});
+
+rule("Crescent_Slash_Vile_Magnificent",[
+  "Immediately settles the Deterioration Damage on enemies after the Combo Finisher of @ deals damage",
+], ({mechanic,percent,flag,block})=>{
+  mechanic('deterioration-count',percent('이 스킬의 적중당 평균 악화 부여 수',99),'즉시 정산할 평균 악화','회');
+  if(flag('다른 출처의 미정산 악화도 남아 있음')===1)block('다른 출처의 악화 중첩을 먼저 정산하는 순서 미지원');
+});
+rule("Wilt_Spike_Mirage_Noble",[
+  "Triggers @ every #s. Skills triggered by this effect can only generate Shadows that attack enemies. The number of Shadows generated is equal to the Shadow Quantity of this skill.",
+  "The Attack Speed and additional Attack Speed of @ is also applied to the reduction of this effect's Interval",
+], ({mechanic,percent,input},[interval])=>{
+  const speed=percent('공격 속도 보정 합계 (추가 배율 포함, %)',10000);
+  mechanic('wilt-shadow-rate',(1+speed/100)/interval,'초당 환영 발동','회');
+  mechanic('wilt-extra-shadows',input('발동당 대상에 닿은 환영 수',100),'발동당 환영 적중 수','회');
+});
+rule("Wilt_Spike_Languish_Magnificent",[
+  "Changes the buff effect of @ to: +# % additional Deterioration Damage",
+], ({mechanic},[rate])=>mechanic('wilt-replace',rate,'버프당 추가 악화 대미지'));
+
+rule("Shadow_Shot_Eradicate_Magnificent",[
+  "@ becomes an Empower Skill",
+  "@ inflicts a debuff on hit for # s",
+  "+# s to the cooldown of @",
+  "+# % additional Empower Effect for @",
+], ({record,mechanic,flag,block},[duration,cooldown,empower])=>{
+  const bonus=record.detail.match(/\+([\d.]+) % additional Erosion Hit Damage taken while the debuff is active/u);
+  if(!bonus)return block('디버프의 부식 적중 대미지 배율 미확인');
+  mechanic('shadow-cooldown',cooldown,'쿨타임 증가','초');
+  mechanic('shadow-debuff',flag('이전 적중의 디버프 유지 중 ('+duration+'초)')*Number(bonus[1])*(1+empower/100),'대상이 받는 추가 부식 적중 대미지');
+});
+
+rule("Icebound_Beam_Ring_Blade_Noble",[
+  "At max channeled stacks, @ fires a circular Icy Blade projectile at the location where the skill's Beam hits an enemy; this blade always Penetrates",
+  "When @'s Beam hits a Frozen enemy, # projectile is fired immediately with a #s cooldown per enemy",
+], ({mechanic,input,percent,flag,record,block},[quantity,cooldown])=>{
+  if(!record.detail.includes('Projectile Quantity of the supported skill +1'))return block('고드름 추가 수량 미확인');
+  mechanic('ring-blade',input('최대 중첩마다 대상에 닿은 고드름 수 (기본 2개와 보조 1개)',3),'최대 중첩 적중 수','개');
+  const n=percent('동결된 적에게 별도 발사한 고드름 적중 횟수 (초당)',quantity/cooldown);
+  mechanic('ring-frozen',n,'동결 시 추가 적중','회/초');
+  if(flag('동결로 추가한 고드름이 최대 중첩 투사체와 동시에 적중')&&n>0)
+    block('두 경로로 발사한 고드름의 동시 적중 감쇠 미확인');
+});
+rule("Sparkle_Magnetic_Field_Magnificent",[
+  "@'s Projectiles release # Chain Lightning every # s, hitting the farthest enemy within # m and knocking them back by a certain distance toward the Projectile. The area range is affected by Skill Area",
+  "-# % base damage coefficient for subsequent Projectiles of Shotgun Effect for @",
+], ({mechanic,input,flag,record,block},[amount,interval,distance,loss])=>{
+  const pool=record.detail.match(/Chain Lightning deals (\d+)-(\d+) Spell Lightning Damage/u);
+  if(!pool)return block('추가 번개 사슬의 기본 대미지 미확인');
+  mechanic('spark-chain-base',(+pool[1]+ +pool[2])/2,'번개 사슬의 평균 기본 대미지','');
+  mechanic('spark-chain-rate',amount/interval,'초당 번개 사슬','회');
+  mechanic('spark-chain',input('투사체 1개당 '+distance+'m 안의 대상에 닿는 번개 사슬 수',100),'번개 사슬 적중 수','회');
+  if(flag('후속 투사체도 같은 대상에 적중'))block('후속 투사체의 기본 감쇠와 계수 -'+loss+'% 적용 순서 미확인');
+});
+
+rule("Flame_Focus_Flint_Magnificent",[
+  "No longer consumes Focus Pts or triggers @ upon defeating an enemy",
+  "@ no longer causes explosions, but will cast Melting Strike on enemies instead",
+  "When @'s Focus Pts reach # , other skills consume # Focus Pts on hit and trigger @",
+  "Damage Over Time statuses inflicted by @ can't spread (excludes Ailments)",
+], ({mechanic},[required,cost])=>{
+  mechanic('melting-full',required,'발동에 필요한 주입 수치','');
+  mechanic('melting-cost',cost,'다른 스킬 적중 시 소모량','');
+});
+
 const pending = new Map([
   ['Terrain_of_Malice','저주 영역 안에서의 지속 적용 시간 계산 미지원'],
   ['Haunt','추가 그림자의 대상별 적중 횟수 미지원'],
   ['Path_of_Flames_Heat_Wave_Noble','적 등급별 이동 속도와 시간에 따른 감소량 미지원'],
 ]);
 for(const key of [
-  "Corrosive_Throw_Blitz_Strike_Noble",
+
   "Frigid_Transmission_Thin_Ice_Noble",
   "Split_Shot_Diversion_Magnificent",
 ]) pending.set(key,"위치·이동에 따른 효과 적용 시점 미지원");
@@ -1209,45 +1362,42 @@ rule("Frost_Core_Chase_Magnificent", [
 ], ({mechanic})=>mechanic('core-tracking',1,'우선 추적 대상','명'));
 for(const key of [
   "Split_Shot_Volley_Magnificent",
-  "Shadow_Shot_Eradicate_Magnificent",
+
   "Charged_Pummel_Connected_Magnificent",
   "Gale_Slash_Soaring_Noble",
   "Focused_Slash_Behead_Noble",
   "Bombard_Guided_Magnificent",
-  "Marked_Rain_of_Arrows_Rainfall_Noble",
+
   "Whirlwind_Endless_Wind_Magnificent",
   "Whirlwind_Whirling_Blade_Noble",
 ]) pending.set(key,"스킬 형태와 공격 범위 변경 후 적중 계산 미지원");
 for(const key of [
-  "Summon_Erosion_Magus_Plague_Source_Magnificent",
-  "Summon_Erosion_Magus_Malady_Noble",
+
 ]) pending.set(key,"소환체·보초병별 발동 순서와 대상 계산 미지원");
 for(const key of [
-  "Icebound_Beam_Ring_Blade_Noble",
+
   "Lightning_Beam_Salvo_Noble",
-  "Marked_Rain_of_Arrows_Chain_Reaction_Magnificent",
+
   "Thunderbolt_Overload_Retribution_Magnificent",
   "Ice_Shot_Batter_Noble",
   "Hammer_of_Ash_Blast_Quake_Noble",
   "Frost_Impact_Ice_Cluster_Magnificent",
 ]) pending.set(key,"투사체 수와 실제 대상 적중 수의 관계 미지원");
-for(const key of [
-  "Sparkle_Magnetic_Field_Magnificent",
-]) pending.set(key,"동일 대상 적중과 샷건 감쇠 순서 미지원");
+
 for(const key of [
   "Serpent_Beam_Twin_Blaze_Noble",
-  "Thunder_Slash_Keen_Edge_Magnificent",
+
 ]) pending.set(key,"연속 공격·콤보의 단계별 발동 순서 미지원");
 for(const key of [
   "Crescent_Slash_Vile_Magnificent",
   "Wilt_Spike_Languish_Magnificent",
 ]) pending.set(key,"지속 대미지와 상태 이상의 부여 순서 미지원");
 for(const key of [
-  "Homing_Frost_Bolt_Deep_Chill_Noble",
+
   "Savage_Charge_Raid_Noble",
   "Wilt_Spike_Mirage_Noble",
-  "Marked_Rain_of_Arrows_Hyper_Blast_Noble",
-  "Flame_Focus_Flint_Magnificent",
+
+
 ]) pending.set(key,"추가 발동의 재발동 제한과 대상 계산 미지원");
 for(const key of [
   "Frost_Impact_Chilling_Surge_Noble",
@@ -1450,10 +1600,11 @@ rule('Activation_Medium_Critical_Strike',[
 
 rule("Corrosive_Shot_Burst_of_Agony_Noble", [
   "When @'s Terra inflicts damage, it inflicts # Affliction to enemies. Bonuses and additional bonuses to Attack Speed affect the Affliction inflicted each time. Interval for each enemy: # s",
-], ({fact},[affliction,interval])=>{
-  fact('영역의 기본 심화 부여량',affliction,'');
-  fact('동일 대상 최소 간격',interval,'초');
-}, "공격 속도와 영역 심화의 결합 순서 미지원");
+], ({mechanic,input,percent},[affliction,interval])=>{
+  const n=input('현재 남아 있는 '+interval+'초 간격 심화 부여 횟수 (적 심화 입력에서 제외)',100);
+  const speed=percent('공격 속도 보너스 합계 (추가 배율 포함, %)',10000);
+  mechanic('corrosion-affliction',n*affliction*(1+speed/100),'침식 지면이 추가한 심화','');
+});
 
 rule("Blizzard_Freezing_Point_Magnificent", [
   "@ becomes an Empower Skill and no longer has a casting action",
@@ -1461,11 +1612,11 @@ rule("Blizzard_Freezing_Point_Magnificent", [
   "The cooldown of @ becomes # s, and the duration of inflicted debuffs becomes # s",
   "@'s Barrage wave bonus is fixed at #",
   "+# % additional Empower Effect for @",
-], ({fact},[cooldown,duration,waves,rate])=>{
-  fact('변경된 쿨타임',cooldown,'초');
-  fact('디버프 지속 시간',duration,'초');
-  fact('자극 효과 증가',rate);
-}, "자극 스킬 전환과 디버프 계산 미지원");
+], ({mechanic},[cooldown,duration,waves,rate])=>{
+  mechanic('blizzard-cooldown',cooldown,'변경된 쿨타임','초');
+  mechanic('blizzard-time',duration,'디버프 지속 시간','초');
+  mechanic('blizzard-empower',rate,'자극 효과 증가');
+});
 
 rule("Hounds_Fangs_Bone_Piercer_Magnificent", [
   "Inflicts # stack of Impale when @ hits an enemy",
@@ -1487,10 +1638,14 @@ rule("Summon_Frost_Magus_Ice_Crusher_Magnificent", [
 rule("Carpet_Bombardment", [
   "@ +# % damage increase per wave",
   "-# % Wave Interval for @",
-], ({fact},[rate,interval])=>{
-  fact('웨이브당 대미지 증가',rate);
-  fact('추가 웨이브 간격',-interval);
-}, "웨이브별 발생 시간과 적중 수 미지원");
+], ({mechanic,input,fact,build,rowIndex,percent},[rate,interval])=>{
+  mechanic('carpet-rate',rate,'웨이브당 대미지 증가');
+  if(build?.skills?.active?.[rowIndex]?.skillId==='skills-tlidb-com-cn-inexhaustible-barrage')
+    mechanic('carpet-average',percent('대상에 닿은 탄막 1회당 평균 웨이브 증가 횟수',6),'평균 증가 횟수','회');
+  else mechanic('carpet-first',input('첫 적중에 적용된 웨이브 증가 횟수',100),'첫 적중 증가 횟수','회');
+  mechanic('carpet-spacing',1-interval/100,'웨이브 간격 배율','배');
+  fact('웨이브 간격',-interval);
+});
 
 rule("Lightning_Beam_Reverberation_Noble", [
   "Thunderbolts generated after @'s initial thunderbolts vanish do not count toward the Base Max Thunderbolt Quantity. This effect can only generate up to # thunderbolts, and additionally -#% to their Duration",
@@ -1517,9 +1672,9 @@ rule("Whirlwind_Blade_Swift_Slash_Magnificent", [
 
 rule("Thunder_Slash_Flurry_Noble", [
   "Multistrikes of @ are always deemed to have the Max Multistrike Count, but the Max Multistrike Count for @ is #",
-], ({fact},[limit])=>{
-  fact('고정 연속 공격 수',limit,'회');
-}, "최대 횟수 판정과 실제 연속 공격 순서 미지원");
+], ({mechanic},[limit])=>{
+  mechanic('slash-max',limit,'연속 공격 중 판정하는 카운팅','회');
+});
 
 rule("Thunder_Core_Lone_Vanguard_Magnificent", [
   "@ can only deploy # Sentry(ies)",
@@ -1538,10 +1693,10 @@ rule("Burning_Shot_Through_Fire_Noble", [
   "@ no longer causes explosions on hit",
   "@'s Projectiles leave behind them a trail of fire that Ignites enemies in the trail once every # s",
   "Projectiles from @ always Penetrate",
-], ({fact},[cooldown,interval])=>{
-  fact('변경된 쿨타임',cooldown,'초');
-  fact('화염 경로 점화 간격',interval,'초');
-}, "착화 시간과 대상 이동 경로 미지원");
+], ({mechanic},[cooldown,interval])=>{
+  mechanic('burn-no-explosion',cooldown,'변경된 쿨타임','초');
+  mechanic('burn-trail',interval,'화염 경로 점화 간격','초');
+});
 
 rule("Sparkle_Strobe_Noble", [
   "-# s Damage Interval for @'s Projectiles",
@@ -1560,10 +1715,10 @@ rule("Electrifying_Shot_Close-Range_Magnificent", [
 rule("Corrosive_Throw_Augmentation_Magnificent", [
   "+# initial Multistrike Count for @",
   "+# buff stack upper limit for @",
-], ({fact},[n,cap])=>{
-  fact('초기 연속 공격 횟수 증가',n,'회');
-  fact('버프 중첩 상한 증가',cap,'회');
-}, "버프와 연속 공격 적용 순서 미지원");
+], ({mechanic},[n,cap])=>{
+  mechanic('throw-start',n,'초기 연속 공격 카운팅 증가','회');
+  mechanic('throw-cap',cap,'버프 중첩 상한 증가','회');
+});
 
 rule("Rain_of_Arrows_Tracking_Noble", [
   "@'s Projectiles are guaranteed to aim at enemies",
@@ -1638,16 +1793,25 @@ rule("Summon_Spider_Tank_Spider_Egg_Noble", [
   "After Minions summoned by @ activate Self-Destruct Protocol and self-destruct, they will split into # part(s) and explode again upon landing. The Quantity is affected by Split Quantity",
   "Self-Destruct now has the Parabolic and Projectile tags",
   "After Projectiles generated from the Self-Destruction split, -# % additional damage for the effects of these Projectiles",
-], ({fact},[qty,penalty])=>{
-  fact('분열 후 추가 대미지',-penalty);
+], ({mechanic,fact,percent,flag,block,state,record},[qty,penalty])=>{
   fact('기본 분열 수',qty,'개');
-}, "자폭 뒤 분열·착지 적중 미지원");
+  mechanic('destruct-rate',percent('한 마리당 최초 자폭이 대상에 닿는 횟수 (초당)',1000),'초당 자폭','회');
+  mechanic('landing-rate',percent('한 마리당 분열 착지가 대상에 닿는 횟수 (초당)',1000),'초당 착지','회');
+  mechanic('landing-more',-penalty,'분열 후 추가 대미지');
+  if(flag('같은 자폭의 분열탄 여러 발이 대상에 동시 적중')===1)block('분열 후 여러 착지의 동시 적중 감쇠 미확인');
+  const speed=record.detail.match(/\+([\d.]+) % additional Attack and Cast Speed for Minions summoned by the supported skill/u);
+  if(!speed)block('블레이드 샷 공격 속도 원문 미확인');
+  else mechanic('tank-egg-speed',Number(speed[1])*speedBasis(state,'블레이드 샷 공격'),'공격 횟수에 적용할 추가 속도');
+});
 
 rule("Thunder_Slash_Blade_Cluster_Magnificent", [
   "Generates # additional Steep Strikes when @ launches a Steep Strike",
-], ({fact},[n])=>{
-  fact('슬래시 발동당 추가 횟수',n,'회');
-}, "추가 슬래시 적중 순서 미지원");
+], ({input,mechanic,block},[n])=>{
+  mechanic('slash-extra',n,'슬래시 발동당 추가 횟수','회');
+  const landed=input('한 번의 슬래시에서 같은 적에 닿는 횟수 (본타 포함)',1+n);
+  if(landed>1)block('추가 슬래시가 같은 적에 적중할 때의 감쇠 미확인');
+  mechanic('slash-contacts',landed,'대상에 닿은 슬래시','회');
+});
 
 rule("Charged_Pummel_Charge_Reduction_Noble", [
   "Gains a buff when @ is at max channeled stacks: Demolisher Charge is instantly restored the next # times the skill consumes it.",
@@ -1698,24 +1862,24 @@ rule("Summon_Machine_Guard_Pummel_Magnificent", [
 
 rule("Chromatic_Shot_Condensed_Erosion_Noble", [
   "Adds # - # Base Wilt Damage to @",
-], ({fact},[low,high])=>{
-  fact('추가 기본 몰락 대미지 하한',low,'');
-  fact('추가 기본 몰락 대미지 상한',high,'');
-}, "상태 이상 기본 대미지와 발동 순서 미지원");
+], ({mechanic,percent},[low,high])=>{
+  mechanic('ailment-wilt',(low+high)/2,'카드 기본 몰락 평균 대미지','');
+  mechanic('status-count',percent('이 스킬로 유지한 평균 몰락 중첩',30),'평균 적용 중첩','회');
+});
 
 rule("Chromatic_Shot_Condensed_Fire_Noble", [
   "Adds # - # Base Ignite Damage to @",
-], ({fact},[low,high])=>{
-  fact('추가 기본 점화 대미지 하한',low,'');
-  fact('추가 기본 점화 대미지 상한',high,'');
-}, "상태 이상 기본 대미지와 발동 순서 미지원");
+], ({mechanic,percent},[low,high])=>{
+  mechanic('ailment-ignite',(low+high)/2,'카드 기본 점화 평균 대미지','');
+  mechanic('status-count',percent('실제 점화 유지율 (%)',100)/100,'평균 적용 중첩','회');
+});
 
 rule("Hammer_of_Ash_Rekindle_Magnificent", [
   "Adds # - # Base Ignite Damage to @",
-], ({fact},[low,high])=>{
-  fact('추가 기본 점화 대미지 하한',low,'');
-  fact('추가 기본 점화 대미지 상한',high,'');
-}, "상태 이상 기본 대미지와 발동 순서 미지원");
+], ({mechanic,percent},[low,high])=>{
+  mechanic('ailment-ignite',(low+high)/2,'카드 기본 점화 평균 대미지','');
+  mechanic('status-count',percent('실제 점화 유지율 (%)',100)/100,'평균 적용 중첩','회');
+});
 
 rule("Fragile_Resurrection", [
   "+# % Restoration effect for @",
@@ -1756,9 +1920,10 @@ rule("Nether_Grasp_Extermination_Noble", [
 
 rule("Thunder_Slash_Big_Stride_Noble", [
   "After moving # m, @ is guaranteed to launch a Steep Strike over the next #s",
-], ({flag,fact},[distance,seconds])=>{
-  fact('슬래시 보장 조건',flag(distance+'m 이동 후 '+seconds+'초 이내')*100);
-}, "슬래시 발동 시점 미지원");
+], ({state,mechanic},[distance,seconds])=>{
+  const mode=state(distance+'m 이동 후 '+seconds+'초 이내의 슬래시 발생 구간',['효과 없음','이번 첫 공격에서만','이번 연속 공격 전체']);
+  mechanic('slash-guarantee',mode,'슬래시 보장 구간','');
+});
 
 rule("Thundercloud_Alarmed_Awakening_Magnificent", [
   "@ consumes # stack of Numbed on the enemy on hit, dealing # % additional damage to the enemy over the next #s. Interval: #s",
@@ -1789,10 +1954,12 @@ rule("Shadow_Swamp_Gushing_Spring_Magnificent", [
 
 rule("Shadow_Swamp_Splatter_Magnificent", [
   "Every #s, the Swamp Terra generated by @ fires a massive amount of Shadow Shots at the # nearest targets. Shadow Shots generated by this effect additionally deal -#% damage and Ailment Damage",
-], ({input,fact},[seconds,cap,penalty])=>{
+], ({input,fact,flag,block},[seconds,cap,penalty])=>{
   fact('초당 공격 대상 수',Math.min(cap,input('주변 적 수'))/seconds,'명');
   fact('추가 대미지·상태 이상 대미지',-penalty);
-}, "별도 투사체의 실제 적중 수 미지원");
+  if(flag('습지 지면에서 발사한 어둠의 탄환이 대상에 적중'))
+    block('습지에서 생성된 탄환의 기본 대미지와 적용 레벨 미확인');
+});
 
 rule("Icebound_Beam_Chilling_Spike_Noble", [
   "At max channeled stacks, generates # additional large Icy Blade Projectiles that always Penetrate and deal #% of Base Icy Blade Projectile Damage",
@@ -1805,10 +1972,12 @@ rule("Icebound_Beam_Chilling_Spike_Noble", [
 rule("Spectral_Slash_Synchrony_Noble", [
   "The Combo Finisher of @ is changed to generate # Clone(s) around you. These Clones slam the ground in place and create a series of # Explosions forward.",
   "+# % additional Hit Damage for the Combo Finisher of @",
-], ({fact},[clones,count,rate])=>{
-  fact('전체 폭발 발생 횟수',clones*count,'회');
-  fact('피니시 추가 적중 대미지',rate);
-}, "분신 폭발의 동일 대상 적중 수 미지원");
+], ({mechanic,input,block},[clones,count,rate])=>{
+  mechanic('spectral-replace',clones,'피니시 분신 수','기');
+  mechanic('finisher-hit-more',rate,'피니시 추가 적중 대미지');
+  if(input('대상에 닿은 분신의 전방 폭발 수 (강타 제외)',clones*count)>0)
+    block('분신의 전방 폭발 계수와 강타 중복 순서 미확인');
+});
 
 rule("Frost_Spike_Glaciate_Noble", [
   "Icy Blades launched by @ also deal damage to enemies hit by Thrust, and the Icy Blades have a #% Shotgun Effect",
@@ -1824,15 +1993,16 @@ rule("Flame_Jet_Scorched_Earth_Magnificent", [
   "Projectiles from @ cannot Split",
   "-# % Eruption Interval for @",
   "+# % additional Fire Damage taken for enemies standing in @'s Burning Terra",
-], ({flag,fact},[duration,interval,rate])=>{
-  fact('영역 위 적이 받는 추가 화염 대미지',rate*flag('대상이 이 스킬의 영역 위에 있음'));
-  fact('추가 분출 간격',-interval);
-}, "화염 영역의 기본 지속 대미지 수치 미지원");
+], ({flag,mechanic,block},[duration,interval,rate])=>{
+  mechanic('jet-taken',rate*flag('대상이 이 스킬의 화염 지면 위에 있음'),'적이 받는 추가 화염 대미지');
+  mechanic('bomb-interval',-interval,'추가 분출 간격');
+  if(flag('작은 연소 지면도 대상에 닿음 ('+duration+'초)')===1)block('작은 연소 지면의 초당 기본 대미지 미확인');
+});
 
 rule("Path_of_Flames_Spontaneous_Combustion_Magnificent", [
   "After Reaping an enemy on a Fire Terra, +# % additional damage taken by this enemy until it leaves the Fire Terra",
 ], ({mechanic,flag},[rate])=>{
-  mechanic('reaped-target-more',rate*flag('수확한 대상이 화염 영역 안에 남아 있음'),'적이 받는 추가 대미지');
+  mechanic('reaped-target-more',rate*flag('수확한 대상이 화염 지면 안에 남아 있음'),'적이 받는 추가 대미지');
 });
 
 rule("Rain_of_Arrows_Swift_Flight_Magnificent", [
@@ -1845,11 +2015,11 @@ rule("Arrow_Einherjar_Advancement_Noble", [
   "+# buff stack upper limit for Sentries deployed by @",
   "-# s to the Interval for Sentries deployed by @ to gain buffs",
   "+# % tracking distance for Sentries deployed by @",
-], ({fact},[cap,interval,tracking])=>{
-  fact('버프 중첩 상한 증가',cap,'회');
-  fact('획득 간격 변화',-interval,'초');
+], ({mechanic,fact},[cap,interval,tracking])=>{
+  mechanic('arrow-cap',cap,'버프 중첩 상한 증가','회');
+  mechanic('arrow-interval',-interval,'획득 간격 변화','초');
   fact('추적 거리 증가',tracking);
-}, "보초병 버프의 획득·만료 순서 미지원");
+});
 
 rule("Thunder_Focus_Overflow_Noble", [
   "+# Focus Pts required to trigger @",
@@ -1864,18 +2034,19 @@ rule("Thunder_Focus_Overflow_Noble", [
 rule("Summon_Erosion_Magus_Frequent_Quake_Magnificent", [
   "While the Empower Skill of Minions summoned by @ lasts, triggers a Base or Enhanced Skill on the enemy with the highest Rarity within # m every # s. This is determined by the Enhanced Skill chance",
   "-# % additional duration for the Empower Skill of Minions summoned by @",
-], ({fact},[distance,interval,loss])=>{
-  fact('버프 지속 중 초당 발동 시도',1/interval,'회');
-  fact('추가 지속 시간',-loss);
-}, "마령 강화 상태와 대상 선택 미지원");
+], ({mechanic,flag},[distance,interval,loss])=>{
+  const nearby=flag('대상이 '+distance+'m 이내의 최고 희귀도 적');
+  mechanic('erosion-quake',nearby/interval,'자극 중 대상에게 초당 추가 발동','회');
+  mechanic('erosion-time',-loss,'자극 추가 지속 시간');
+});
 
 rule("Summon_Erosion_Magus_Malignant_Noble", [
   "While the Empower Skill of Minions summoned by @ lasts, triggers the Ultimate instead of a Base or Enhanced Skill",
   "This effect affects the Empower Skill's base effects. The interval of the Triggered Skill is no longer calculated separately for each enemy",
   "While the Empower Skill of Minions summoned by @ lasts, +# s to the Triggered Skill's Interval",
-], ({fact},[delay])=>{
-  fact('궁극기 발동 간격 증가',delay,'초');
-}, "소환체 궁극기 대상·주기 계산 미지원");
+], ({mechanic},[delay])=>{
+  mechanic('erosion-replace',delay,'궁극기 대체 발동 간격 증가','초');
+});
 
 rule("Summon_Frost_Magus_Vengeance_Noble", [
   "# % of the bonus and additional bonus to Cooldown Recovery Speed is also applied to the Cooldown Recovery Speed of Minions summoned by @",
@@ -1889,19 +2060,24 @@ rule("Acuteness_Focus_Dull_Pain_Noble", [
   "+# Max Focus Pts for @",
   "+# Focus Pts required to trigger @",
   "@ no longer casts Acute Strike. Instead it casts Acute Smash on up to # enemy. +# % additional Hit Damage dealt by Smash.",
-], ({fact},[cap,cost,targets,rate])=>{
+], ({fact,block},[cap,cost,targets,rate])=>{
   fact('최대 주입 수치 증가',cap,'');
   fact('발동 소모량 증가',cost,'');
-  fact('해당 타격 추가 대미지',rate);
-}, "공격 교체와 주입 발동 순서 미지원");
+  fact('예리한 스매시 추가 적중 대미지',rate);
+  block('예리한 스매시의 SS14 기본 계수 미확인 · 예리한 공격의 479%는 적용하지 않습니다.');
+});
 
 rule("Summon_Spider_Tank_Steamroll_Magnificent", [
   "After an enemy is hit # time(s) by Minions summoned by @, the next hit from a Minion triggers a Pulse centered on the enemy, dealing Physical Attack Damage to enemies within a # m radius. Hits from the Pulse will not trigger this effect",
   "Pulse Damage is # % of Projectile Damage",
-], ({input,fact},[hits,range,rate])=>{
-  fact('다음 발동까지 필요한 적중 수',hits+1-input('누적 소환체 적중 수',hits),'회');
-  fact('파동 대미지의 투사체 기준 비율',rate);
-}, "소환체별 적중·파동 발생 순서 미지원");
+], ({mechanic,input,fact},[hits,range,rate])=>{
+  const start=input('누적 소환체 적중 수',hits);
+  const sample=input('이번 구간의 파동 제외 적중 수 (0은 연속 공격)');
+  fact('다음 발동까지 필요한 적중 수',hits+1-start,'회');
+  mechanic('spider-pulse-share',sample===0?100/(hits+1):100*Math.floor((start+sample)/(hits+1))/sample,'적중당 파동 발생 비율');
+  mechanic('spider-pulse-period',hits+1,'파동 제외 발동 주기','적중');
+  mechanic('spider-pulse',rate,'투사체 대비 파동 대미지');
+});
 
 rule("Gale_Slash_Soaring_Noble", [
   "The movement distance of @'s Combo Starter # is increased to # m",
@@ -2125,34 +2301,43 @@ rule("Wilting_Beam_Dispirit_Magnificent", [
 
 rule("Corrosive_Shot_Swift_Action_Magnificent", [
   "When casting @, there is # % chance to gain # charge stack(s)",
-], ({fact},[chance,qty])=>{
+], ({mechanic,fact},[chance,qty])=>{
   fact('시전 시 충전 '+qty+'중첩 획득 확률',chance);
-}, "충전 획득·소모 순서 미지원");
+  mechanic('corrosion-gain',qty*chance/100,'시전 시 에너지 축적 획득','회');
+});
 
 rule("Corrosive_Shot_Degeneration_Noble", [
   "Each Terra generated by @ gives this skill a +# % chance to inflict # additional stack(s) when inflicting Wilt on enemies",
-], ({input,fact},[rate,qty])=>{
-  fact('몰락 '+qty+'중첩 확률 증가',rate*input('생성된 영역 수'));
-}, "몰락 확률 상한과 적용 순서 미지원");
+], ({input,mechanic,block},[rate,qty])=>{
+  const n=input('생성된 영역 수');
+  if(n*rate>100)block('100%를 넘는 추가 몰락 부여 순서는 미지원입니다.');
+  mechanic('corrosion-extra-wilt',n*rate*qty,'추가 몰락 확률');
+});
 
 rule("Summon_Erosion_Magus_Wicked_Magnificent", [
   "Origin of Spirit Magus provided by @ gains an additional effect: Converts # % of Physical and Elemental Damage to Erosion Damage for all Spirit Magi",
   "+# to Max Spirit Magi In Map when a Minion summoned by @ exists",
   "The number of Max Summonable Minions of @ is fixed at #",
   "Origin of Spirit Magus provided by @ gains an additional effect: +# % additional Erosion Damage for all Spirit Magi for each Minion you have",
-], ({input,fact},[convert,max,fixed,rate])=>{
-  fact('마령의 추가 부식 대미지',input('현재 전체 소환체 수')*rate);
-  fact('물리·원소의 부식 전환율',convert);
-  fact('해당 스킬 소환 수량',fixed,'기');
-}, "전체 마령의 전환 적용 미지원");
+], ({input,mechanic,fact},[convert,max,fixed,rate])=>{
+  const n=input('현재 전체 소환체 수');
+  mechanic('wicked-count',n,'현재 전체 소환체 수','기');
+  mechanic('magus-erosion',n*rate,'마령의 추가 부식 대미지');
+  mechanic('magus-convert',convert,'마령의 물리·원소 부식 전환율');
+  mechanic('magus-map',max,'마령 최대 수량 증가','기');
+  mechanic('magus-basic-only',fixed,'해당 스킬 소환 수량','기');
+});
 
 rule("Split_Shot_Rapid_Advance_Noble", [
   "@ becomes a Channeled Skill, which continuously fires Projectiles at enemies within a certain area, with the number of Projectiles fired each time equal to the skill's Projectile Quantity. Max channeled stacks: #",
   "+# % additional damage for @ for every +# to additional Max Channeled Stacks, stacking up to # time(s)",
-], ({input,fact},[max,rate,step,cap])=>{
-  fact('추가 대미지',rate*Math.min(cap,Math.floor(input('최대 채널링 중첩 증가량')/step)));
-  fact('기본 최대 중첩',max,'회');
-}, "채널링 전환과 투사체 적중 미지원");
+  "-# % Movement Speed while channeling @",
+], ({input,mechanic,effect},[max,rate,step,cap])=>{
+  const bonus=input('최대 채널링 중첩 증가량',100);
+  effect(rate*Math.min(cap,Math.floor(bonus/step)));
+  mechanic('split-channel',max+bonus,'최대 채널링 중첩','회');
+  mechanic('split-volleys',input('채널링 중 초당 발사 횟수 (보정 후)',1000,undefined,undefined,false),'초당 발사','회');
+});
 
 rule("Haunt",[
   "+# Shadow Quantity for @",
@@ -2204,11 +2389,13 @@ rule("Summon_Spider_Tank_Focus_Fire_Noble", [
   "When casting Dark Gate , Minions summoned by @ gain a buff for # s",
   "While the buff is active, # % additional Attack Speed for Minions summoned by @ for every # Command the summoner has, stacking up to # time(s)",
   "While the buff is active, # % additional damage for Minions summoned by @ for every # Command the summoner has, stacking up to # time(s)",
-], ({input,fact},[distance,duration,speed,step,speedCap,rate,per,cap])=>{
-  const command=input('버프가 유지되는 동안의 통솔');
-  fact('버프 중 공격 속도 증가',speed*Math.min(speedCap,Math.floor(command/step)));
-  fact('버프 중 추가 대미지',rate*Math.min(cap,Math.floor(command/per)));
-}, "소환체 버프 대상과 공격 순서 미지원");
+], ({mechanic,input,state},[distance,duration,speed,step,speedCap,rate,per,cap])=>{
+  const active=input('어둠의 문 시전 후 '+duration+'초 이내',1,yesNo);
+  mechanic('tank-attack-speed',speed*active*speedBasis(state,'블레이드 샷 공격')/step,'공격 횟수에 적용할 통솔당 추가 속도');
+  mechanic('tank-speed-cap',speedCap*step,'공격 속도에 반영할 통솔 상한','');
+  mechanic('tank-damage',rate*active/per,'버프 중 통솔당 추가 대미지');
+  mechanic('tank-cap',cap*per,'버프 적용 통솔 상한','');
+});
 
 rule("Cataclysm", [
   "When @ deals Damage Over Time, it inflicts # Affliction on the enemy. Effect Cooldown: # s",
@@ -2246,10 +2433,14 @@ rule("Thundercloud_Thunderous_Blow_Noble", [
 rule("Rising_Evil", [
   "# % additional Deterioration Damage for @",
   "There is a # % chance for @ to inflict # additional stack(s) of Deterioration while having Profane",
-], ({flag,fact},[rate,chance,qty])=>{
-  fact('추가 악화 대미지',rate);
-  fact('악화 '+qty+'중첩 부여 확률',chance*flag('원문에 명시된 버프 적용 중'));
-}, "악화 중첩 부여 순서 미지원");
+], ({flag,mechanic,percent},[rate,chance,qty])=>{
+  mechanic('deterioration-more',rate,'추가 악화 대미지');
+  const count=percent('적중당 평균 악화 부여 수 (이 보조 제외)',99);
+  mechanic('deterioration-count',count,'평균 악화 부여','회');
+  const active=flag('악령 보유 중');
+  mechanic('profane',active,'악령 적용','');
+  mechanic('deterioration-extra',qty*chance*active/100,'적중당 추가 악화 기댓값','회');
+});
 
 rule("Savage_Growth", [
   "Gains a buff when Minions summoned by @ cast skills # time(s). Lasts # s. You will not receive another buff while the buff is active",
@@ -2294,23 +2485,32 @@ rule("Resilient", [
 
 rule("Spectral_Slash_Detonation_Magnificent", [
   "When @'s Clones defeat an enemy, there is a # % chance to cause an Explosion, dealing # % Hit Damage",
-], ({fact},[chance,rate])=>{
-  fact('처치 1회당 폭발 대미지 기댓값 (적중 대미지 대비)',chance*rate/100);
-}, "분신의 처치와 실제 폭발 적중 수 미지원");
+], ({flag,fact,block},[chance,rate])=>{
+  fact('분신 처치 시 폭발 확률',chance);
+  fact('폭발 적중 대미지 비율',rate);
+  if(flag('다른 적을 처치한 분신의 폭발도 대상에 닿음')===1)
+    block('처치 시 폭발의 기준 적중과 중복 감쇠는 미확인입니다.');
+});
 
 rule("Spectral_Slash_Legion_Noble", [
   "@'s Combo Finisher generates # additional Clone for each enemy within # m, up to #",
-], ({input,fact},[gain,distance,limit])=>{
-  fact('생성 분신 수',Math.min(limit,input(distance+'m 내 적 수')*gain),'기');
-}, "분신별 실제 적중 수 미지원");
+], ({input,mechanic},[gain,distance,limit])=>{
+  mechanic('spectral-extra',Math.min(limit,input(distance+'m 내 적 수')*gain),'생성 가능한 추가 분신','기');
+});
 
 rule("Scorching_Beam_Immolate_Noble", [
   "+# Max Channeled Stacks for @",
   "No explosions will be generated at max channeled stacks. Instead, the skill generates # explosion for every # channeled stack(s) it gains. The explosions generated by this skill cause Self-Destruct",
-], ({input,fact},[extra,count,step])=>{
-  fact('최대 채널링 중첩 증가',extra,'회');
-  fact('폭발 발생 횟수',count*Math.floor(input('획득한 채널링 중첩 수')/step),'회');
-}, "자폭 순서와 적중 수 계산 미지원");
+], ({input,mechanic,state,block},[extra,count,step])=>{
+  const max=5+extra;
+  mechanic('immolate-max',max,'최대 채널링 중첩','회');
+  const n=input('한 번에 획득한 채널링 중첩 수',max);
+  if(n===0)block('자폭 횟수를 계산할 채널링 중첩을 1 이상으로 선택하세요.');
+  const generated=count*Math.floor(n/step);
+  mechanic('immolate-stacks',n,'채널링 중첩','회');
+  mechanic('immolate-explosions',generated,'폭발과 자폭 횟수','회');
+  mechanic('immolate-order',state('광선과 폭발이 함께 닿을 때 첫 적중',['광선','폭발']),'폭발 선적중','');
+});
 
 rule("Still_Charge", [
   "+# % additional damage for the next supported skill after standing still",
@@ -2331,9 +2531,9 @@ rule("Charge", [
 
 rule("Ghost_Blade_Einherjar_Eruption_Noble", [
   "When a Sentry deployed by @ casts a skill, +# % chance for that cast's Multistrike Count to reach the max",
-], ({fact},[rate])=>{
-  fact('최대 연속 공격 횟수 도달 확률 증가',rate);
-}, "보초병 연속 공격 분포 미지원");
+], ({mechanic},[rate])=>{
+  mechanic('ghost-maximum',rate,'시전별 최대 카운팅 도달 확률');
+});
 
 rule("Tendonslicer", [
   "When @ deals damage, there is a # % chance to inflict a debuff: +# % damage taken by the enemy from @ for # s",
@@ -2350,9 +2550,9 @@ rule("Berserking_Blade_Decimate_Noble", [
 
 rule("Marked_Rain_of_Arrows_Threads_of_Arrows_Noble", [
   "When using @, there is a chance to double the Projectile Quantity. This chance is equal to the Critical Strike Chance of @",
-], ({percent,fact},[])=>{
-  fact('투사체 수량 두 배 확률',percent('해당 스킬의 크리티컬 확률 (%)',100));
-}, "추가 투사체의 적중 분포 미지원");
+], ({mechanic,input})=>{
+  mechanic('rain-double',input('투사체 수량이 두 배가 됐을 때 대상에 닿는 폭발 화살 수',10),'두 배일 때 폭발 화살 적중 수','개');
+});
 
 rule("Harvest_Time", [
   "Minions summoned by @ prepare the Empower Skill every # s",
@@ -2380,19 +2580,23 @@ rule("Summon_Grim_Phantom_Shriek_Noble", [
   "When casting Dark Gate , Minions summoned by @ gain a buff for # s",
   "While the buff is active, +# base damage coefficient for subsequent effects of Shotgun Effect for High Energy Beam of Minions summoned by @",
   "While the buff is active, +# additional damage for Minions summoned by @",
-], ({flag,fact},[seconds,coeff,damageValue])=>{
-  const active=flag('시전 후 '+seconds+'초 이내');
-  fact('후속 샷건 기본 계수 증가',coeff*active,'');
-  fact('소환체 대미지 증가',damageValue*active,'');
-}, "고에너지 광선 샷건 적중 계산 미지원");
+], ({flag,fact,block},[seconds,coeff,damageValue])=>{
+  const active=flag('어둠의 문 시전 후 '+seconds+'초 이내');
+  fact('후속 산탄 기본 계수 증가',coeff*active,'');
+  if(active===1){
+    fact('추가 대미지 원문 수치',damageValue,'');
+    block('일제 사격으로 변경된 동안의 추가 대미지 단위와 중복 적중 수는 미확인입니다.');
+  }
+});
 
 rule("Summon_Grim_Phantom_Flicker_Noble", [
   "The Interval for @ to automatically summon Minions is affected by Cooldown Recovery Speed",
   "When a Minion summoned by @ activates Self-Destruct Protocol , it Blinks to the enemy instead of charging",
   "For every #m that Minions summoned by @ Blink, +# % additional damage for the activated Self-Destruct Protocol",
-], ({input,fact},[step,rate])=>{
-  fact('자폭 추가 대미지',rate*Math.floor(input('점멸한 거리 (m)')/step));
-}, "소환 간격·자폭 대미지 분리 미지원");
+], ({input,mechanic,percent},[step,rate])=>{
+  mechanic('destruct-more',rate*Math.floor(input('점멸한 거리 (m)')/step),'자폭 추가 대미지');
+  mechanic('destruct-rate',percent('한 마리당 점멸 자폭이 대상에 닿는 횟수 (초당)',1000),'초당 자폭','회');
+});
 
 rule("Serpent_Beam_Barrage_Magnificent", [
   "+# % chance for the Combo Finisher of @ to fire an additional beam per +# Beam(s) (guaranteed to fire multiple beams when above #%)",
@@ -2426,10 +2630,13 @@ rule("Flame_Core_Lone_Vanguard_Magnificent", [
 
 rule("Flame_Focus_Kindling_Magnificent", [
   "@ gains # Focus Pts upon defeating an enemy. Interval: # s",
-], ({fact},[gain,seconds])=>{
-  fact('처치 시 주입 수치',gain,'');
-  fact('최소 간격',seconds,'초');
-}, "처치 시 주입 시점 계산 미지원");
+], ({record,mechanic,block},[gain,interval])=>{
+  const extra=record.detail.match(/\+([\d.]+) % additional damage for the explosions generated when the supported skill defeats an enemy/u);
+  if(!extra)return block('주입으로 처치한 적의 폭발 배율 미확인');
+  mechanic('flame-kill-bonus',+extra[1],'이 스킬로 처치한 적의 폭발 추가 대미지');
+  mechanic('flame-kill-gain',gain,'처치 시 주입 수치','');
+  mechanic('flame-kill-interval',interval,'처치 시 획득 간격','초');
+});
 
 rule("Electric_Punishment", [
   "@ deals +# % additional damage to Numbed enemies. For every stack of Numbed the enemy has, @ deals +# % additional damage",
@@ -2443,10 +2650,11 @@ rule("Electric_Punishment", [
 rule("Target_Projection", [
   "Inflicts Enhanced Mark when @ hits",
   "@ deals # % additional damage to Marked enemies",
-], ({effect,mechanic,flag},[rate])=>{
-  effect(rate*flag('대상에게 이미 표식 적용 중'));
-  mechanic('enhanced-mark',1,'적중 시 강화 표식 부여','회');
-}, "강화 표식과 기존 표식 교체 계산 미지원");
+], ({mechanic,effect,state},[rate])=>{
+  const status=state('적중 직전 대상의 표식',['없음','일반 표식','강화 표식 (3초)']);
+  effect(status>0?rate:0);
+  mechanic('enhanced-mark',status,'적중 직전 표식 단계','');
+});
 
 rule("Recklessness", [
   "# % of current Life will be consumed when @ is cast",
@@ -2661,10 +2869,10 @@ rule("Hammer_of_Ash_Quickfire_Noble", [
 rule("Burning_Shot_Combustion_Magnificent", [
   "+# % Projectile Size for @",
   "+# % additional Ignite Duration for @",
-], ({fact},[size,duration])=>{
+], ({mechanic,fact},[size,duration])=>{
   fact('투사체 크기',size);
-  fact('점화 지속 시간',duration);
-}, "점화의 실제 지속 시간 계산 미지원");
+  mechanic('burn-duration',duration,'점화 추가 지속 시간');
+});
 
 rule("Elemental_Duo", [
   "+# to Max Summonable Minions for @",
@@ -2752,11 +2960,10 @@ rule("Focused_Slash_Fervor_Noble", [
 rule("Corrosive_Throw_Swift_Strike_Noble", [
   "Buffs gained from Multistrikes of @ also +# % additional Attack Speed for @",
   "Buffs gained from Multistrikes of @ also +# % additional damage for @",
-], ({input,fact},[speed,rate])=>{
-  const n=input('연속 공격으로 획득한 버프 중첩');
-  fact('공격 속도',n*speed);
-  fact('추가 대미지',n*rate);
-}, "연속 공격의 버프 발생 시점 미지원");
+], ({mechanic},[speed,rate])=>{
+  mechanic('throw-speed',speed,'중첩당 추가 공격 속도');
+  mechanic('throw-damage',rate,'중첩당 추가 대미지');
+});
 
 rule("Bombard_Fission_Noble", [
   "Enhances the next supported skill, doubling its Split Quantity. Cooldown: # s",
@@ -2794,9 +3001,10 @@ rule("Frost_Spike_Offshoot_Magnificent", [
 
 rule("Summon_Grim_Phantom_Undercurrent_Noble", [
   "+# Spell Burst upper limit for Minions summoned by @",
-], ({fact},[qty])=>{
-  fact('소환체 매직 버스트 상한 증가',qty,'회');
-}, "소환체 매직 버스트 주기 미지원");
+], ({mechanic,percent},[qty])=>{
+  mechanic('phantom-burst-cap',qty,'소환체 매직 버스트 상한 증가','회');
+  mechanic('phantom-burst',percent('한 마리당 매직 버스트로 추가 시전한 파멸의 페이저 (초당)',1000),'초당 추가 시전','회');
+});
 
 rule("Serpent_Beam_Torrent_Noble", [
   "-# % additional Hit Damage for the Combo Finisher of @",
@@ -2808,10 +3016,10 @@ rule("Serpent_Beam_Torrent_Noble", [
 rule("Flame_Jet_Furnace_Noble", [
   "+# erupted Fire Bomb(s) for @",
   "+# % Eruption Interval for @",
-], ({fact},[n,rate])=>{
-  fact('추가 분출 수',n,'개');
-  fact('추가 분출 간격',rate);
-}, "분출 주기와 추가 적중 계산 미지원");
+], ({mechanic},[n,rate])=>{
+  mechanic('bomb-count',n,'추가 분출 수','개');
+  mechanic('bomb-interval',rate,'추가 분출 간격');
+});
 
 rule("Flame_Core_Engage_Noble", [
   "Sentries deployed by @ can move, with their Movement Speed being equal to your Movement Speed",
@@ -2838,9 +3046,7 @@ rule("Recuperation", [
 
 rule("Arrow_Einherjar_Fellowship_Noble", [
   "-# % additional Cast Frequency for Sentries deployed by @",
-], ({fact},[loss])=>{
-  fact('보초병 추가 시전 빈도',-loss);
-}, "보초병 시전 주기 미지원");
+], ({mechanic},[loss])=>{mechanic('arrow-frequency',-loss,'보초병 추가 시전 빈도');});
 
 rule("Summon_Fire_Magus_Fire_Ward_Magnificent", [
   "Origin of Spirit Magus provided by @ gains an additional effect: +# % Max Fire Resistance",
@@ -2932,6 +3138,6 @@ rule("Storm_Field_Thunderclap_Magnificent", [
 
 rule("Flame_Jet_Scorching_Wave_Magnificent", [
   "When @ erupts Fire Bombs, if Spell Burst is at max stacks, you can consume Spell Burst . +# % additional Hit Damage for these Fire Bombs for each stack consumed",
-], ({input,fact},[rate])=>{
-  fact('해당 발동의 추가 적중 대미지',rate*input('소모한 매직 버스트 중첩 수'));
-}, "매직 버스트 소모 시 개별 공격 계산 미지원");
+], ({flag,mechanic},[rate])=>{
+  mechanic('bomb-burst',rate*flag('최대 충전 후 첫 화염탄 분출 때 매직 버스트 소모'),'소모한 중첩당 화염탄의 추가 적중 대미지');
+});

@@ -1,6 +1,44 @@
 // Observations describe attacks reaching ONE target before the hit roll.
 // Cast rate and mana cost remain separate. No propagation to other targets.
 export const observedStrikeFields={
+  shadowPhase:{label:'대상에 적중한 어둠의 탄환',min:0,max:2,choices:[[0,'폭발만'],[1,'투사체만'],[2,'투사체와 폭발 모두 · 미지원']]},
+  burnBase:{label:'평균 기본 점화 대미지 (주입·자동 반영분 제외)',min:0,max:1e12},
+  burnMode:{label:'점화 유지 조건',min:0,max:1,choices:[[0,'점화 유지율 직접 선택'],[1,'겹치지 않는 점화 부여 횟수']]},
+  burnObserved:{label:'선택한 점화 유지율 (%) 또는 초당 실제 부여 횟수',min:0,max:100},
+  burnExplosions:{label:'대상에 실제 적중한 점화 폭발 횟수 (초당)',min:0,max:100},
+  burnOtherIgnite:{label:'폭발 직전 다른 출처의 점화 DPS (방어 적용 후)',min:0,max:1e18},
+  wiltBuff:{label:'적중 직전 4초 내 윌트 스파이크 버프 중첩',min:0,max:5,integer:true},
+  wiltShadows:{label:'직접 찌르기마다 같은 적에 닿은 환영 수',min:0,max:100,integer:true},
+  laterStatusShare:{label:'유지한 상태 이상 중 같은 발사의 후속타에서 생긴 비율 (%)',min:0,max:100},
+  wiltStacks:{label:'이 스킬의 평균 몰락 중첩 (추가 부여 보조 제외)',min:0,max:30},
+  settledPerHit:{label:'이 스킬의 적중당 실제 정산되는 악화 중첩',min:0,max:99},
+  corrosionOnTerra:{label:'대상 위치',min:0,max:1,choices:[[0,'침식 지면 밖'],[1,'침식 지면 위']]},
+  corrosionSplit:{label:'대상에 닿은 부식탄',min:0,max:1,choices:[[0,'분열 전'],[1,'분열 후 한 발']]},
+  corrosionWiltBase:{label:'평균 기본 몰락 대미지 (주입·자동 반영분 제외)',min:0,max:1e12},
+  orbFrequency:{label:'침식 오브가 범위 대미지를 준 횟수 (초당)',min:0,max:100},
+  orbContacts:{label:'한 번에 같은 대상에 닿는 오브 수',min:1,max:3,integer:true},
+  orbLimit:{label:'오브 발동 구간',min:0,max:1,choices:[[0,'주입 소모 중인 짧은 구간'],[1,'기본 회복으로 지속 사용']]},
+  jetActive:{label:'적이 화염 지면 안에 있는 시간 비율 (%)',min:0,max:100},
+  jetSpeed:{label:'분출 간격에 적용되는 최종 시전 속도 보너스 (%)',min:0,max:10000},
+  jetBombs:{label:'분출당 대상에 닿는 화염탄 수',min:0,max:8,integer:true},
+  jetSplit:{label:'대상에 닿는 화염탄',min:0,max:1,choices:[[0,'분열 전'],[1,'분열 후']]},
+  jetEruption:{label:'분출 자체도 대상에 적중',min:0,max:1,choices:[[0,'아니요'],[1,'예']]},
+  rainContacts:{label:'기본 폭발 화살 5개 중 대상에 닿는 수',min:0,max:5,integer:true},
+  markedBefore:{label:'첫 화살 적중 직전 표식',min:0,max:1,choices:[[0,'없음'],[1,'일반 표식 적용 중']]},
+  extraSequenceChance:{label:'기본 20%와 연결 보조를 제외한 연속 공격 확률 (%)',min:0,max:1000},
+  extraSequenceIncrement:{label:'스킬 자체와 연결 보조를 제외한 연속 공격 대미지 증가량 (%)',min:0,max:1000},
+  slashBank:{label:'공격 시작 전 보유한 슬래시 횟수',min:0,max:100,integer:true},
+  slashCredit:{label:'시작 전 누적된 휘두르기 연속 공격 수',min:0,max:1,integer:true},
+  steepBonus:{label:'장비·재능 등으로 얻은 슬래시 확률 (%)',min:0,max:1000},
+  slashFirstSpeed:{label:'첫 연속 공격 직전 공격 속도 6% 중첩',min:0,max:1,choices:[[0,'아직 없음'],[1,'이미 1회 적용']]},
+  throwMoment:{label:'투척 시 버프 반영 시점',min:0,max:1,choices:[[0,'다음 공격부터'],[1,'획득한 공격부터']]},
+  spectralMark:{label:'두 번째 시작기와 피니시 적중 전 각인 상태 (5초)',min:0,max:1,integer:true,choices:[[0,'둘 다 만료'],[1,'둘 다 유지']]},
+  spectralContacts:{label:'피니시에서 각인된 대상에 닿는 분신 수 (본체 제외)',min:0,max:9,integer:true},
+  deployedSentries:{label:'이 스킬로 현재 배치한 보초병 수',min:1,max:100,integer:true},
+  ghostChance:{label:'기본 100%를 포함한 보초병 연속 공격 확률 (%)',min:100,max:1000},
+  ghostOverlap:{label:'최대 카운팅 공격에서 대상에 닿는 부분',min:0,max:2,integer:true,choices:[[0,'유령 칼날만'],[1,'폭발만'],[2,'두 부분 모두 (감쇠 미확인)']]},
+  arrowStacks:{label:'화살의 영령 현재 버프 중첩',min:0,max:10,integer:true},
+  arrowHits:{label:'한 번 발사할 때 대상에 닿는 화살 수',min:1,max:4,integer:true},
   focusDistance:{label:'주입을 획득한 이동 거리 / 초 (m)',min:0,max:1000},
   focusAttacks:{label:'이동 스킬을 제외한 공격 사용 횟수 / 초',min:0,max:100},
   thrustTrauma:{label:'외상 기본 대미지',min:0,max:1,integer:true,choices:[[0,'0 (외상 없음)'],[1,'0 초과 (미지원)']]},
@@ -87,6 +125,99 @@ export const observedStrikeFields={
 
 const channelBonus='This skill 21.5 % additional damage for every +1 additional Max Channeled Stack(s)';
 const profiles={
+  Shadow_Shot:{checks:['shadowPhase'],lines:[
+    "The skill moves an existing Shadow Swamp to the target's location on hit. The Interval of this effect is 0.5s"]},
+  Corrosion_Focus:{field:'orbFrequency',checks:['orbContacts','orbLimit','wiltStacks'],lines:[
+    "Adds 2 - 2 Base Wilt Damage",
+    "Every 0.1 s, the skill gains 6.5 Focus Pts",
+    "After this skill reaches 100 Focus Pts, if the Corrosion Orb no longer exists, using an Active Skill will trigger this skill on an enemy",
+    "When Corrosion Orb is active, casting other skills will consume 50 Focus Pts and make it deal Area Damage once. Interval: 0.15 s",
+    "Projectile Duration: 2 s"]},
+  Corrosive_Shot:{checks:['terraCharges','corrosionOnTerra','corrosionSplit','corrosionWiltBase','wiltStacks'],lines:[
+    "+30 % chance to Wilt",
+    "+30 % additional Wilt Damage for this skill",
+    "Damage Over Time statuses inflicted by the skill can't be spread (excludes Ailments)",
+    "Terra Charge cannot be consumed until the Terra Charge of this skill is full",
+    "The maximum stack of Terra Charge is 1 .",
+    "Gain 1 stack of Terra Charge per 0.5 s.",
+    "For every stack of Terra Charge consumed, this skill +26 % additional damage dealt to enemies on the Terra",
+    "The skill's Projectiles' effect after splitting -50 % additional damage",
+    "Corrosion Terra lasts for 3 s.",
+    "This skill's max base Terra quantity is 1"]},
+  Burning_Shot:{checks:['burnBase','burnMode','burnObserved','burnExplosions','burnOtherIgnite'],lines:[
+    "+30 % additional Ignite Damage for this skill",
+    "This skill causes an explosion upon hitting an Ignited enemy, dealing True Damage equal to 100% of the Ignite DPS taken by the enemy to enemies within a 3 m radius. This effect's Cooldown for the same enemy: 5 s",
+    "+25 % Ignite chance"]},
+  Wilt_Spike:{field:'wiltShadows',checks:['wiltBuff','wiltStacks','settledPerHit'],lines:[
+    "+20 % chance to Wilt",
+    "Gains 1 stack of buff when this skill hits. Lasts 4 s. Stacks up to 5 times",
+    "+3 % additional Erosion Damage (multiplies) for every stack of buffs",
+    "Shadow Quantity +1 when buff reaches max stacks",
+    "Adds 5 - 5 Base Wilt Damage to this skill",
+    "100 % of the increase or decrease on Skill Area is also applied to the Tracking Area of this skill's Shadows , up to 100 %"]},
+  Flame_Jet:{field:'jetActive',checks:['terraCharges','jetSpeed','jetBombs','jetSplit','jetEruption'],lines:[
+    "Erupts 2 Fire Bomb(s) every 0.7 s. This interval is affected by Cast Speed",
+    "The skill's Projectiles' effect after splitting -50 % additional damage",
+    "Damage Over Time statuses inflicted by the skill can't be spread (excludes Ailments)",
+    "The maximum stack of Terra Charge is 1 .",
+    "Gain 1 stack of Terra Charge per 0.5 second.",
+    "Flame Terra lasts 6 s",
+    "+26 % additional damage for the skill for every Terra Charge consumed"]},
+  Marked_Rain_of_Arrows:{field:'rainContacts',pair:[35,162],perCast:true,checks:['markedBefore'],lines:[
+    "+100 % chance for the Marked Arrows to Mark the enemy on hit",
+    "The Projectile is not affected by Projectile Quantity bonuses.",
+    "Projectiles fired by this skill cannot Jump or Penetrate",
+    "Projectile Quantity of this skill +4",
+    "The skill's Shotgun Effect falloff coefficient is 70%.",
+    "Projectiles from this skill cannot Jump",
+    "Projectiles from this skill cannot Penetrate",
+    "The Explosive Arrows fired by the skill can hit the same enemy."]},
+  Thunder_Slash:{checks:['extraSequenceChance','extraSequenceIncrement','movementAttacks','resourceAttacks','slashBank','slashCredit','steepBonus','slashFirstSpeed'],lines:[
+    "Gains a Steep Strike for every 2 Multistrikes performed during Sweep Slash",
+    "This skill cannot obtain Steep Strike attempts with Steep Strike Chance",
+    "The skill's Multistrikes gain 2 % additional damage increment for every +1 % Steep Strike chance",
+    "+6 % Attack Speed for this skill for every attack made during Multistrike",
+    "+20 % Multistrike Chance for this skill"]},
+  Corrosive_Throw:{checks:['extraSequenceChance','extraSequenceIncrement','movementAttacks','resourceAttacks','throwMoment'],lines:[
+    "Projectile Quantity of this skill +2",
+    "Every time this skill Multistrikes , gains 1 stack of buff. +1 Projectile Quantity for each stack of the buff, up to 3 , which is reset when Multistrike ends. The increased Projectile Quantity is affected by the Multistrike Count of the current skill",
+    "In general, the Projectiles shot by this skill cannot hit the same enemy.",
+    "The skill's Shotgun Effect falloff coefficient is 87%.",
+    "+20 % Multistrike Chance for this skill"]},
+  Spectral_Slash:{field:'comboChain',pair:[406,127],checks:['spectralContacts','spectralMark'],lines:[
+    "This skill can only hit 1 enemy",
+    "When defeating an enemy, this skill directly spreads the target's Mark to other enemies within 8 m",
+    "On hit, spreads the target's Mark to other enemies within 8 m (affected by Skill Area)",
+    "Generates 1 additional Clone for every Combo Point consumed, up to 4 Clone(s)",
+    "The falloff coefficient of the Clones' Shotgun Effect is 70%",
+    "-40 % additional Attack Speed for the Combo Finisher of this skill",
+    "+30 % Combo Finisher Amplification for this skill",
+    "-12 % additional damage when this skill is triggered",
+    "On hit, inflicts Mark to the enemy",
+    "Removes Mark from enemies after this skill ends"]},
+  Ghost_Blade_Einherjar:{field:'sentryStrikes',pair:[93,185],checks:['deployedSentries','ghostChance','ghostOverlap'],lines:[
+    "Base Sentry Cast Frequency is 100% of average Weapon Attack Speed.",
+    "Skill's max base Sentry quantity is 1",
+    "+100 % Multistrike chance for the Sentry/Sentries placed by this skill",
+    "Multistrikes deal 15 % increasing damage for every 1 Sentry(ies) deployed by this skill",
+    "Sentries placed by this skill can only attack again 1 s after launching a Multistrike",
+    "The interval is affected by Sentry Cast Frequency bonus",
+    "Projectile Quantity bonuses also apply to Target Quantity.",
+    "Projectiles fired by the skill are not affected by Projectile Quantity bonuses.",
+    "Sentries placed by this skill can only attack again 1 s after launching a Multistrike \\nThe interval is affected by Sentry Cast Frequency bonus",
+    "Converts 100 % of the Physical Damage dealt by the Sentries placed by this skill to Erosion Damage",
+    "Sentries placed by this skill can Multistrike"]},
+  Arrow_Einherjar:{field:'sentryStrikes',checks:['deployedSentries','arrowStacks','arrowHits'],lines:[
+    "The Base Sentry Cast Frequency is equal to 100% of average Weapon Attack Speed.",
+    "The skill fires 3 Projectiles in its base state.",
+    "Skill's max base Sentry quantity is 1",
+    "Sentries placed by this skill gain 1 stack of buff every 1 s. Stacks up to 5 time(s)",
+    "-10 % interval for every 1 Sentry(ies) placed by this skill",
+    "+8 % additional Sentry Damage (multiplies) for every stack of buffs",
+    "Projectiles fired by the skill are not affected by Projectile Quantity bonuses.",
+    "The Projectiles shot by the skill can hit the same enemy.",
+    "The skill's Shotgun Effect falloff coefficient is 70%.",
+    "Sentries placed by this skill gain 1 stack of buff every 1 s. Stacks up to 5 time(s)\\n -10 % interval for every 1 Sentry(ies) placed by this skill"]},
   Double_Thrusts:{checks:['thrustTrauma','thrustShadow'],pair:[186],lines:[
   "If the first thrust inflicts Trauma , the second thrust deals +30 % additional Trauma Damage",
   "If a Shadow 's first thrust inflicts Trauma , the Trauma inflicted by its second thrust will spread to nearby enemies",
@@ -343,6 +474,32 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
       parsed.effects.push({stat:'skill-cold-damage-conversion',operation:'set',unit:'percent',value:100,
         sourceDependency:"the skill's Physical Damage",sourceText:"Converts 100 % of the skill's Physical Damage to Cold Damage"});
   }
+  if((locale.sourceRecordKey==='Flame_Jet'||locale.sourceRecordKey==='Corrosive_Shot')&&options.combat?.terraCharges>0
+    &&(locale.sourceRecordKey==='Flame_Jet'||options.combat.corrosionOnTerra)){
+    const sourceText=profile.lines.find(l=>l.includes('26 % additional damage'));
+    if(sourceText)parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:26*options.combat.terraCharges,sourceText:'Terra Charge: '+sourceText});
+  }
+  if(locale.sourceRecordKey==='Flame_Jet'){
+    const omitted=[];
+    for(const [end,a,b] of [['min',17,110],['max',31,205]]){
+      const hits=parsed.effects.filter(e=>e.stat==='spell-fire-damage-'+end);
+      if(hits[0]?.value!==a||hits[1]?.value!==b||hits.length!==2)return;
+      omitted.push(hits[1]);
+    }
+    parsed.effects=parsed.effects.filter(e=>!omitted.includes(e)&&e.stat!=='flame-terra-duration'&&e.stat!=='persistent-fire-duration');
+  }
+  if(locale.sourceRecordKey==='Corrosion_Focus')
+    parsed.effects=parsed.effects.filter(e=>!['sealed-mana','skill-erosion-damage','skill-wilt-chance'].includes(e.stat));
+
+  if(locale.sourceRecordKey==='Thunder_Slash'){
+    const coefficients=parsed.effects.filter(e=>e.stat==='weapon-attack-damage-coefficient');
+    if(coefficients.length!==2||coefficients[0].value!==274||coefficients[1].value!==547)return;
+    parsed.effects=parsed.effects.filter(e=>e!==coefficients[1]);
+  }
+  if(locale.sourceRecordKey==='Ghost_Blade_Einherjar'){
+    parsed.effects.push({stat:'skill-erosion-damage-conversion',value:100,operation:'set',unit:'percent',
+      sourceDependency:"the skill's Physical Damage",sourceText:profile.lines.find(l=>l.startsWith('Converts 100 %'))});
+  }
   if(locale.sourceRecordKey==='Serpent_Beam'){
     if(!locale.detail.includes('Fires a Finisher Fire Beam at an enemy, dealing 403-672 Spell Physical Damage'))return;
     for(const [end,value] of [['min',403],['max',672]]){
@@ -396,7 +553,11 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     // actual overlap/order and a second added-damage effectiveness receipt.
     const omitted=pairs.map(pair=>pair[phase===1?0:1]);
     parsed.effects=parsed.effects.filter(e=>!omitted.includes(e));
-    mechanics.push({kind:'strike-route',field:profile.phaseField??'hitPhase',sourceText:pairs.flat().map(e=>e.sourceText).join('\n'),
+    const beam=['Icebound_Beam','Scorching_Beam'].includes(locale.sourceRecordKey);
+    mechanics.push({kind:'strike-route',field:profile.phaseField??'hitPhase',
+      ...(beam&&{primary:pairs.reduce((v,p)=>v+p[0].value/2,0),secondary:pairs.reduce((v,p)=>v+p[1].value/2,0),
+        maxStacks:parsed.effects.find(e=>e.stat==='max-channeled-stacks')?.value}),
+      sourceText:pairs.flat().map(e=>e.sourceText).join('\n'),
       sourceUrl:locale.sourceUrl,sourcePageSha256:locale.sourcePageSha256});
     if(phase===1)parsed.missingAddedDamageEffectiveness=true;
   }
@@ -413,9 +574,13 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
   const source={sourceText:[...lines].join('\n'),sourceUrl:locale.sourceUrl,sourcePageSha256:locale.sourcePageSha256};
   parsed.blockers=parsed.blockers.filter(b=>!lines.has(b.sourceText));
   parsed.effects=parsed.effects.filter(e=>!profile.lines.includes(e.sourceText)||e.stat==='skill-duration'
+    ||locale.sourceRecordKey==='Ghost_Blade_Einherjar'&&e.stat==='skill-erosion-damage-conversion'
     ||locale.sourceRecordKey==='Storm_Field'&&e.stat.startsWith('spell-lightning-damage-')
     ||locale.sourceRecordKey==='Blazing_Meteor'&&e.stat.startsWith('spell-fire-damage-')
     ||locale.sourceRecordKey==='Lightning_Shot'&&e.stat==='weapon-attack-damage-coefficient');
+  if(locale.sourceRecordKey==='Wilt_Spike'&&options.combat?.wiltBuff>0&&!options.linkedMechanics?.some(m=>m.kind==='wilt-replace')){
+    parsed.effects.push({stat:'skill-erosion-damage',operation:'more',unit:'percent',value:100*(1.03**options.combat.wiltBuff-1),sourceText:profile.lines[2]});
+  }
   if(profile.phaseField==='fangForm'&&options.combat?.fangBonus>0)
     parsed.effects.push({stat:'skill-damage',operation:'more',unit:'percent',value:8*options.combat.fangBonus,sourceText:profile.lines[1]});
   if(locale.sourceRecordKey==='Frost_Spike'&&options.combat){

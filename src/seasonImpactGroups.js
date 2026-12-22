@@ -1,3 +1,4 @@
+import {cardHelp} from './seasonLinkedHelp.js';
 import {SS14_EXTENSION_RULES} from './data/ss14ExtensionRules.generated.js';
 
 // All counts describe a single target and a single volley. A volley with
@@ -20,17 +21,19 @@ export function groupDamage(hits,falloff,hitChance,reasons,subsequent=1) {
 export function comboCycle(key,links,speed,reasons){
   const mod=k=>links.filter(m=>m.kind===k).reduce((total,m)=>total+m.value,0);
   const crescent=key==='Crescent_Slash';
-  if(!crescent&&key!=='Serpent_Beam'){
+  const spectral=key==='Spectral_Slash';
+  if(!crescent&&!spectral&&key!=='Serpent_Beam'){
     reasons.push('해당 스킬의 콤보 순서 미지원');
     return null;
   }
   const starter=(1+mod('starter-speed')/(100+speed))*(1+mod('starter-speed-more')/100);
-  const finish=(crescent?.6:.67)*(1+mod('finisher-speed-more')/100);
+  const finish=(crescent||spectral?.6:.67)*(1+mod('finisher-speed-more')/100);
   if(!(starter>0&&finish>0))reasons.push('콤보 공격 속도를 확인하세요.');
   const duration=(1+(crescent?1/.6:1))/starter+1/finish;
   const points=2*(1+mod('starter-points'));
   const more=links.filter(m=>m.kind==='finisher-hit-more').reduce((v,m)=>v*(1+m.value/100),1);
   const amp=1+points*(30+mod('finisher-amplification'))/100;
+  if(spectral)return {duration,points,finisher:127/406*amp*more};
   const single=mod('finisher-single');
   if(single&&points>=mod('combo-deterioration'))reasons.push('콤보 피니시가 추가 부여하는 악화 대미지 미지원');
   if(mod('beam-contacts')>0)reasons.push('추가 광선의 동일 대상 감쇠 미지원');
@@ -40,10 +43,117 @@ export function comboCycle(key,links,speed,reasons){
   return {duration,weight:crescent?1+(6*83+100*ratio)/502:2+ratio};
 }
 
-export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo}){
+// Weight isolated volleys by the number of channel steps. Self-Destruct
+// removes the caster's resources and never adds to damage dealt to the enemy.
+export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,unsupported}){
+  const get=kind=>links.find(m=>m.kind===kind)?.value;
+  const ice=get('ring-blade')!==undefined;
+  if(!ice&&get('immolate-stacks')===undefined)return null;
+  if(!route?.primary||!route.secondary||route.maxStacks!==5||!Number.isInteger(phase)){
+    reasons.push('광선의 본타·후속타 계수와 최대 중첩을 확인하세요.');
+    return null;
+  }
+  const ratio=route.secondary/route.primary;
+  if(phase===2&&(hitChance!==100||unsupported))
+    reasons.push('동시 적중은 적중률 100%이고 별도 플랫 대미지·행운 보정이 없을 때만 계산합니다.');
+  if(ice){
+    const n=get('ring-blade'),extra=get('ring-frozen');
+    if(phase===0&&(n||extra)||phase===1&&extra||phase===2&&!(n||extra))
+      reasons.push('선택한 광선·고드름 적중 형태와 입력한 횟수가 다릅니다.');
+    if(extra>casts*hitChance/100)reasons.push('동결 대상에 추가 발사한 횟수가 광선 적중 횟수를 초과했습니다.');
+    const blades=casts/route.maxStacks*groupDamage(n,65,hitChance,reasons)+extra;
+    return {blades,targetRate:phase===1?blades:casts+ratio*blades};
+  }
+  const explosions=casts*get('immolate-explosions')/get('immolate-stacks');
+  if(phase!==0&&!(explosions>0))reasons.push('폭발이 발생하는 채널링 중첩 수를 확인하세요.');
+  const first=get('immolate-order')===1;
+  const targetRate=phase===0?casts:phase===1?explosions:
+    casts+explosions*(first?ratio-.7:.3*ratio);
+  const self=cardHelp(763);
+  return {explosions,targetRate,self:{rate:explosions,baseRemoval:self.cost,increasePerStack:self.selfIncrease}};
+}
+
+export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo,critical,critDamage,increaseFactor,burstChargeSpeed}){
   if(!b)return rate;
   const mod=kind=>links.find(m=>m.kind===kind)?.value;
   const shotgun=(n,falloff,more)=>groupDamage(n,falloff,hitChance,reasons,more);
+  if(key==='Wilt_Spike'){
+    const wave=n=>shotgun(n,cardHelp(136).falloff);
+    return casts*(1+wave(b.wiltShadows))+(mod('wilt-shadow-rate')??0)*wave(mod('wilt-extra-shadows')??0);
+  }
+  if(key==='Corrosion_Focus'){
+    if(b.orbContacts>1+(mod('orb-extra')??0))reasons.push('실제 생성되는 침식 오브 수를 초과했습니다.');
+    if(b.orbFrequency>1/.15+1e-8)reasons.push('침식 오브의 0.15초 발동 간격을 초과했습니다.');
+    if(b.orbLimit&&b.orbFrequency>6.5/.1/50+1e-8)reasons.push('침식 오브의 기본 주입 회복량을 초과했습니다.');
+    return rate*shotgun(b.orbContacts,mod('orb-falloff'))*(1+(mod('orb-more')??0)/100);
+  }
+  if(key==='Flame_Jet'){
+    const fixed=mod('jet-taken')!==undefined;
+    const interval=.7*(1+(mod('bomb-interval')??0)/100)/(fixed?1:1+b.jetSpeed/100);
+    if(!(interval>0)||b.jetBombs>2+(mod('bomb-count')??0))reasons.push('화염탄 분출 간격과 수량을 확인하세요.');
+    if(b.jetBombs>1)reasons.push('여러 화염탄의 동일 대상 적중 감쇠 미확인');
+    if(fixed&&b.jetSplit)reasons.push('작은 연소 지면 보조는 분열을 허용하지 않습니다.');
+    if(b.jetBombs&&secondaryUnsupported)reasons.push('분출과 화염탄에 적용할 별도 플랫 대미지·행운 계수 미확인');
+    let bonus=1;
+    if(mod('bomb-burst')){
+      if(!(maxBurst>0&&burstChargeSpeed>0))reasons.push('화염탄에 소모할 매직 버스트 최대 중첩과 충전 속도를 확인하세요.');
+      else{
+        // Full charge is spent at the next eruption, never on each projectile.
+        const every=Math.max(1,Math.ceil(2/(interval*burstChargeSpeed)-1e-10));
+        bonus+=mod('bomb-burst')/100*maxBurst/every;
+      }
+    }
+    const bombs=b.jetBombs*(110+205)/(17+31)*(b.jetSplit?.5:1)*bonus;
+    return b.jetActive/100/interval*(b.jetEruption+bombs);
+  }
+  if(key==='Marked_Rain_of_Arrows'){
+    const channel=mod('rain-channel');
+    const doubled=mod('rain-double');
+    const chance=critical/100;
+    if(!Number.isFinite(chance)||!Number.isFinite(critDamage)||hitChance!==100)
+      reasons.push('표식 화살비의 첫 적중과 크리티컬 확률을 확인하세요. 적중률 100%만 지원합니다.');
+    if(secondaryUnsupported)reasons.push('표식 화살과 폭발 화살의 별도 플랫 대미지·행운 보정은 미지원입니다.');
+    if(mod('rain-true')>0&&!(chance>0))reasons.push('표식 폭파에는 크리티컬이 필요합니다.');
+    let arrows=shotgun(b.rainContacts,70);
+    if(doubled!==undefined){
+      if(doubled<b.rainContacts)reasons.push('수량 두 배일 때 적중 수가 기본 적중 수보다 적습니다.');
+      arrows+=(shotgun(doubled,70)-arrows)*chance;
+    }
+    const bonus=cardHelp(718).criticalTaken/100*(1+(mod('rain-mark')??0)/100);
+    const marked=1+chance*critDamage*bonus/(1+chance*(critDamage-1));
+    const extra=mod('rain-extra')??0;
+    if(extra&&!b.markedBefore)reasons.push('포커스의 추가 화살은 적중 전 표식이 있는 대상만 선택합니다.');
+    if(channel&&extra)reasons.push('채널링으로 변경되면 표식 화살을 발사하지 않습니다.');
+    const initial=channel?0:b.markedBefore?marked:1;
+    const groups=(mod('rain-original')??1)+extra;
+    return casts*groups*(initial+162/35*arrows*marked)*(1+(mod('rain-speed')??0)/100);
+  }
+  if(key==='Arrow_Einherjar'){
+    const limit=5+(mod('arrow-cap')??0);
+    const quantity=3+(b.arrowStacks===limit?(mod('arrow-full')??0):0);
+    if(b.arrowStacks>limit)reasons.push('화살의 영령 버프의 최대 중첩을 초과했습니다.');
+    if(b.arrowHits>quantity)reasons.push('대상에 닿는 화살이 현재 발사 수량을 초과했습니다.');
+    // Observed stacks already include deployment count and time since placement.
+    if((1+(mod('arrow-interval')??0))*(1-.1*b.deployedSentries)<=0)
+      reasons.push('화살의 영령 버프 획득 간격을 확인하세요.');
+    return rate*shotgun(b.arrowHits,70)*1.08**b.arrowStacks*(1+(mod('arrow-frequency')??0)/100);
+  }
+  if(key==='Ghost_Blade_Einherjar'){
+    const noBlast=mod('ghost-continuous')>0;
+    if(noBlast&&b.ghostOverlap!==0)reasons.push('폭발하지 않는 보조를 사용 중입니다. 유령 칼날만 선택하세요.');
+    if(!noBlast&&b.ghostOverlap===2)reasons.push('유령 칼날과 폭발의 중복 적중 감쇠 미확인');
+    if(noBlast&&mod('ghost-maximum'))reasons.push('멈추지 않는 연속 공격의 최대 카운팅 재시작 순서 미확인');
+    const max=Math.ceil(b.ghostChance/100);
+    // Use the observed rate of all throws, including the post-series delay.
+    // A forced maximum changes this throw only, never adds another throw.
+    const increment=.15*b.deployedSentries*(1+(mod('ghost-increment-more')??0)*b.deployedSentries/100);
+    const p=(mod('ghost-maximum')??0)/100;
+    const finish=(1+increment*max)*(b.ghostOverlap===1?185/93*(1+Math.min(mod('ghost-cap')??0,Math.floor(b.ghostChance))*(mod('ghost-explosion')??0)/100):1);
+    const extra=b.ghostChance/100;
+    const full=1+extra-max;
+    const other=max+increment*max*(max-1)/2;
+    return rate*((other*(1-p)+finish*(max*p+full))/(1+extra));
+  }
   if(key==='Thunder_Focus'){
     const cost=100+links.filter(m=>m.kind==='focus-threshold').reduce((n,m)=>n+m.value,0);
     if(!(cost>0)||rate>Math.min(b.focusAttacks,b.focusDistance*5/2/cost)+1e-8)
@@ -71,6 +181,17 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   }
   if(combo){
     if(b.comboChain!==1||hitChance!==100)reasons.push('콤보 전 타격이 같은 적에 적중하는 조건만 지원합니다.');
+    if(key==='Spectral_Slash'){
+      const replaced=mod('spectral-replace');
+      const allowed=replaced??(Math.min(4,combo.points)+(mod('spectral-extra')??0));
+      if(replaced&&mod('spectral-extra'))reasons.push('분신을 교체하면서 추가 분신을 생성하는 순서 미확인');
+      if(b.spectralContacts>allowed)reasons.push('각인된 대상에 닿는 분신 수가 생성 한도를 초과했습니다.');
+      if(!b.spectralMark&&b.spectralContacts>0&&!replaced)reasons.push('각인이 없는 적에게 분신을 적용할 수 없습니다.');
+      const mark=cardHelp(392);
+      // Starter 1 applies the mark after hitting. It is removed at the end.
+      const after=1+(b.spectralMark?mark.damageTaken:0)/100;
+      return casts*(1+after*(1+combo.finisher*((replaced?0:1)+shotgun(b.spectralContacts,70))))/3;
+    }
     return casts*combo.weight/3;
   }
   if(key==='Tidewell'){
@@ -131,6 +252,12 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     const repeats=mod('spark-repeat-hits')??0;
     if(Math.max(b.sparkHits,repeats)>1+Math.floor(duration/interval+1e-8))
       reasons.push('투사체 지속 시간과 적중 간격으로 가능한 횟수를 초과합니다.');
+    const chain=mod('spark-chain');
+    if(chain!==undefined){
+      if(chain>Math.floor(duration*mod('spark-chain-rate')+1e-8))reasons.push('번개 사슬 횟수가 투사체 지속 시간을 초과합니다.');
+      if(chain&&(secondaryUnsupported||mod('spark-chance')>0))reasons.push('추가 투사체와 번개 사슬의 보정·중복 적중 미지원');
+      return casts*(b.sparkHits+chain*mod('spark-chain-base')/((43+810)/2));
+    }
     // The newly generated projectile cannot generate a third projectile.
     return casts*(b.sparkHits+repeats*(mod('spark-chance')??0)/100);
   }
@@ -161,12 +288,31 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
       reasons.push('파동이 참조할 폭발이 여러 개거나 불확실하면 대미지 계산 미지원');
     return casts*(shotgun(n,coefficient,more)+pulse/100);
   }
+  if(key==='Inexhaustible_Barrage'&&mod('carpet-rate')!==undefined){
+    // Observed contacts already incorporate missed waves and the shorter
+    // interval. Equal-weight projectiles only need their mean wave index.
+    if(!(increaseFactor>0)||!Number.isFinite(mod('carpet-average')))
+      reasons.push('탄막의 적중별 웨이브 증가 횟수와 증가 대미지를 확인하세요.');
+    return rate*(1+mod('carpet-average')*mod('carpet-rate')/100/increaseFactor);
+  }
   if(key==='Blizzard'){
-    const waves=3+(mod('extra-waves')??0);
+    const empower=mod('blizzard-empower');
+    const waves=empower!==undefined?1:3+(mod('extra-waves')??0);
     if(b.icicleWaves>waves)reasons.push('대상에 닿은 눈보라 횟수가 총 웨이브 수를 초과합니다.');
     if(b.icicleWaves>1&&b.blizzardDebuff===0&&hitChance!==100)reasons.push('눈보라 첫 디버프의 적용 순서 미지원');
+    if(mod('carpet-rate')!==undefined){
+      const first=mod('carpet-first');
+      if(first+b.icicleWaves>waves+1)reasons.push('눈보라의 증가 횟수와 적중 웨이브 수를 확인하세요.');
+      if(!(increaseFactor>0))reasons.push('웨이브에 적용할 증가 대미지 합계 미확인');
+      let equivalent=0;
+      for(let i=0;i<b.icicleWaves;i++){
+        const taken=(b.blizzardDebuff||i>0)?1+.1*(1+(empower??0)/100):1;
+        equivalent+=taken*(1+(i+first)*mod('carpet-rate')/100/increaseFactor);
+      }
+      return casts*equivalent;
+    }
     // Only waves after the first benefit when the target starts without the debuff.
-    return casts*(b.icicleWaves+.1*Math.max(0,b.icicleWaves-(b.blizzardDebuff?0:1)));
+    return casts*(b.icicleWaves+.1*(1+(empower??0)/100)*Math.max(0,b.icicleWaves-(b.blizzardDebuff?0:1)));
   }
   if(key==='Fallen_Star'){
     const waves=mod('starfall-waves')??0;

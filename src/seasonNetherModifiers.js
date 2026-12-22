@@ -67,8 +67,8 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   // Project actual selected SS14 buffs, retaining unresolved clauses on the row.
   for(const [index,slot] of slots.entries()) {
     const card=SS14_CARDS_EN.records[slot?.skillId];
-    const magus=/^Summon_(?:Frost|Thunder|Rock|Fire)_Magus$/u.test(card?.sourceRecordKey)&&card.season==='SS14';
-    const focus=['Ice_Focus','Thunder_Focus','Acuteness_Focus'].includes(card?.sourceRecordKey)&&card.season==='SS14';
+    const magus=/^Summon_(?:Frost|Thunder|Rock|Fire|Erosion)_Magus$/u.test(card?.sourceRecordKey)&&card.season==='SS14';
+    const focus=['Ice_Focus','Thunder_Focus','Acuteness_Focus','Corrosion_Focus','Flame_Focus'].includes(card?.sourceRecordKey)&&card.season==='SS14';
     const reserveOnly=magus||focus;
     if(!card||!reserveOnly&&!card.tags?.some(t=>['Aura','Warcry'].includes(t)))continue;
     const aura=card.tags.includes('Aura'),stat=aura?'aura_effect':'warcry_effect';
@@ -112,7 +112,11 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     for(const [supportIndex,support] of (slot.supports??[]).entries()) {
       if(!support?.supportId)continue;
       const linked=inspectSeasonSupport({...support,level:support.level+levelBonus(null,index,true)},{rowIndex:index,supportIndex,isTarget:true,binding:build.ss14Inputs?.supports?.[`${index}:${supportIndex}`],build});
-      if(magus)originBonuses.push(...(linked.mechanics??[]).filter(m=>m.kind==='magus-origin'));
+      if(magus)for(const m of linked.mechanics??[]){
+        if(m.kind==='magus-origin')originBonuses.push(m);
+        if(m.kind==='erosion-origin'||m.kind==='magus-erosion'||m.kind==='magus-convert'||m.kind==='magus-map')
+          row.mechanics.push(m);
+      }
       if(focus)focusBonuses.push(...(linked.mechanics??[]).filter(m=>m.kind==='focus-buff'||m.kind==='focus-speed'||m.kind==='focus-consumption'||m.kind==='ice-focus-dot'));
       const deferredEffect=row.inactiveAura&&(linked.levelUnavailable||linked.sealConversionUnresolved)&&supportIndex<slot.unlockedSupportCount
         &&supportFitsSocket(support.supportId,card,index,supportIndex);
@@ -128,11 +132,18 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     }
     if(!active){row.inactive.push({reason:'버프 미적용 상태'});continue;}
     if(focus){
-      const m=resolvedText.match(/Activates Focus and gains a buff:\n([\d.]+) % additional (Cold|Lightning|Physical) Damage\n/u);
-      if(!m||m[2]!== (card.sourceRecordKey==='Ice_Focus'?'Cold':card.sourceRecordKey==='Acuteness_Focus'?'Physical':'Lightning'))fail(row,'주입의 원소 대미지 효과 미지원');
+      const m=resolvedText.match(/Activates Focus and gains a buff:\n\+?([\d.]+) % additional (Cold|Lightning|Physical|Fire|Erosion) Damage\n/u);
+      if(!m||m[2]!== (card.sourceRecordKey==='Ice_Focus'?'Cold':card.sourceRecordKey==='Acuteness_Focus'?'Physical':card.sourceRecordKey==='Corrosion_Focus'?'Erosion':card.sourceRecordKey==='Flame_Focus'?'Fire':'Lightning'))fail(row,'주입의 원소 대미지 효과 미지원');
       else {
         const sum=kind=>focusBonuses.filter(x=>x.kind===kind).reduce((n,x)=>n+x.value,0);
         push(row,m[2].toLowerCase()+'_damage',Number(m[1])*(1+sum('focus-buff')/100),'more',m[0]);
+        if(['Corrosion_Focus','Flame_Focus'].includes(card.sourceRecordKey)){
+          const source=resolvedText.match(/^Adds ([\d.]+) - ([\d.]+) Base (Wilt|Ignite) Damage$/mu);
+          const expected=card.sourceRecordKey==='Flame_Focus'?'Ignite':'Wilt';
+          if(source?.[3]!==expected)fail(row,'주입의 기본 상태 이상 대미지 원문을 확인하세요.');
+          else row.mechanics.push({kind:'focus-ailment',ailment:expected.toLowerCase(),
+            value:(Number(source[1])+Number(source[2]))/2*(1+sum('focus-buff')/100),sourceText:source[0],receipt:card});
+        }
         if(resolvedText.includes('Gains 30 Focus Pts')&&resolvedText.includes('consumes 45 Focus Pts')
           &&resolvedText.includes('Focus Pts gained, up to +200%'))
           row.mechanics.push({kind:'focus-points',perHit:30*(1+Math.min(200,sum('focus-speed'))/100),
@@ -143,7 +154,17 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     }
     if(magus&&build.ss14Inputs?.dps?.skills?.[index]?.minionCount>0){
       const scale=1+originBonuses.reduce((sum,m)=>sum+m.value,0)/100;
-      if(card.sourceRecordKey==='Summon_Thunder_Magus'){
+      if(card.sourceRecordKey==='Summon_Erosion_Magus'){
+        const b=build.ss14Inputs.dps.skills[index];
+        const origin=row.mechanics.find(m=>m.kind==='erosion-origin');
+        if(origin)push(row,'erosion_damage',origin.value*scale,'more',origin.sourceText);
+        const grass=SS14_CARDS_EN.records['skills-tlidb-com-cn-bleak-grass'];
+        if(b.erosionStacks>0){
+          const stacks=grass?.detail.match(/Stage 3 or higher, enemies take \+([\d.]+) % additional Erosion Damage \(multiplies\) for 2 s after being hit by the skill. Stacks up to 4 time\(s\)/u);
+          if(grass?.season!=='SS14'||!stacks||b.growth<300||b.erosionStacks>4)fail(row,'시든 풀무리 중첩과 성장 단계를 확인하세요.');
+          else push(row,'enemy_erosion_damage_taken',100*((1+Number(stacks[1])/100)**b.erosionStacks-1),'more',stacks[0]);
+        }
+      }else if(card.sourceRecordKey==='Summon_Thunder_Magus'){
         const m=resolvedText.match(/^Gains Origin of Thunder: \+([\d.]+) % additional Attack and Cast Speed and ([\d.]+) % additional damage to the summoner$/mu);
         if(!m)fail(row,'번개 마령의 근원 효과 미지원');
         else{
