@@ -46,7 +46,8 @@ export async function encodeBuildCode(document) {
 
 export async function decodeBuildCode(raw) {
   if (typeof raw !== 'string' || raw.length > maxCodeChars) throw new Error('빌드 코드 길이를 확인하세요.');
-  const text = raw.trim();
+  let text = raw.trim();
+  if(text.startsWith(publicPlanner+shareFragment))text=text.slice((publicPlanner+shareFragment).length);
   if (!text.startsWith(prefix)) throw new Error('TOB14-1. 으로 시작하는 빌드 코드를 붙여넣으세요.');
   try {
     const encoded = text.slice(prefix.length);

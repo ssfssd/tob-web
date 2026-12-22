@@ -1,0 +1,232 @@
+import {FARM_LIMITS, farmClusters, farmTargets, farmTarget, farmItems, farmItem, farmPet,
+  farmPoint, farmCost, previewFarmNodes, dropResults, dropDetails} from './seasonFarming.js';
+import {farmScreen, farmSlotTitle, farmSlotType, farmSlotValue, farmSlots, farmTabs, farmSearchKey} from './seasonFarmEditor.js';
+import {encodeFarmCode, miniChartLink} from './seasonFarmCode.js';
+import {ss14PactIcons} from './data/ss14PactIndex.generated.js';
+
+const unique=arr=>[...new Set(arr)];
+const stateLabel=value=>['미확인','미적용','일부 적용','전체 적용'][value+1];
+const farmStatus=row=>row?stateLabel(row.status):'빈 칸';
+const cost=({star,main})=>`스타 ${star}/${FARM_LIMITS.star} · 메인 ${main}/${FARM_LIMITS.main}`;
+const kinds=['하위 노드','중위 노드','대형 노드'];
+const clusterShort=name=>name.replace(/재능 별무리/u,'').trim();
+function viewTools({esc,button,icon}){
+  const action=(text,key,attrs='')=>button(text,'farm-'+key,attrs);
+  const select=(text,key,value,options)=>`<label>${esc(text)}<select data-farm-select="${key}" data-role="farm-${key}">${options.map(o=>{
+    const [id,label]=Array.isArray(o)?o:[o,o];
+    return `<option value="${esc(id)}"${id===value?' selected':''}>${esc(label)}</option>`;
+  }).join('')}</select></label>`;
+  const search=(what,key,query)=>`<input type="search" aria-label="${what}" placeholder="${what}" data-role="farm-${key}-query" data-farm-input="search" value="${esc(query)}">`;
+  const filter=text=>`data-farm-key="${esc(farmSearchKey(text))}"`;
+  const empty='<p class="farm-empty" data-farm-empty hidden>일치하는 항목이 없습니다.</p>';
+  const lines=values=>`<ul class="farm-lines">${values.map(v=>`<li>${esc(v)}</li>`).join('')}</ul>`;
+  return {esc,icon,button,action,select,search,filter,lines,empty};
+}
+
+function petView(a,v){
+  const {f,ui,target,petSlot,petId,pet,rank,query}=a;
+  const {esc,action,select,search,filter,empty}=v;
+  const group=farmTargets.filter(t=>t.play===target.play);
+  const drops=group.filter(t=>t.branch===target.branch);
+  const rows=dropResults(target.id);
+  const portrait=p=>`<span class="farm-portrait" aria-hidden="true"><img src="${esc(ss14PactIcons[p.name])}" alt=""></span>`;
+  const active=rows.find(r=>r.pet.id===pet);
+  const used=f.pets.findIndex(([id])=>id===pet);
+  const conflict=used>=0&&used!==petSlot;
+  const same=petId===pet&&rank===a.petRank;
+  const selected=f.pets.map(([id,level],i)=>{
+    const p=farmPet(id),row=rows.find(r=>r.pet.id===id);
+    return action(`<small>드롭 정령 ${i+1}</small><strong>${p?esc(p.name)+' · '+level+'단계':'＋'}</strong>${p?`<span class="farm-status-${row.status}">${farmStatus(row)}</span>`:''}`,'pet-slot',
+      `data-id="${i}" data-role="farm-pet-slot-${i}" aria-pressed="${i===petSlot}"`);
+  }).join('');
+  const filters=[['all','전체',()=>true],['rec','추천',r=>r.recommended],...[2,1,0,-1].map(x=>[String(x),stateLabel(x),r=>r.status===x])];
+  const current=filters.find(x=>x[0]===ui.filter)??filters[0];
+  const filterButtons=filters.map(([key,label,match])=>action(esc(label)+' '+rows.filter(match).length,'filter',
+    `data-role="farm-filter-${key}" data-key="${key}" aria-pressed="${key===current[0]}"`)).join('');
+  const list=rows.filter(current[2]).map(r=>{
+    const p=r.pet,details=dropDetails(r,rank);
+    return action(`${portrait(p)}<span><strong>${esc(p.name)}</strong><small class="farm-status-${r.status}">${farmStatus(r)}${r.recommended?' · 추천':''}</small></span>`,'pet',
+      `data-id="${p.id}" aria-pressed="${p.id===pet}" ${filter([p.name,p.xdName,...details.map(d=>d.effect)].join(' '))}`);
+  }).join('');
+  const effects=dropDetails(active,rank);
+  const details=effects.length?`<ul class="farm-drop-effects">${effects.map(({effect,applies})=>
+    `<li class="${applies?'applies':'misses'}"><span>${applies?'적용':'미적용'}</span>${esc(effect)}</li>`).join('')}</ul>`:
+    '<p>공식 드롭 조회에 이 정령의 효과가 없습니다.</p>';
+  return `<div class="farm-choices">${select('게임 콘텐츠','play',target.play,unique(farmTargets.map(t=>t.play)))}
+    ${select('콘텐츠 구분','branch',target.branch,unique(group.map(t=>t.branch)))}
+    ${select('드롭 대상','loot',target.id,drops.map(t=>[t.id,t.loot]))}
+    <a class="farm-ref" href="https://torchlight.xd.com/pacts/#/play/${esc(target.id)}" target="_blank" rel="noopener noreferrer">공식 드롭 조회 ↗</a></div>
+    <div class="farm-slots">${selected}</div>
+    <div class="farm-columns"><div class="farm-catalog"><div class="farm-search">${search('정령 이름·효과 검색','pet',query)}</div>
+      <div class="farm-filters">${filterButtons}</div>
+      <div class="farm-list farm-pets" data-farm-scroll="pets-${current[0]}-${esc(target.id)}">${list}${empty}</div></div>
+      <section class="farm-inspector" tabindex="-1" data-role="farm-pet-detail" aria-label="정령 드롭 효과">
+        <small>${esc(target.branch)} · ${esc(target.loot)}&ensp; / &ensp;드롭 정령 ${petSlot+1}</small>
+        <h2>${portrait(active.pet)}${esc(active.pet.name)}</h2>
+        ${active.pet.xdName&&active.pet.xdName!==active.pet.name?`<small>공식 조회명 · ${esc(active.pet.xdName)}</small>`:''}
+        ${select('승급 단계','rank',rank,Array.from({length:6},(_,i)=>[i+1,(i+1)+'단계']))}
+        ${details}
+        <div class="farm-apply">${action(conflict?'정령 '+(used+1)+'에 배치됨':same?'배치됨':petId===pet?'승급 반영':'정령 배치','contract',
+          'class="farm-primary"'+(conflict||same?' disabled':''))}
+          ${petId?action('배치 해제','release'):''}</div>
+      </section></div>`;
+}
+
+function gearView(a,v){
+  const {f,slot,gearId,gear,query}=a;
+  const {esc,action,search,filter,lines,empty}=v;
+  const equipped=farmItem(gearId), candidate=farmItem(gear);
+  const taken=gear&&gear!==gearId&&f.compasses.includes(gear);
+  const slots=farmSlots.map((k,i)=>{
+    const item=farmItem(farmSlotValue(f,k));
+    return action(`<small>${farmSlotTitle(k)}</small><strong>${item?esc(item.name):'＋'}</strong>`,'slot',
+      `data-id="${i}" data-role="farm-gear-slot-${i}" aria-pressed="${k===slot}"`);
+  }).join('');
+  const list=farmItems.filter(item=>item.type===farmSlotType(slot)).map(item=>{
+    const at=f.compasses.indexOf(item.id);
+    const hint=item.id===gearId?'장착 중':at>=0?'나침반 '+(at+1):'';
+    return action(`<strong>${esc(item.name)}${hint?`<em>${hint}</em>`:''}</strong><small>${esc(item.effects[0])}</small>`,'gear',
+      `data-id="${item.id}" aria-pressed="${gear===item.id}" ${filter([item.name,...item.effects].join(' '))}`);
+  }).join('');
+  const card=item=>item?`<h2>${esc(item.name)}</h2>${lines(item.effects)}`:'<p>빈 칸</p>';
+  return `<div class="farm-slots farm-gear-slots">${slots}</div>
+    <div class="farm-columns"><div class="farm-catalog">
+      ${search('이름·옵션 검색','gear',query)}
+      <div class="farm-list farm-gear" data-farm-scroll="gear-${slot}">${list}${empty}</div></div>
+      <section class="farm-inspector" tabindex="-1" data-role="farm-gear-detail" aria-label="파밍 장비 비교">
+        <small>${farmSlotTitle(slot)} · 현재</small>${card(equipped)}
+        ${gear!==gearId?`<hr><small>교체 후</small>${card(candidate)}`:''}
+        <div class="farm-apply">${gear!==gearId?action(taken?'다른 칸에 장착됨':'장착','equip','class="farm-primary"'+(taken?' disabled':'')):''}
+        ${gearId?action('장착 해제','unequip'):''}</div>
+      </section></div>`;
+}
+
+export function farmChartGeometry(cluster){
+  const {points}=cluster;
+  const x=points.map(p=>p.x), y=points.map(p=>p.y);
+  const minX=Math.min(...x), minY=Math.min(...y);
+  let distance=Infinity;
+  for(const a of points)for(const b of points){
+    if(a!==b)distance=Math.min(distance,Math.hypot(a.x-b.x,a.y-b.y));
+  }
+  const scale=Math.max(0.39,38/distance);
+  const width=Math.ceil((Math.max(...x)-minX)*scale)+56;
+  const height=Math.ceil((Math.max(...y)-minY)*scale)+56;
+  const position=p=>({x:Math.round((p.x-minX)*scale)+28,y:Math.round((p.y-minY)*scale)+28});
+  return {width,height,position};
+}
+function chart(a,preview,v){
+  const {cluster,ui,f}=a;
+  const {action,esc}=v;
+  const {width,height,position}=farmChartGeometry(cluster);
+  const active=p=>p.id%100===0||f.nodes.includes(p.id);
+  const changed=p=>preview?.add.includes(p.id)||preview?.remove.includes(p.id);
+  const lines=cluster.points.map(n=>n.parents.map(id=>{
+    const p=farmPoint(id),from=position(p),to=position(n);
+    const state=changed(n)&&(active(p)||changed(p))?'preview':active(n)&&active(p)?'on':'';
+    return `<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" class="${state}"/>`;
+  }).join('')).join('');
+  const dots=cluster.points.map(p=>{
+    const {x,y}=position(p);
+    const style=`style="left:${x}px;top:${y}px"`;
+    if(p.id%100===0)return `<span class="farm-root" aria-label="시작 노드" ${style}>✦</span>`;
+    const kind=kinds.includes(p.kind)?kinds.indexOf(p.kind):2;
+    const state=preview?.add.includes(p.id)?'plus':preview?.remove.includes(p.id)?'minus':active(p)?'on':'';
+    const label=esc(p.kind)+' '+(p.id%100)+(active(p)?' · 배분됨':'');
+    return action(p.id%100,'point',`class="farm-node kind-${kind} ${state}" ${style} data-id="${p.id}" aria-pressed="${ui.point===p.id}" aria-label="${label}" title="${esc(p.effects.join(' · '))}"`);
+  }).join('');
+  return `<div class="farm-chart" data-farm-scroll="chart-${cluster.id}" tabindex="0" aria-label="${esc(cluster.name)} 연결도">
+    <div class="farm-sky" style="width:${width}px;height:${height}px">
+      <svg aria-hidden="true" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${lines}</svg>${dots}</div></div>`;
+}
+function treeView(a,v){
+  const {f,ui,cluster,query}=a;
+  const {esc,action,select,search,filter,lines,empty}=v;
+  const assigned=c=>c.points.filter(p=>f.nodes.includes(p.id));
+  const groups=farmClusters.map(c=>[c.id,c.name+(assigned(c).length?' · '+assigned(c).length:'')]);
+  const allocated=assigned(cluster);
+  const chosen=farmPoint(ui.point);
+  const preview=ui.clear||chosen?previewFarmNodes(f,ui.clear?cluster.id*100:chosen.id,{clear:ui.clear}):null;
+  const collect=(ids,source)=>{
+    const counts=new Map();
+    for(const id of ids)for(const effect of farmPoint(id).effects)counts.set(effect,(counts.get(effect)??0)+1);
+    return `<details class="farm-collected"><summary>${esc(source)} ${ids.length}</summary>${lines([...counts].map(([s,n])=>s+(n>1?' × '+n:'')))}</details>`;
+  };
+  const previewBody=()=>{
+    const adding=preview.add.length>0;
+    const delta=adding?preview.add:preview.remove;
+    const other=delta.filter(id=>id!==chosen?.id);
+    return `<h2>${ui.clear?'별무리 회수':esc(chosen.kind)+' '+chosen.id%100}</h2>
+      ${chosen?lines(chosen.effects):''}
+      ${other.length?collect(other,adding?'함께 배분':'함께 회수'):''}
+      <p class="${preview.over?'farm-shortage':'farm-price'}">${cost(preview)}</p>
+      <div class="farm-apply">${action(preview.over?'포인트 부족':delta.length+'개 '+(adding?'배분':'회수'),'apply-node',
+        'class="farm-primary"'+(preview.over||!delta.length?' disabled':''))}${action('취소','cancel-node')}</div>`;
+  };
+  const list=ui.treeList?`${search('이 별무리 재능 검색','tree',query)}
+    <div class="farm-list farm-nodes" data-farm-scroll="tree-${cluster.id}">${cluster.points.filter(p=>p.id%100).map(p=>
+      action(`<strong>${esc(p.kind)} ${p.id%100}${f.nodes.includes(p.id)?' · 배분됨':''}</strong><small>${esc(p.effects.join(' · '))}</small>`,
+        'point',`data-id="${p.id}" aria-pressed="${ui.point===p.id}" ${filter([p.kind,p.id%100,...p.effects].join(' '))}`)).join('')}${empty}</div>`:'';
+  return `<div class="farm-choices farm-tree-menu">${select('별무리','cluster',cluster.id,groups)}
+    <div class="farm-filters">${action('재능판','mode',`data-key="chart" aria-pressed="${!ui.treeList}"`)}${action('목록·검색','mode',`data-key="list" aria-pressed="${!!ui.treeList}"`)}</div>
+    <strong>${cost(farmCost(f.nodes))}</strong></div>
+    <div class="farm-columns"><div class="farm-catalog">${list||chart(a,preview,v)}</div>
+      <section class="farm-inspector" tabindex="-1" data-role="farm-node-detail" aria-label="재능 배분">
+        <small>${esc(cluster.name)} · ${allocated.length}/${cluster.points.length-1}</small>
+        ${preview?previewBody():'<p>재능을 선택하면 필요한 경로와 포인트가 표시됩니다.</p>'}
+        ${cluster.unlock?`<small>${esc(cluster.unlock)}</small>`:''}
+        ${allocated.length?collect(allocated.map(p=>p.id),'이 별무리 효과'):''}
+        ${f.nodes.length?collect(f.nodes,'전체 배분 효과'):''}
+        ${allocated.length&&!ui.clear?action('이 별무리 회수','reset-cluster'):''}
+      </section></div>`;
+}
+
+function layoutSummary(f,v,showNumber=false){
+  const {esc}=v;
+  const counts=farmClusters.map(c=>[clusterShort(c.name),c.points.filter(p=>f.nodes.includes(p.id)).length]).filter(([,n])=>n);
+  const target=farmTarget(f.target);
+  const drops=f.pets.flatMap(([id,rank],i)=>id?[(i+1)+'번 '+farmPet(id).name+' '+rank+'단계']:[]);
+  return `<dl class="farm-summary"><dt>이계 재능</dt><dd>${cost(farmCost(f.nodes))}
+    ${counts.length?`<br>${esc(counts.map(([name,n])=>name+' '+n).join(' · '))}`:''}</dd>
+    <dt>나침반·탐침</dt><dd>${esc(farmSlots.map(slot=>farmItem(farmSlotValue(f,slot))?.name).filter(Boolean).join(' · ')||'빈 칸')}</dd>
+    <dt>드롭 정령</dt><dd>${esc(drops.join(' · ')||'빈 칸')}</dd>
+    ${target?`<dt>드롭 대상</dt><dd>${esc([target.play,target.branch,target.loot].join(' · '))}</dd>`:''}
+    ${showNumber&&f.gameCode?`<dt>게임 번호</dt><dd>${esc(f.gameCode)}</dd>`:''}</dl>`;
+}
+function codeView({f,ui},v){
+  const {esc,action}=v;
+  const p=ui.preview;
+  const field=(label,key,value)=>`<div class="farm-copy-row"><label>${label}<input readonly spellcheck="false" data-farm-export="${key}" value="${esc(value)}"></label>
+    ${action('복사','copy',`data-key="${key}" aria-label="${label} 복사"`)}</div>`;
+  const link=miniChartLink(f);
+  return `<div class="farm-columns farm-codes">
+    <section class="farm-inspector"><h2>불러오기</h2>
+      <label>파밍 코드 또는 배치 링크<textarea data-role="farm-paste" data-farm-input="paste" spellcheck="false" maxlength="512000" placeholder="인게임 번호 · TOB 파밍 코드 · 미니토치 배치 링크">${esc(ui.paste??'')}</textarea></label>
+      <small>인게임 번호만 연결하면 현재 배치가 유지됩니다.</small>
+      ${action('코드 확인','preview')}
+      ${p?`<section data-role="farm-preview" tabindex="-1"><h3>${esc(p.label)}</h3>
+        ${p.note?`<p>${esc(p.note)}</p>`:''}
+        ${p.link?`<a class="farm-ref" target="_blank" rel="noreferrer noopener" href="${esc(p.link)}">공유 글 열기 ↗</a>`:''}
+        ${p.value?layoutSummary(p.value,v,true)+action(p.reference?'번호만 연결':'이 배치 적용','import','class="farm-primary"'):''}</section>`:''}
+      ${ui.notice?`<p role="status" data-role="farm-notice">${esc(ui.notice)}</p>`:''}
+    </section>
+    <section class="farm-inspector" data-role="farm-export" tabindex="-1"><h2>현재 파밍 빌드</h2>
+      ${layoutSummary(f,v)}
+      ${f.gameCode?field('인게임 파밍 번호','game',f.gameCode)+action('번호 연결 해제','unlink'):''}
+      ${field('TOB 파밍 코드','farm',encodeFarmCode(f))}
+      ${link?field('미니토치 배치 링크','chart',link):'<small>시즌 나침반은 TOB 파밍 코드로 공유할 수 있습니다.</small>'}
+      <p role="status" data-farm-copy-result></p>
+      ${v.button('캐릭터와 함께 공유','share')}
+    </section></div>`;
+}
+
+export function renderFarmView(s,tools){
+  const a=farmScreen(s),v=viewTools(tools);
+  const {esc,action}=v;
+  const nav=farmTabs.map(([key,title])=>action(title,'tab',
+    `data-key="${key}" data-role="farm-tab-${key}" aria-pressed="${key===a.tab}"`)).join('');
+  return `<div class="ss-farm"><div class="farm-toolbar"><nav aria-label="파밍 편집">${nav}</nav>
+    ${action('사본 저장','save-copy','aria-label="파밍 빌드 사본 저장"')}</div>
+    ${a.ui.error?`<p class="farm-shortage" role="alert" data-role="farm-error" tabindex="-1">${esc(a.ui.error)}</p>`:''}
+    ${({tree:treeView,drops:petView,gear:gearView,codes:codeView})[a.tab](a,v)}</div>`;
+}

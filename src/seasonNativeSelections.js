@@ -3,7 +3,8 @@ import { SS14_COMPONENTS } from "./data/ss14Components.generated.js";
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { TALENT_SUBTREE_SLUGS_BY_GOD } from './talentBoardModel.js';
 import { SS14_SPIRIT_NAMES } from "./data/ss14SpiritNames.generated.js";
-import { getCatalogItems, findItemById } from "./catalog.js";
+import { ss14DropNames, ss14PactIcons } from './data/ss14PactIndex.generated.js';
+import { getCatalogItems } from "./catalog.js";
 import { createDefaultSkillState, getSkillEnergyUsage } from "./skillRuntimeModel.js";
 import { rebindSeasonSkillInputs } from './seasonSkillInputs.js';
 import { clearTheaElixirTiming } from './seasonTheaEvents.js';
@@ -63,6 +64,8 @@ export function setSeasonCoreTalent(board,node,value) {
   const keep=(board.coreTalentIds??[]).filter(id=>id!==node.id && (!value||!sameSlot(id)));
   board.coreTalentIds=value?[...keep,node.id]:keep;
 }
+const dropNames=new Set(ss14DropNames);
+export const seasonSpiritIcon=id=>ss14PactIcons[SS14_SPIRIT_NAMES[id]?.name];
 export function seasonSpiritOptions() {
   return SS14_COMPONENTS.spiritIdentities.flatMap(identity => {
     const page = SS14_COMPONENTS.pages[`https://tlidb.com/en/${identity.id}`];
@@ -70,7 +73,7 @@ export function seasonSpiritOptions() {
     if (!verified(page) || !verified(korean)) return [];
     const label = SS14_SPIRIT_NAMES[identity.catalogId];
     if ((label?.structurePageSha256 ?? label?.sourcePageSha256) !== korean.sourcePageSha256) return [];
-    const drop = findItemById(identity.catalogId)?.tags?.some(t=>['掉落','드롭'].includes(t));
+    const drop=dropNames.has(label.name);
     return [{ id: identity.catalogId, aliases: [identity.id, ...identity.aliases], name: ko(label.name), levels: page.parsed.levelAffixes.map(row => row.level), page, korean, drop }];
   });
 }

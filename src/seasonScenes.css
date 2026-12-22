@@ -613,6 +613,10 @@ label[data-elixir-input][hidden] { display: none !important; }
   .build-overview .skill-chain>button {flex:0 1 128px}
   .build-overview .skill-chain .chain-supports {align-items:center}
 }
+@media (max-width:600px) {
+  .season-native .skill-overview .skill-chain>button {flex:1 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+  .season-native .skill-overview .skill-chain>button span {min-width:0;white-space:normal;overflow-wrap:anywhere}
+}
 .combat-custom-options summary {cursor:pointer}
 .combat-custom-options[open] summary {margin-bottom:8px}
 .combat-custom-options textarea {display:block;width:100%;box-sizing:border-box;resize:vertical;padding:10px;background:#191a1c;color:inherit;border:1px solid #414246;border-radius:4px;font:inherit}

@@ -1,8 +1,9 @@
 import { RUNTIME_CATALOG } from './data/runtimeCatalog.generated.js';
 import { talentTreeIcon } from './ingameUiAssets.js';
 import {renderPrismEditor} from './seasonPrismEditor.js';
+import {farmPet} from './seasonFarming.js';
+import {ss14PactIcons} from './data/ss14PactIndex.generated.js';
 import {mirroredTalentCells,renderInverseEditor} from './seasonInverseEditor.js';
-import { pactPointStyle, renderPactConnections } from './ingameLayout.js';
 import { talentPanelGroups, seasonTalentBoards, seasonTalentNodes, seasonSpiritOptions, selectedSeasonSpirit } from './seasonNativeSelections.js';
 import { hasRevelation, revelationBoardOptions, revelationNodeOptions } from './seasonTheaRevelation.js';
 import { SS14_DESTINY } from './data/ss14Destiny.generated.js';
@@ -11,6 +12,35 @@ import { ringArt } from './data/ss14RingArt.generated.js';
 import { SPIRIT_PICKER_GROUPS, spiritPickerEntry, spiritPickerMatches } from './seasonSpiritPicker.js';
 import { editSeasonWorkspace } from './seasonWorkspace.js';
 import { newSeasonTalentAllocationIssue } from './seasonAllocation.js';
+
+// SS14 uses the same coordinates for the links and the hit targets. The
+// legacy wheel has too little room between the outer and Fate sockets.
+const contractPoints = [
+  [352,274], [440,365], [315,456], [236,473], [154,493], [160,400],
+  [174,316], [200,232], [262,170], [331,119], [409,73], [333,367],
+];
+export function contractPoint(branch,index) {
+  const [x,y]=contractPoints[index+2];
+  const a=branch*Math.PI*2/3;
+  return [500+(x-500)*Math.cos(a)-(y-400)*Math.sin(a),
+    400+(x-500)*Math.sin(a)+(y-400)*Math.cos(a)].map(v=>Math.round(v*100)/100);
+}
+function pactPointStyle(branch,index) {
+  const [x,y]=contractPoint(branch,index);
+  return 'left:'+x/10+'%;top:'+y/8+'%';
+}
+function renderPactConnections(slots,option) {
+  const lines=[0,1,2].map(j=>{
+    const opt=option(j);
+    const indices=[-1,0,1,2,3,4,5,6,7,8,...(opt?[-2]:[]),...(opt&&!opt.drop?[9]:[])];
+    const keys=['',...ringOrder,'outer','undetermined'];
+    return indices.slice(1).map((index,i)=>{
+      const on=opt&&pactNodeActive(slots[j],keys[i+1])&&(index!==9||validFateLayout(slots[j]?.undeterminedFate));
+      return `<path class="ingame-pact-track ${on?'lit':''}" d="M${contractPoint(j,indices[i])} L${contractPoint(j,index)}"/>`;
+    }).join('');
+  }).join('');
+  return `<svg class="ingame-pact-lines" viewBox="0 0 1000 800" aria-hidden="true"><circle class="ingame-pact-seal" cx="500" cy="400" r="132"/>${lines}</svg>`;
+}
 
 // The editor atlas supplies positions only. Membership, text, caps, and edits
 // always come from the SS14 board; unknown positions remain selectable.
@@ -172,7 +202,7 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
   if(!s.boardOverview && s.pactRoster?.index===i) {
     if(inspectorOnly)return renderPactRosterSelection(s,{button,esc,icon});
     const candidate=selectedSeasonSpirit(s.pactRoster.id,options);
-    const entries=options.map(spiritPickerEntry),query=s.pactRoster.query??'',group=s.pactRoster.group??'all';
+    const entries=options.filter(row=>!row.drop).map(spiritPickerEntry),query=s.pactRoster.query??'',group=s.pactRoster.group??'all';
     const matches=e=>spiritPickerMatches(e,query,group),count=entries.filter(matches).length;
     const card=e=>button(`${icon(e.option.id)}<strong>${esc(e.option.name)}</strong>`,'pact-roster',
       `data-spirit-search="${esc(e.search)}" data-spirit-group-key="${e.group}"${matches(e)?'':' hidden'} data-index="${i}" data-id="${esc(e.option.id)}" aria-label="${esc(e.option.name)}" aria-pressed="${e.option.id===candidate?.id}"`);
@@ -197,21 +227,47 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
     const spirit=slots[j]?.spirit, opt=option(j);
     return button(spirit?icon(spirit.spiritId):'＋',spirit?'pact-inspect':'pact-roster',`class="pact-hub" style="${pactPointStyle(j,-1)}" data-index="${j}" aria-label="정령 ${j+1} · ${esc(opt?.name??'선택')}" title="${esc(opt?.name??'정령 선택')}" aria-pressed="${j===i&&!ring&&!outer&&!fate}"`)
     +(opt?button('<i aria-hidden="true"></i>','pact-inspect',`class="pact-gem outer ${pactNodeActive(slots[j],'outer')?'':'inactive'}" style="${pactPointStyle(j,-2)}" data-index="${j}" data-key="outer" title="${esc(opt.korean.parsed.mainAffix.name)}" aria-label="정령 ${j+1} 외환 효과" aria-pressed="${j===i&&!!outer}"`):'')
-    +(opt&&fateRule?button('◇','pact-inspect',`class="pact-gem" style="${pactPointStyle(j,9)}" data-index="${j}" data-key="undetermined" aria-pressed="${j===i&&!!fate}" aria-label="정령 ${j+1} 미정 숙명"`):'')
+    +(opt&&!opt.drop&&fateRule?button('◇','pact-inspect',`class="pact-gem fate-socket ${validFateLayout(slots[j]?.undeterminedFate)?'installed':''}" title="미정 숙명" style="${pactPointStyle(j,9)}" data-index="${j}" data-key="undetermined" aria-pressed="${j===i&&!!fate}" aria-label="정령 ${j+1} 미정 숙명"`):'')
     +ringOrder.map((key,k)=>{
       const r=opt?.korean.parsed.rings.find(r=>r.slotId===key), installed=slots[j]?.rings?.[key]?.installedDestiny;
-      const attrs=`class="pact-gem ${key.startsWith('mid')?'medium':''} ${pactNodeActive(slots[j],key)?'':'inactive'}" style="${pactPointStyle(j,k)}"`;
+      const attrs=`class="pact-gem ${installed?'installed':''} ${key.startsWith('mid')?'medium':''} ${pactNodeActive(slots[j],key)?'':'inactive'}" style="${pactPointStyle(j,k)}"`;
       if(!r) return `<span ${attrs} aria-hidden="true"></span>`;
       const name=pactRingDisplayName(r,installed);
       return button(pactRingImage(r,installed,icon),'pact-inspect',`${attrs} data-index="${j}" data-key="${key}" aria-pressed="${j===i&&ring?.slotId===key}" aria-label="정령 ${j+1} · ${esc(name)} · ${esc(r.category)} ${key.at(-1)}" title="${esc(name)}"`);
     }).join('');
   }).join('');
-  if(s.boardOverview) return `<div class="ss-board-scene pact-overview"><div class="contract-stage"><div class="contract-wheel" role="group" aria-label="정령 계약 경로">${renderPactConnections()}${branches}</div></div><nav class="board-slot-list" aria-label="장착한 정령">${[0,1,2].map(j=>button('<small>정령 '+(j+1)+'</small><strong>'+esc(option(j)?.name??'미장착')+'</strong>',option(j)?'pact-inspect':'pact-roster',`data-index="${j}" aria-haspopup="dialog"`)).join('')}</nav></div>`;
+  const summary=j=>{
+    const spirit=option(j), current=slots[j];
+    if(!spirit)return '';
+    const keys=pactAllocationKeys(current);
+    const extras=validFateLayout(current.undeterminedFate)?current.undeterminedFate.slots:[];
+    const equipped=ringOrder.filter(key=>current.rings?.[key]?.installedDestiny).length+extras.filter(c=>c.installedDestiny||c.destiny).length;
+    return spirit.drop?'드롭 정령':`투자 ${keys.filter(key=>pactNodeActive(current,key)).length}/${keys.length} · 장착 숙명 ${equipped}개`;
+  };
+  const wheel=`<div class="contract-stage"><div class="contract-wheel" role="group" aria-label="정령 계약 경로">${renderPactConnections(slots,option)}${branches}</div></div>`;
+  if(s.boardOverview){
+    const combat=[0,1,2].map(j=>{
+      const opt=option(j);
+      const detail=opt?`<small>${summary(j)}</small>`:'';
+      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?' · Lv.'+esc(slots[j].spirit.level):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
+        opt?'pact-inspect':'pact-roster',`data-index="${j}" aria-haspopup="dialog"`);
+    }).join('');
+    const drops=[0,1,2].map(j=>{
+      const [petId,rank]=s.document.targetBuild.ss14Inputs.farming?.pets[j]??[];
+      const pet=farmPet(petId);
+      const image=pet?`<img src="${esc(ss14PactIcons[pet.name])}" alt="">`:'＋';
+      return button(`<b aria-hidden="true">${image}</b><span><small>드롭 정령 ${j+1}${pet?' · '+rank+'단계':''}</small><strong>${esc(pet?.name??'미장착')}</strong></span>`,
+        'open-drop-slot',`data-index="${j}"`);
+    }).join('');
+    return `<div class="ss-board-scene pact-overview">${wheel}
+      <nav class="board-slot-list" aria-label="장착한 정령">${combat}</nav>
+      <nav class="board-slot-list drop-slot-list" aria-label="파밍 드롭 정령">${drops}</nav></div>`;
+  }
   const installed=slot?.rings?.[ring?.slotId]?.installedDestiny?.destinyId;
   const choices=ring?seasonDestinyOptions(ring.slotId):[], destiny=choices.find(d=>d.id===installed);
   const ringList=(o?.korean.parsed.rings??[]).map(r=>{
     const name=pactRingDisplayName(r,slot.rings?.[r.slotId]?.installedDestiny);
-    return button(`<small>${esc(r.category)} ${r.slotId.at(-1)}</small><span>${esc(name)}</span>`,'pact-inspect',
+    return button(`<small>${esc(r.category)} ${r.slotId.at(-1)}${slot.rings?.[r.slotId]?.installedDestiny?' · 장착':''}${!pactNodeActive(slot,r.slotId)?' · 비활성':''}</small><span>${esc(name)}</span>`,'pact-inspect',
       `data-index="${i}" data-key="${r.slotId}" aria-pressed="${ring?.slotId===r.slotId}"`);
   }).join('');
   const path=extra||ring?pactDestinyPath(i,s.pactRing):'';
@@ -228,6 +284,7 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
   function destinyPicker(key,selected,options,enabled=true){
     const label=options.find(option=>option.id===selected)?.name??(selected?'이전 숙명':'숙명 선택');
     const remove=selected?button('숙명 제거','pact-select-destiny',`data-index="${i}" data-key="${esc(key)}" data-id=""`):'';
+    if(o.drop)return remove;
     if(!enabled)return `<p>${selected?esc(label)+' · ':''}선행 포인트 필요</p>${remove}`;
     return `<details data-destiny-picker><summary data-role="pact-destiny-choice" data-focus-collapsed>${esc(label)}</summary>
       <div class="memory-option-menu"><input type="search" data-destiny-search aria-label="숙명 이름·효과 검색" placeholder="이름·효과 검색">
@@ -264,22 +321,19 @@ export function renderPactScene(s,{button,esc,select,icon},{inspectorOnly=false}
     ${installed?`<p>${esc(result?.detail||destiny?.detail||'효과 확인 필요')}</p><div class="pact-rolls">${rolls}</div>`:''}
     ${button('정령 설정으로','pact-inspect',`data-index="${i}"`)}`:
     fate?fateEditor():
-    `${o?button('정령 교체','pact-roster',`data-index="${i}" data-id="${esc(o.id)}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
+    `${o?button('정령 교체','pact-roster',`data-index="${i}" data-id="${o.drop?'':esc(o.id)}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
     ${o?select('정령 레벨','scene-level','spirit-level',slot.spirit.level,o.levels.map(n=>({id:n,name:n+'레벨'})),`data-slot="${i}"`):''}
     ${o?`<h4>현재 레벨 효과</h4><p>${esc(o.korean.parsed.levelAffixes.find(l=>l.level===slot.spirit.level)?.affixes.join('\n'))}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;
   const remaining=pactAllocationKeys(slot).filter(key=>!pactNodeActive(slot,key));
   const sequence=remaining.length ? `<label>투자할 포인트 <input id="pact-spend-count" type="number" min="1" max="${remaining.length}" step="1" value="1"></label>${button('이 정령에 순서대로 배분','pact-spend',`data-index="${i}"`)}` : '';
-  const inspector=`<section class="board-inspector" aria-label="정령 설정" data-role="pact-inspector" tabindex="-1"><header>${slot?.spirit?icon(slot.spirit.spiritId):''}<h3>정령 ${i+1}${o?' · '+esc(o.name):''}</h3></header>${settings}</section>`;
+  const inspector=`<section class="board-inspector" aria-label="정령 설정" data-role="pact-inspector" tabindex="-1"><header>${slot?.spirit?icon(slot.spirit.spiritId):''}<h3>정령 ${i+1}${o?' · '+esc(o.name):''}</h3></header>${o?`<small class="pact-allocation-summary">${summary(i)}</small>`:''}${settings}</section>`;
   if(inspectorOnly)return inspector;
   return `<div class="ss-board-scene contract-scene${s.pactInspectorSeparated?' with-side-inspector':''}">
-    <div class="contract-stage"><div class="contract-wheel" role="group" aria-label="정령 계약 경로">${renderPactConnections()}${branches}</div></div>
+    ${wheel}
     ${s.pactInspectorSeparated?'':inspector}
     ${o?`<div class="pact-board-actions"><details data-role="pact-overview"><summary>장착 현황</summary>${[0,1,2].map(j=>{
       const spirit=option(j);if(!spirit)return '';
-      const keys=pactAllocationKeys(slots[j]);
-      const extras=validFateLayout(slots[j].undeterminedFate)?slots[j].undeterminedFate.slots:[];
-      const equipped=ringOrder.filter(key=>slots[j].rings?.[key]?.installedDestiny).length+extras.filter(c=>c.installedDestiny||c.destiny).length;
-      return `<p>${esc(spirit.name)} · ${slots[j].spirit.level}레벨 · 투자 ${keys.filter(key=>pactNodeActive(slots[j],key)).length}/${keys.length} · 장착 숙명 ${equipped}개</p>`;
+      return `<p>${esc(spirit.name)} · ${esc(slots[j].spirit.level)}레벨 · ${summary(j)}</p>`;
     }).join('')}</details>${o.drop?'':`<details data-role="pact-bulk-allocation"><summary>일괄 배분</summary>${sequence+turn('전체 활성','all',1)+turn('포인트 초기화','all',0)}</details>`}
-    ${ringList?`<details data-role="pact-ring-selector"><summary>숙명 슬롯 목록</summary><div class="pact-ring-list" role="group" aria-label="링과 장착 숙명">${ringList}${button('외환 효과 · '+esc(o.korean.parsed.mainAffix.name),'pact-inspect',`data-index="${i}" data-key="outer" aria-pressed="${!!outer}"`)}</div></details>`:''}</div>`:''}</div>`;
+    ${ringList?`<details data-role="pact-ring-selector"><summary>${o.drop?'드롭 효과 목록':'숙명 슬롯 목록'}</summary><div class="pact-ring-list" role="group" aria-label="${o.drop?'드롭 효과':'링과 장착 숙명'}">${ringList}${button('외환 효과 · '+esc(o.korean.parsed.mainAffix.name),'pact-inspect',`data-index="${i}" data-key="outer" aria-pressed="${!!outer}"`)}</div></details>`:''}</div>`:''}</div>`;
 }

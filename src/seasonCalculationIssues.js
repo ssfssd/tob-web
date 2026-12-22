@@ -23,7 +23,7 @@ export const supportInputIssues = new Map([
   ['같은 대상의 점화 중첩 상한을 일치시켜 주세요.', ['Additional_Ignite','snapshot-1060']],
   ['급화에 적용할 점화의 기본 대미지와 유지량을 확인하세요.', ['Hammer_of_Ash_Quickfire_Noble','snapshot-1001']],
   ['급화의 점화 상태가 계산 중인 점화와 다릅니다.', ['Hammer_of_Ash_Quickfire_Noble','snapshot-1001']],
-  ['여러 연소 영역이 겹칠 때 점화 적용 속도는 미지원입니다.', ['Hammer_of_Ash_Quickfire_Noble','snapshot-1000']],
+  ['적용 속도가 다른 급화 영역의 선후를 확인할 수 없습니다.', ['Hammer_of_Ash_Quickfire_Noble','snapshot-1000']],
   ['대형 고드름이 적중하는 타격 형태를 선택하세요.', ['Icebound_Beam_Chilling_Spike_Noble','snapshot-1000','hitPhase']],
   ['추가 폭발을 계산하려면 자체 크리티컬 재발동 보조와 적중률을 확인하세요.', ['Fire_Burst_Converge_Noble','snapshot-1000']],
   ['충전 전환 시간과 송곳니 형태가 일치하지 않습니다.', ['Hounds_Fangs_Sharp_Teeth_Magnificent','snapshot-1000','fangForm']],

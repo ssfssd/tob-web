@@ -894,8 +894,11 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       const mechanics=link.mechanics??[];
       for(const m of mechanics){
         if(m.kind==='quickfire-speed'||m.kind==='quickfire-no-ignite'){
-          if(quickfire)blockers.push('여러 연소 영역이 겹칠 때 점화 적용 속도는 미지원입니다.');
-          else quickfire=m;
+          if(!quickfire)quickfire=m;
+          else if(quickfire.kind!==m.kind)blockers.push('급화의 점화 상태가 계산 중인 점화와 다릅니다.');
+          else if(quickfire.value&&m.value&&quickfire.value!==m.value)
+            blockers.push('적용 속도가 다른 급화 영역의 선후를 확인할 수 없습니다.');
+          else if(m.value)quickfire=m;
         }
         if(m.kind.startsWith('infiltration-')){
           const type=m.kind.slice('infiltration-'.length);

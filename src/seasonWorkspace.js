@@ -1,4 +1,5 @@
 import { normalizeBuild } from "./engine.js";
+import {assertFarming, validFarming, validGameNumber} from './seasonFarming.js';
 import {restoreCustomOptionText} from './seasonCustomOptions.js';
 import { memoryBaseSource } from './seasonMemoryQuality.js';
 import { calculateSeasonBuild } from "./seasonBuild.js";
@@ -219,6 +220,8 @@ function validDocument(document) {
   if (!object(target) || typeof target.name !== "string" || !target.name.trim() || target.name.length > 160
     || !Array.isArray(target.skillLevels) || !object(target.ss14Inputs) || target.ss14Inputs.schemaVersion !== 1
     || !object(target.ss14Inputs.gear) || !object(target.ss14Inputs.skills)) return false;
+  if (target.ss14Inputs.farming!==undefined&&!validFarming(target.ss14Inputs.farming))return false;
+  if (target.ss14Inputs.characterCode!==undefined&&!validGameNumber(target.ss14Inputs.characterCode))return false;
   const changes = target.ss14Inputs.selections;
   if (target.ss14Inputs.selectionMode !== undefined && target.ss14Inputs.selectionMode !== "isolated-v1") return false;
   if (changes !== undefined) {
@@ -412,6 +415,15 @@ export function editSeasonWorkspace(document, edit) {
       rowIndex:edit.rowIndex,supportIndex:edit.supportIndex,value:level});
   }
   const next = structuredClone(document);
+  // Keep references and the farming plan independent of combat inputs.
+  if(edit.kind==='farming'||edit.kind==='character-code'){
+    const inputs=next.targetBuild.ss14Inputs;
+    if(edit.kind==='farming')inputs.farming=structuredClone(assertFarming(edit.value));
+    else if(edit.value==='')delete inputs.characterCode;
+    else if(validGameNumber(edit.value))inputs.characterCode=edit.value;
+    else throw Error('인게임 빌드코드를 확인하세요.');
+    return next;
+  }
   const gearId = edit.kind === 'gear-selection' ? edit.value : edit.kind === 'shelf-apply' && edit.value?.kind === 'gear' ? edit.value.item?.itemId : null;
   if (gearId && (edit.slotIndex === 0 || edit.slotIndex === 1)) {
     const slots = normalizeBuild(next.targetBuild).gear.slots;

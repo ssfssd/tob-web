@@ -32,14 +32,15 @@ import { observedManaInputState } from './seasonWorkspaceView.js';
 import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { createDefaultBuild, normalizeBuild } from './engine.js';
-import { seasonTalentNodes } from './seasonNativeSelections.js';
+import { seasonTalentNodes, selectedSeasonSpirit } from './seasonNativeSelections.js';
 import { pactDestinyPath } from './seasonDestiny.js';
 import { effectSourceEditor } from './seasonEffectSources.js';
 import {prismForm} from './seasonPrismEditor.js';
 import {inverseFields,inverseGeometry} from './seasonInverseImage.js';
 import { hasRevelation, revelationNodeOptions } from './seasonTheaRevelation.js';
 import { encodeBuildCode, decodeBuildCode, buildShareUrl, sharedCodeFromHash } from './seasonBuildCode.js';
-import { canLookUpIngameBuild, lookUpIngameBuild } from './seasonIngameBuildCode.js';
+import { canLookUpIngameBuild, lookUpIngameBuild, parseIngameBuildCode, localMinitorchCode, decodeMinitorchBuild } from './seasonIngameBuildCode.js';
+import { handleFarmAction, farmInput, copyFarmText, filterFarmList, openFarmCode } from './seasonFarmEditor.js';
 import { prepareIngameBuildImport } from './seasonIngameBuildImport.js';
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { filterSpiritPicker, SPIRIT_PICKER_GROUPS } from './seasonSpiritPicker.js';
@@ -534,7 +535,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(entries.length)storeEntries(entries);
       state.history.record(build,next.targetBuild);
       state.document=next;state.dirty=true;state.overlay=null;state.section='overview';
-      state.picker=null;state.slateEditor=createSlateEditorState();state.pactRoster=null;state.fromOverview=false;
+      state.picker=null;state.slateEditor=createSlateEditorState();state.pactRoster=null;state.fromOverview=false;state.farmUi=null;
       state.focusRole='reset-build';state.notice='빌드를 초기화했습니다. 되돌리기로 복구할 수 있습니다.';
       recalculate();
     },
@@ -581,6 +582,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const modalScroll = globalThis.document.querySelector?.(".season-native-modal-body")?.scrollTop ?? 0;
       const cardScroll = root.querySelector?.('.pact-cards')?.scrollTop ?? 0;
       const skillBoardScroll = root.querySelector?.('.skill-link-board')?.scrollTop ?? 0;
+      const farmPane=root.querySelector?.('[data-farm-scroll]');
       const talentMap=root.querySelector?.('.talent-drawer [data-talent-panel]');
       const talentScroll=talentMap?.scrollLeft??0;
       const previousList=root.querySelector?.('.gear-drawer .native-picker-list');
@@ -653,6 +655,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if (results) results.scrollTop = resultScroll;
       const modal = globalThis.document.querySelector?.(".season-native-modal-body");
       if (modal) modal.scrollTop = modalScroll;
+      if(state.section==='farming'){
+        const nextPane=root.querySelector?.('[data-farm-scroll]');
+        if(nextPane&&farmPane?.dataset?.farmScroll===nextPane.dataset.farmScroll){
+          nextPane.scrollLeft=farmPane.scrollLeft;nextPane.scrollTop=farmPane.scrollTop;
+        }else if(nextPane?.classList?.contains('farm-chart')){
+          nextPane.scrollLeft=(nextPane.scrollWidth-nextPane.clientWidth)/2;
+          nextPane.scrollTop=(nextPane.scrollHeight-nextPane.clientHeight)/2;
+        }
+        filterFarmList(root,state.farmUi?.query??'');
+      }
       if (state.overlay && !state.focusRole && !state.focusField) {
         const dialog=root.querySelector?.('[role="dialog"]');
         const controls=dialog?.querySelectorAll?.('button, input, textarea, select, summary') ?? [];
@@ -857,6 +869,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const target = redo ? state.history.redo(state.document.targetBuild,followSkillSwap) : state.history.undo(state.document.targetBuild,followSkillSwap);
       if (!target) return;
       state.document = { ...state.document, targetBuild: target };
+      if(state.farmUi)state.farmUi={tab:state.farmUi.tab,cluster:state.farmUi.cluster,
+        treeList:state.farmUi.treeList,petSlot:state.farmUi.petSlot,slot:state.farmUi.slot,paste:state.farmUi.paste};
       state.dirty = Boolean(draft&&!savedDocument) || JSON.stringify(target) !== savedTarget;
       state.error = ""; state.notice = redo ? "다시 실행했습니다." : "이전 편집으로 되돌렸습니다.";
       const panel=state.overlay?.type==='skills'?state.overlay:null;
@@ -1017,6 +1031,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       }
       const documents=backup?[...loaded.documents,backup]:loaded.documents;
       state.document = next; state.documents = documents; state.pending.clear(); state.dirty = false; state.overlay = null; state.fromOverview=false; state.error = "";
+      state.farmUi=null;
       state.partialDpsConfirmation=readPartialDpsConfirmation(next.id);
       state.rankTrialOrigin=null;
       state.rankTrialReturn=null;
@@ -1256,6 +1271,15 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
+      if(state.section==='farming'&&!state.overlay&&event.target.dataset?.farmInput){
+        farmInput(state,root,event.target);return;
+      }
+      if(event.target.id==='ingame-build-code'&&state.overlay?.type==='ingame-code'){
+        state.overlay.code=event.target.value;
+        state.overlay.result=null;state.overlay.preview=null;
+        root?.querySelector?.('[data-code-preview]')?.remove();
+        return;
+      }
       if(event.target.hasAttribute?.('data-upgrade-gear-name')){
         if(event.isComposing||state.upgradeGearName===event.target.value)return;
         const {value,selectionStart,selectionEnd}=event.target;
@@ -1583,6 +1607,10 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     },
     change(event) {
       const input = event.target;
+      if(input.dataset?.farmSelect){
+        handleFarmAction(state,api,'farm-'+input.dataset.farmSelect,{id:input.value,value:input.value});
+        return;
+      }
       if(input.hasAttribute?.('data-pact-roster-level')){
         const roster=state.pactRoster;
         if(state.overlay?.section!=='pact'||!roster?.id||!state.overlay.rosterBase)return;
@@ -2060,6 +2088,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         focusTarget?.focus({preventScroll:true});
         return true;
       }
+      if(action.startsWith('farm-')&&action!=='farm-save-copy'){
+        if(action==='farm-copy')void copyFarmText(root,d.key);
+        else handleFarmAction(state,api,action,d);
+        return true;
+      }
       if (action === 'look-up-ingame-code') {
         void api.lookUpIngameCode();
         return true;
@@ -2184,6 +2217,13 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         }
         if(state.overlay?.type==='board' && action==='close'){api.closeOverlay();return;}
         if(action==='board-apply' && state.overlay?.type==='board'){api.applyBoard();return;}
+        if(action==='open-drop-slot'&&state.section==='pact'&&!state.overlay){
+          api.flush();
+          state.section='farming';
+          state.farmUi={tab:'drops',petSlot:Number(d.index),paste:state.farmUi?.paste};
+          state.focusRole='farm-tab-drops';
+          return;
+        }
         if(!state.overlay && ['talents','pact','divinity'].includes(state.section) && (action==='board-open'||target?.closest?.('[data-board-overview]'))) {
           api.openBoard(state.section);
           if(action==='board-open')return;
@@ -2243,6 +2283,13 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(action==='bing-event-add'||action==='bing-event-remove'){api.edit({kind:action,rowIndex:Number(d.row)});return;}
         if (action === "undo" || action === "redo") { api.restore(action === "redo"); return; }
         api.flush();
+        if(action==='farm-save-copy'&&state.section==='farming'&&!state.overlay){
+          const tab=state.farmUi?.tab;
+          const saved=saveSeasonWorkspace(storage,currentBuildCopy(' · 파밍'));
+          api.open(saved.id,{preserveCurrent:true});
+          state.farmUi={tab};
+          return;
+        }
         if(action.startsWith('shelf-')){
           const list=readShelf(storage);
           const kind=d.kind??state.overlay?.kind,slot=Number(d.index??state.overlay?.index);
@@ -2386,6 +2433,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           state.pactRoster=null; state.pactIndex=Number(d.index); state.pactRing=d.key??null; state.focusRole='pact-inspector'; return;
         }
         if (action === 'pact-roster') {
+          if(d.id && selectedSeasonSpirit(d.id)?.drop)return;
           const index=Number(d.index);
           const levels=state.pactRoster?.index===index?state.pactRoster.levels:undefined;
           if(state.overlay?.type==='board'){
@@ -2944,10 +2992,26 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         else if (action === 'reset-build') {state.overlay={type:'reset-build'};state.focusRole='dialog-heading';}
         else if (action === 'confirm-reset-build') api.resetBuild();
         else if (action === "files") state.overlay = { type: "files", ...(state.overlay?.type==='board'?{boardDraft:state.overlay}:{}) };
-        else if (action === 'open-ingame-code' && canLookUpIngameBuild()) state.overlay = {type:'ingame-code',code:'',result:null,busy:false};
+        else if (action === 'open-ingame-code') {
+          state.overlay={type:'ingame-code',code:state.document.targetBuild.ss14Inputs.characterCode??'',result:null,busy:false};
+          state.focusRole='ingame-code-input';
+        }
+        else if(action==='open-farm-code'&&state.overlay?.type==='ingame-code'){
+          const code=state.overlay.code.trim();
+          const paste=code===state.document.targetBuild.ss14Inputs.characterCode?'':code;
+          openFarmCode(state,paste);
+        }
+        else if((action==='link-ingame-code'||action==='unlink-ingame-code')&&state.overlay?.type==='ingame-code'&&!state.overlay.busy){
+          const value=action==='link-ingame-code'?parseIngameBuildCode(globalThis.document.getElementById('ingame-build-code')?.value):'';
+          api.edit({kind:'character-code',value});
+          api.closeOverlay();
+          state.notice=value?'빌드 번호를 연결했습니다.':'빌드 번호 연결을 해제했습니다.';
+        }
         else if (action === 'apply-ingame-build' && state.overlay?.type==='ingame-code' && state.overlay.preview?.document) {
-          api.openSharedCopy(state.overlay.preview.document);
-          state.notice='인게임 구성의 확인된 항목을 새 사본으로 열었습니다.';
+          const panel=state.overlay;
+          if(globalThis.document.getElementById('ingame-build-code')?.value!==panel.code)throw Error('변경한 코드를 다시 확인하세요.');
+          api.openSharedCopy(panel.preview.document);
+          if(!panel.shared)state.notice='인게임 구성의 확인된 항목을 새 사본으로 열었습니다.';
         }
         else if (action === 'board-import-apply') api.finishBoardImport(true);
         else if (action === 'board-import-discard') api.finishBoardImport(false);
@@ -3008,7 +3072,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       return true;
     },
     openSharedCopy(imported) {
-      openIncomingCopy(imported,'공유 빌드를 새 사본으로 열었습니다.');
+      openIncomingCopy(imported,'공유 빌드 사본을 열었습니다.');
       state.section = 'overview';
     },
     async followShareLink(location, history) {
@@ -3029,7 +3093,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     },
     async lookUpIngameCode() {
       const panel=state.overlay;
-      if(panel?.type!=='ingame-code' || panel.busy || !canLookUpIngameBuild())return;
+      if(panel?.type!=='ingame-code' || panel.busy)return;
       panel.code=globalThis.document.getElementById('ingame-build-code')?.value??'';
       panel.busy=true;
       panel.result=null;
@@ -3037,10 +3101,29 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.error='';
       api.render();
       try {
-        const result=await lookUpIngameBuild(panel.code);
-        if(state.overlay!==panel)return;
-        panel.preview=prepareIngameBuildImport(result,state.document);
-        panel.result=result;
+        const raw=panel.code.trim();
+        if(raw.startsWith('TOB14-F1.')||raw.startsWith('https://tools.winterer.dev/tli/void/')||raw.startsWith('{')){
+          openFarmCode(state,raw,{preview:true});
+          api.render();
+          return;
+        }
+        panel.shared=raw.startsWith('TOB14-1.')||raw.startsWith(buildShareUrl(''));
+        if(panel.shared){
+          const imported=await decodeBuildCode(raw);
+          if(state.overlay!==panel)return;
+          panel.preview={document:imported,rows:[]};
+          panel.result={title:imported.targetBuild.name,season:'SS14'};
+        }else{
+          const local=localMinitorchCode(raw);
+          if(!local&&!canLookUpIngameBuild())throw Error('오프라인에서는 TOB·미니토치 배치 코드를 사용하거나 번호만 연결하세요.');
+          const result=await (local?decodeMinitorchBuild(local):lookUpIngameBuild(raw));
+          if(state.overlay!==panel)return;
+          panel.preview=prepareIngameBuildImport(result,state.document);
+          if(!local&&panel.preview.document)panel.preview.document=editSeasonWorkspace(panel.preview.document,
+            {kind:'character-code',value:parseIngameBuildCode(raw)});
+          panel.result=result;
+        }
+        state.focusRole='code-result';
       }
       catch(error) { if(state.overlay===panel)state.error=error.message; }
       finally { panel.busy=false; }

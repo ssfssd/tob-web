@@ -12,7 +12,7 @@ import { ss14SkillIcons } from "./data/ss14SkillIcons.generated.js";
 import { SS14_KOREAN_SKILL_LEVELS } from "./data/ss14KoreanSkillLevels.generated.js";
 import { SS14_SUPPORTS } from "./data/ss14Supports.generated.js";
 import { seasonHeroOptions, seasonHeroTraitOptions, EMPTY_TRAIT_MEMORY, canMarkTraitMemoryEmpty, traitSlotCount, buildTraitSlots } from "./seasonHeroSelection.js";
-import { seasonMemoryOptions, seasonTalentBoards, seasonTalentNodes, seasonSpiritOptions, selectedSeasonSpirit } from "./seasonNativeSelections.js";
+import { seasonMemoryOptions, seasonTalentBoards, seasonTalentNodes, seasonSpiritOptions, selectedSeasonSpirit, seasonSpiritIcon } from "./seasonNativeSelections.js";
 import { memoryQualities, memoryQuality, enhancedMemoryBase } from './seasonMemoryQuality.js';
 import { memoryTraitTier, seasonMemoryRows } from './seasonMemories.js';
 import { finishedWorkshopItem, workshopMemoryNeedsQuality } from './seasonItemWorkshop.js';
@@ -51,13 +51,14 @@ import {isOfflineEdition} from './offlinePresentation.js';
 import {screenshotGroups,seasonScreenshotTargets} from './seasonScreenshotImport.js';
 import { RUNTIME_POLICY, LOCAL_LOG_ONLY_MESSAGE } from "./runtimePolicy.js";
 import { canLookUpIngameBuild } from './seasonIngameBuildCode.js';
+import { renderFarmView } from './seasonFarmView.js';
 import { presentGameText, seasonKoreanCardDetail } from './gameTextPresentation.js';
 import { MOON_LUNAR_RING_ID } from './seasonSupportRolls.js';
 import { labeledGearRolls,rollControls, destinyControls, extensionControls, characterControls,renderBuffActivation,
   offenseControls, blessingControls, theaControls, dpsControls, dpsResults, componentResults, characterResults, weaponSummary } from "./seasonWorkspaceView.js";
 
 const esc = v => String(v ?? "").replace(/[&<>"']/gu, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const tabs = [["overview", "빌드"], ["hero", "히어로·추억"], ["skills", "스킬"], ["gear", "장비"], ["talents", "재능"], ["divinity", "신격"], ["pact", "정령"], ["combat", "전투 조건"], ["support-matrix", "특성 지원표"]];
+const tabs = [["overview", "빌드"], ["hero", "히어로·추억"], ["skills", "스킬"], ["gear", "장비"], ["talents", "재능"], ["divinity", "신격"], ["pact", "정령"], ["farming", "파밍"], ["combat", "전투 조건"], ["support-matrix", "특성 지원표"]];
 const unavailableItemName = '한국어 이름 미제공';
 const title = id => {
   const record = SS14_CARDS.records[id] ?? seasonSupportKoreanCard(id);
@@ -66,7 +67,7 @@ const title = id => {
 const icon = id => {
   const item = findItemById(id);
   const current = ss14SkillIcons[id] ?? ss14SkillIcons[seasonSupportKoreanCard(id)?.itemId];
-  const src = item?.localIconPath || ss14GearIcons[id] || seasonGearCardIcon(id) || item?.iconUrl || current || nativeElixirOptions().find(o => o.itemId === id)?.iconUrl;
+  const src = seasonSpiritIcon(id) || item?.localIconPath || ss14GearIcons[id] || seasonGearCardIcon(id) || item?.iconUrl || current || nativeElixirOptions().find(o => o.itemId === id)?.iconUrl;
   const relative = src?.startsWith('/assets/') ? '.' + src : src;
   const name = id ? title(id) : '';
   const fallback = id ? (name===unavailableItemName?'◇':esc(name.slice(0,2))) : '＋';
@@ -1237,7 +1238,7 @@ function homeBoards(s) {
       const name=pactRingDisplayName(r,installed);
       return button(pactRingImage(r,installed,icon),'pact-inspect',`class="${pactNodeActive(slot,r.slotId)?'':'inactive'}" data-index="${i}" data-key="${esc(r.slotId)}" data-role="home-ring-${i}-${esc(r.slotId)}" aria-label="정령 ${i+1} · ${esc(name)} · ${esc(r.category)} ${esc(r.slotId.at(-1))}" title="${esc(name)}"`);
     }).join('');
-    const extras=o?[['outer','외환 효과','◎'],['undetermined','미정 숙명','◇']].map(([key,label,mark])=>button(mark,'pact-inspect',`data-index="${i}" data-key="${key}" data-role="home-ring-${i}-${key}" aria-label="정령 ${i+1} ${label}" title="${label}"`)).join(''):'';
+    const extras=o?[['outer','외환 효과','◎'],['undetermined','미정 숙명','◇']].filter(([key])=>key==='outer'||!o.drop).map(([key,label,mark])=>button(mark,'pact-inspect',`data-index="${i}" data-key="${key}" data-role="home-ring-${i}-${key}" aria-label="정령 ${i+1} ${label}" title="${label}"`)).join(''):'';
     return `<div class="home-spirit-row">${spirit}${o?`<div>${rings}${extras}</div>`:''}</div>`;
   }).join('');
   return `<nav class="overview-boards" aria-label="보드 편집"><section data-home-board="talents">${heading('talents')}${talentRows}</section><section data-home-board="divinity">${heading('divinity')}${renderSlateEditor({...s,slateEditor:null,boardOverview:true},{compact:true})}</section><section data-home-board="pact">${heading('pact')}${pactRows}</section></nav>`;
@@ -1608,13 +1609,18 @@ function overlay(s) {
   else if (type === "share") content = `${s.overlay.savedList?`<p><strong>${esc(s.overlay.sourceName)}</strong> 저장본</p>`:''}<div class="build-share-panel"><label>공유 링크<input type="text" id="share-link" aria-label="공유 링크" readonly value="${esc(s.overlay.link)}" /></label>${button("공유 링크 복사","copy-link",s.overlay.link?"":"disabled")}<p id="share-status" role="status">${esc(s.overlay.message)}</p></div>
     ${s.overlay.savedList?'':`<details data-role="share-code-tools"><summary>빌드 코드로 공유하거나 가져오기</summary><label>내 빌드 코드<textarea id="share-code" readonly spellcheck="false" aria-label="내 빌드 코드">${esc(s.overlay.code)}</textarea></label>${button("코드 복사","copy-code",s.overlay.code?"":"disabled")}<label>받은 빌드 코드<textarea id="share-paste" spellcheck="false" placeholder="TOB14-1.…" aria-label="받은 빌드 코드">${esc(s.overlay.paste)}</textarea></label>${button("새 사본으로 열기","import-code")}</details>`}`;
   else if (type === 'ingame-code') {
-    const {code,result,preview,busy}=s.overlay;
+    const {code,result,preview,busy,shared}=s.overlay;
+    const linked=s.document.targetBuild.ss14Inputs.characterCode;
     const rows=preview?.rows.map(row=>`<li>${esc(row.label)} · ${row.reason?esc(row.reason):`${esc(row.name)}${row.level?` Lv.${row.level}`:''}${(row.supports??[]).map(s=>` · ${esc(s.name)} Lv.${s.level}`).join('')}${row.rollCount?` · 옵션 수치 ${row.rollCount}개`:''}`}</li>`).join('');
-    content=`<label>인게임 빌드코드<input type="text" id="ingame-build-code" maxlength="2048" autocomplete="off" spellcheck="false" value="${esc(code)}" ${busy?'disabled':''}></label>
-      <small>조회 버튼을 누르면 코드만 미니토치 변환기로 보냅니다.</small>${button(busy?'조회 중…':'조회','look-up-ingame-code',busy?'disabled':'')}
-      ${result?`<section aria-label="조회 결과"><strong>${esc(result.title||'인게임 빌드')}</strong><p>${[result.season||'시즌 확인 필요',result.main].filter(Boolean).map(esc).join(' · ')}</p>
+    content=`<div class="code-import">
+      <label>빌드 코드 또는 링크<textarea id="ingame-build-code" data-role="ingame-code-input" maxlength="2700000" autocomplete="off" spellcheck="false" placeholder="인게임 번호 · TOB · 미니토치" ${busy?'disabled':''}>${esc(code)}</textarea></label>
+      <small>${canLookUpIngameBuild()?'인게임 번호를 조회할 때만 번호를 미니토치에 보냅니다.':'오프라인 · 인게임 번호는 연결만 가능합니다.'}</small>
+      <div>${button(busy?'확인 중…':canLookUpIngameBuild()?'확인·조회':'코드 확인','look-up-ingame-code',busy?'disabled':'')}
+      ${button('번호만 연결','link-ingame-code',busy?'disabled':'')}${button('파밍 코드 열기','open-farm-code')}</div>
+      ${linked?`<div><small>연결된 번호 · ${esc(linked)}</small>${button('번호 연결 해제','unlink-ingame-code',busy?'disabled':'')}</div>`:''}
+      ${result?`<section aria-label="조회 결과" data-role="code-result" tabindex="-1" data-code-preview><strong>${esc(result.title||'인게임 빌드')}</strong><p>${[result.season||'시즌 확인 필요',result.main].filter(Boolean).map(esc).join(' · ')}</p>
         ${preview?.reason?`<p>${esc(preview.reason)}</p>`:''}${rows?`<ul>${rows}</ul>`:''}
-        ${preview?.document?`<p>위에서 확인된 항목을 사본에 넣습니다. 캐릭터 레벨과 전투 조건은 사본에서 확인하세요.</p>${button('확인된 항목을 새 사본으로 열기','apply-ingame-build')}`:''}</section>`:''}`;
+        ${preview?.document?(shared?button('새 사본으로 열기','apply-ingame-build'):`<p>캐릭터 레벨과 전투 조건은 사본에서 확인하세요.</p>${button('확인된 항목을 새 사본으로 열기','apply-ingame-build')}`):''}</section>`:''}</div>`;
   }
   else if (type === "local-log") content = localLogPanel(s);
   else if (type==='screenshot') content=screenshotPanel(s);
@@ -1630,13 +1636,13 @@ function overlay(s) {
   else content = slotEditor(s);
   if(type==="memory")content=shelfTools("memory",s.overlay.index,!!s.document.targetBuild.hero?.memories?.[s.overlay.index],button)+content;
   const titles = { 'reset-build':'빌드 초기화', shelf:"보관함", share: "빌드 공유", saves: "저장 빌드", files: "빌드 파일", screenshot:'스크린샷 가져오기', "local-log": "게임 로그 가져오기", effects: "효과별 출처", hero: "히어로 선택", traits: "히어로 특성", memory: "히어로 추억", talents: "재능 편집", pact: "정령 편집", extensions: "영약·모듈화" };
-  const heading = type==='ring-swap'?'좌우 반지 교환':type==='workshop'?(s.overlay.kind==='gear'?'장비 제작':'추억 제작'):type==='memory'?seasonMemoryOptions(s.overlay.index).name:type==='ingame-code'?'인게임 빌드코드 조회':titles[type] ?? "빌드 편집";
+  const heading = type==='ring-swap'?'좌우 반지 교환':type==='workshop'?(s.overlay.kind==='gear'?'장비 제작':'추억 제작'):type==='memory'?seasonMemoryOptions(s.overlay.index).name:type==='ingame-code'?'빌드 코드':titles[type] ?? "빌드 편집";
   const heroCandidate=type==='hero'?s.overlay.candidate:null;
   const footer = type==='hero' ? drawerDps(s,heroCandidate?.comparison,button('히어로 적용','apply-hunter',heroCandidate?'':'disabled'),heroCandidate??undefined)
-    : type==='shelf' ? shelfFooter : ['saves','share'].includes(type) ? '' : type==='extensions' ? renderDrawerBar(s) : type==='ring-swap'
+    : type==='shelf' ? shelfFooter : ['saves','share','ingame-code'].includes(type) ? '' : type==='extensions' ? renderDrawerBar(s) : type==='ring-swap'
     ? `<footer>${button('교환','apply-ring-swap')}${button('취소','close')}</footer>`
-    : `<footer>${type==='reset-build'?button('초기화','confirm-reset-build')+button('취소','close'):`${!["workshop","shelf","share","local-log", "files", "saves", "effects", "hero", "screenshot", "ingame-code"].includes(type) ? button("적용", "apply") : ""}${button("닫기", "close")}`}</footer>`;
-  return `<div class="season-native-backdrop"><section role="dialog" aria-modal="true" aria-label="SS14 ${heading}" class="season-native-modal${['files','reset-build','screenshot'].includes(type)?' file-transfer-modal':''}${type==='extensions'?' extension-workspace':type==='hero'?' hero-workspace':''}"><header><h2 tabindex="-1" data-role="dialog-heading">${heading}</h2>${type==='share'&&s.overlay.savedList?button('목록으로','close','aria-label="저장 목록으로"'):button("닫기", "close", 'aria-label="편집 닫기"')}</header>${s.error ? `<p role="alert">${esc(s.error)}</p>` : ""}<div class="season-native-modal-body">${content}</div>${footer}</section></div>`;
+    : `<footer>${type==='reset-build'?button('초기화','confirm-reset-build')+button('취소','close'):`${!["workshop","shelf","share","local-log", "files", "saves", "effects", "hero", "screenshot"].includes(type) ? button("적용", "apply") : ""}${button("닫기", "close")}`}</footer>`;
+  return `<div class="season-native-backdrop"><section role="dialog" aria-modal="true" aria-label="SS14 ${heading}" class="season-native-modal${['files','reset-build','screenshot','ingame-code'].includes(type)?' file-transfer-modal':''}${type==='extensions'?' extension-workspace':type==='hero'?' hero-workspace':''}"><header><h2 tabindex="-1" data-role="dialog-heading">${heading}</h2>${type==='share'&&s.overlay.savedList?button('목록으로','close','aria-label="저장 목록으로"'):button("닫기", "close", 'aria-label="편집 닫기"')}</header>${s.error ? `<p role="alert">${esc(s.error)}</p>` : ""}<div class="season-native-modal-body">${content}</div>${footer}</section></div>`;
 }
 export function renderNativeDps(s) {
   const dps = s.report.fullDps;
@@ -1787,12 +1793,12 @@ export function renderSeasonPlanner(s) {
   // Keep the build overview behind slot editors; their internal section still
   // selects the correct controls and calculation paths.
   const scene=s.fromOverview&&s.overlay?{...s,section:'overview'}:s;
-  const hasPanelHeading = ['overview', 'hero', 'skills', 'gear'].includes(scene.section);
+  const hasPanelHeading = ['overview', 'hero', 'skills', 'gear', 'farming'].includes(scene.section);
   const body = scene.section === "overview" ? `<div class="build-overview">${heroPanel(scene)}<div class="overview-loadout">${equipmentPanel(scene,'skills')}${equipmentPanel(scene,'gear')}</div>${homeBoards(scene)}</div>` : s.section === "hero" ? heroPanel(s) : ["skills", "gear"].includes(s.section) ? equipmentPanel(s, s.section)
-    : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
-  return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
+    : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
+  return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button('코드','open-ingame-code','data-role="open-code" aria-label="빌드 코드"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
     <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">${button(s.navCollapsed?'☰':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}${tabs.filter(([id])=>id!=='support-matrix').map(([id, label]) => button(label, "section", `data-section="${id}" aria-pressed="${scene.section === id}"`)).join("")}</nav>
-    <div class="native-content"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
-    ${renderNativeDps(s)}</div>
+    <div class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
+    ${scene.section==='farming'?'':renderNativeDps(s)}</div>
     ${overlay(s)}</div>`;
 }

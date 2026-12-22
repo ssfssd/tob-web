@@ -3153,7 +3153,8 @@ rule("Hammer_of_Ash_Quickfire_Noble", [
   const {state,mechanic,fact,block,build,rowIndex}=api;
   // Retain the original outside/inside and no/yes values. The field sets
   // effective speed on the target. It grants neither a base nor a chance.
-  const area=state('적의 연소 영역 위치',['영역 밖','영역 안 유지','점화 도중 진입·이탈']);
+  const area=state('적의 연소 영역 위치',['영역 밖','영역 안 유지','점화 도중 진입·이탈',
+    '같은 시전자의 동일한 영역 중첩 유지','서로 다른 출처의 영역 중첩']);
   const linked=build?.skills?.active?.[rowIndex]?.supports?.some((s,index)=>{
     if(s?.supportId==='supports-tlidb-com-cn-enhanced-ailment'){
       const c=build.ss14Inputs?.supports?.[rowIndex+':'+index]?.conditions;
@@ -3172,7 +3173,14 @@ rule("Hammer_of_Ash_Quickfire_Noble", [
     block(UNVERIFIED_SUPPORT+'점화 도중 연소 영역을 드나들 때 남은 시간의 변경 순서 미확인',0);
     return;
   }
-  const speed=area===1?rate:0;
+  if(area===4){
+    block(UNVERIFIED_SUPPORT+'서로 다른 출처의 급화 영역 적용 순서 미확인',0);
+    return;
+  }
+  // SS14 buff 11060_0, layer 1, per-source limit 1, rule 4 retains
+  // the active effect. This only covers uninterrupted, identical areas.
+  if(area===3)fact('중첩 시 적용되는 급화 영역',1,'개');
+  const speed=area===1||area===3?rate:0;
   mechanic('quickfire-speed',speed,'점화 적용 속도');
   const seconds=cardHelp(710).seconds;
   fact('점화 시간 (기본 '+seconds+'초)',seconds/(1+speed/100),'초');

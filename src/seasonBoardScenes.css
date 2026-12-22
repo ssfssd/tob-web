@@ -116,6 +116,54 @@
 .season-native .contract-wheel .pact-hub {width:9%;background:#152032;border-width:2px;z-index:1}.contract-wheel img {width:100%;height:100%;border-radius:50%;object-fit:contain}
 .season-native .contract-wheel .pact-gem.medium {width:6.4%}.contract-wheel .pact-gem i {width:57%;aspect-ratio:1;background:linear-gradient(135deg,#fff1a0,#b95e19 65%,#633716);transform:rotate(45deg);border:1px solid #f6c971}
 .season-native .contract-wheel span.pact-gem {opacity:.4;background:#47719d}.season-native .contract-wheel [aria-pressed=true] {outline:2px solid #fff1ba;outline-offset:2px;box-shadow:0 0 8px #ffda72}
+.season-native .contract-wheel .pact-hub {width:9.6%}
+.season-native .contract-wheel .pact-gem.installed {border:2px solid #ffd481;box-shadow:0 0 6px #ffce7280}
+.season-native .contract-wheel .fate-socket {width:7%;font-size:clamp(14px,3.5cqw,23px);color:#efdcff;border-color:#9782ac;background:#302440}
+.contract-wheel .ingame-pact-track {stroke:#59728a;stroke-width:4}
+.contract-wheel .ingame-pact-track.lit {stroke:#e6c989}
+.contract-wheel .ingame-pact-seal {stroke:#61717e;opacity:.6}
+[data-board-overview]:has(>.pact-overview) {container:contract-panel / inline-size}
+.pact-overview {grid-template-columns:minmax(0,1fr);background:#16222c}
+.pact-overview .contract-wheel {max-width:530px;margin:auto}
+.season-native .pact-overview .board-slot-list {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
+.season-native .pact-overview .board-slot-list button {min-width:0;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:center;padding:8px;overflow-wrap:anywhere}
+.pact-overview .board-slot-list button>b {display:grid;place-items:center;background:#181e29;border:1px solid #58576a;width:36px;height:36px;border-radius:50%;overflow:hidden}
+.pact-overview .board-slot-list button>b img {width:100%;height:100%;object-fit:contain}
+.pact-overview .board-slot-list button>span {display:grid;gap:2px;min-width:0}
+.pact-overview .drop-slot-list {border-top:1px solid #51616c;padding-top:10px}
+.season-native .pact-overview .drop-slot-list small {color:#97dacf}
+.season-native .pact-overview .board-slot-list small,.pact-allocation-summary {color:#e8cf9c;font-size:12px}
+.pact-allocation-summary {display:block;margin:4px 0 10px}
+@container contract-panel (min-width:650px) {
+  .season-native .pact-overview {grid-template-columns:minmax(0,1fr) minmax(210px,32%);align-items:center}
+  .pact-overview .contract-stage {grid-column:1;grid-row:1/3}
+  .season-native .pact-overview .board-slot-list {grid-template-columns:1fr}
+}
+@container (max-width:440px) {
+  .season-native .contract-wheel .pact-gem:not(.outer) {width:7%}
+  .pact-overview .contract-wheel {max-width:clamp(270px,calc(100svh - 518px),390px)}
+  .pact-overview .board-slot-list button>b {width:28px;height:28px}
+  .pact-overview .drop-slot-list {padding-top:6px}
+  .season-native .pact-overview .board-slot-list button {grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;align-content:start;padding:5px 2px;gap:3px;font-size:13px}
+  .season-native .pact-overview .board-slot-list button>span {line-height:1.3;word-break:keep-all}
+}
+@media (max-width:600px) {
+  .season-native .planner-section:has([data-role="board-open-pact"])>h1 {
+    position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap;margin:0;padding:0;border:0
+  }
+  .season-native .season-native-scroll:has(.pact-overview) {padding:6px 10px 12px}
+  .season-native [data-board-overview]>[data-role="board-open-pact"] {margin:0 0 5px}
+  .season-native .pact-overview {gap:6px;padding:6px}
+  .season-native .pact-overview .board-slot-list button>span {gap:1px}
+  .season-native .pact-overview .board-slot-list small {line-height:1.25;letter-spacing:-.02em;word-spacing:-.07em}
+}
+@media (max-width:600px) and (max-height:785px) {
+  .season-native [data-board-overview]:has(>.pact-overview) {position:relative}
+  .season-native [data-board-overview]:has(>.pact-overview)>[data-role="board-open-pact"] {
+    position:absolute;z-index:1;top:5px;left:5px;min-height:34px;padding:4px 7px;font-size:13px
+  }
+  .season-native .pact-overview .board-slot-list button {padding-block:4px}
+}
 .native-slate-editor {display:flex;flex-direction:column;gap:8px;padding:8px;background:#101113;border:1px solid #343438}
 .slate-editor-heading {margin:0}.slate-inventory {order:2}.slate-inventory summary {cursor:pointer;color:#f4d491;padding:8px;font-weight:600}.slate-inventory .slate-palette {margin:4px 0}
 .slate-editor-columns {order:1;gap:12px;grid-template-columns:minmax(140px,.65fr) minmax(0,1fr)}.slate-board-panel {background:#08090b;border:0;padding:12px;position:static;align-self:stretch;display:flex;flex-direction:column;justify-content:center}.slate-detail-panel {background:#151618;border-color:#343438}

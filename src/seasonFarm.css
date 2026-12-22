@@ -1,0 +1,146 @@
+.season-native > .native-content.farm-content {grid-template-columns:minmax(0,1fr);padding-bottom:0}
+.season-native .farm-content .season-native-scroll {padding:12px clamp(10px,1.6vw,24px) 20px}
+.ss-farm {--farm-gold:#ffdf83;--farm-border:#414350;--farm-panel:#1b1d23;display:grid;gap:12px;margin:0 auto;max-width:1536px;min-width:0;font-size:15px;line-height:1.45;color:#efedf0}
+.ss-farm *, .code-import * {box-sizing:border-box;min-width:0;max-width:100%}
+.ss-farm [hidden] {display:none}
+.ss-farm :is(h2,h3,p,ul,dl,dd),.code-import p {margin:0;overflow-wrap:anywhere}
+.ss-farm :is(h2,h3) {color:#fff1c5;display:flex;gap:10px;align-items:center;font-size:18px;font-weight:650}
+.ss-farm small,.code-import small {display:block;color:#bdbcce;font-size:13px;line-height:1.48;overflow-wrap:anywhere}
+.ss-farm label,.code-import label {display:grid;gap:5px;color:#ceccd4;font-size:13px}
+.ss-farm :is(input,select,textarea),.code-import textarea {width:100%;padding:7px 10px;min-height:39px;background:#101216;color:#f2f1e9;font-size:15px;border:1px solid var(--farm-border,#434751);border-radius:4px}
+.ss-farm textarea,.season-native .code-import textarea {resize:vertical;min-height:100px;max-height:26vh;overflow-wrap:anywhere}
+.season-native .ss-farm button {margin:0;min-height:40px;padding:7px 12px;background:#23252c;border:1px solid var(--farm-border);border-radius:4px;line-height:1.35;color:#e9e7ef;font-size:14px;overflow-wrap:anywhere;white-space:normal}
+.ss-farm button:is(:hover,:focus-visible):not(:disabled) {border-color:#d5bf82;background:#303239}
+.ss-farm button[aria-pressed="true"] {border-color:#e5be65;color:var(--farm-gold);background:#37302a}
+.ss-farm button:disabled {opacity:.65}
+.ss-farm section:focus {outline:none}
+.ss-farm :focus-visible {outline:2px solid var(--farm-gold);outline-offset:1px}
+.farm-toolbar,.farm-toolbar nav,.farm-filters,.farm-apply,.code-import>div {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.farm-toolbar {justify-content:space-between;padding-bottom:8px;border-bottom:1px solid #373842}
+.farm-toolbar nav button {min-height:36px;padding-inline:15px;font-size:15px}
+.farm-toolbar nav button:not([aria-pressed="true"]) {border-color:transparent;background:transparent;color:#ceced6}
+.farm-choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:10px}
+.farm-tree-menu {grid-template-columns:minmax(180px,360px) auto 1fr}
+.farm-tree-menu strong {align-self:end;justify-self:end;line-height:40px;color:var(--farm-gold);font-variant-numeric:tabular-nums}
+.ss-farm .farm-ref {font-size:14px;min-height:39px;display:inline-flex;align-items:center;justify-content:center;color:#9fdad1;text-underline-offset:4px}
+.farm-slots {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.farm-gear-slots {grid-template-columns:repeat(6,minmax(0,1fr))}
+.farm-slots button {display:grid;grid-template-columns:1fr auto;align-content:center;gap:3px 8px;text-align:left}
+.farm-slots small {grid-column:1/-1}
+.farm-slots strong {font-weight:600;font-size:15px}
+.farm-slots button>span {font-size:13px}
+.farm-columns {display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,29vw,410px);gap:14px;align-items:start}
+.farm-catalog,.farm-inspector,.code-import,.code-import section,.ss-farm [data-role="farm-preview"] {display:grid;gap:12px}
+.farm-catalog {gap:8px}
+.farm-inspector {background:var(--farm-panel);border:1px solid #383942;padding:16px;border-radius:5px;position:sticky;top:0;max-height:calc(100dvh - 98px);overflow:auto;scroll-margin:12px}
+.farm-inspector>hr {border:0;border-top:1px solid #42444f;width:100%;margin:2px 0}
+.farm-filters button {min-height:34px;font-size:13px;padding:5px 9px}
+.farm-list {display:grid;gap:6px;align-content:start;max-height:clamp(230px,100dvh - 404px,710px);overflow:auto;padding:3px;scroll-padding:5px;scrollbar-color:#585961 #191a20}
+.ss-farm .farm-list {grid-auto-rows:max-content}
+.season-native .ss-farm .farm-list button {height:auto;min-height:max-content;text-align:left}
+.farm-list small {margin-top:3px}
+.farm-pets {grid-template-columns:repeat(auto-fill,minmax(min(100%,172px),1fr))}
+.season-native .ss-farm .farm-pets button {display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;padding:7px}
+.farm-portrait {width:42px;height:42px;display:grid;place-items:center;overflow:hidden;border:1px solid #6a6046;background:#17161c;color:#ffd987;border-radius:50%}
+.farm-portrait img {width:100%;height:100%;object-fit:contain}
+.ss-farm .farm-status-2 {color:#8bdfc2}
+.ss-farm .farm-status-1 {color:#efd191}
+.ss-farm .farm-status-0 {color:#b0b1c1}
+.farm-drop-effects,.farm-lines {display:grid;gap:8px;padding:0;list-style:none}
+.farm-lines li {border-left:2px solid #7c7250;padding-left:10px}
+.farm-drop-effects li {display:grid;grid-template-columns:48px 1fr;align-items:baseline;gap:8px}
+.farm-drop-effects li span {color:#98e1c4;font-size:13px;text-align:center;border:1px solid #426e63;border-radius:3px;padding:2px}
+.farm-drop-effects .misses,.farm-drop-effects .misses span {border-color:#50515c;color:#b3b5c1}
+.farm-apply {padding:6px 0}
+.farm-apply button {flex:1 0 auto}
+.ss-farm button.farm-primary {background:#ffdf65;font-weight:700;color:#16150e;border-color:#ffdf65}
+.ss-farm button.farm-primary:is(:hover,:focus-visible):not(:disabled) {color:#181710;background:#ffea91}
+.farm-empty {grid-column:1/-1;padding:15px;text-align:center;color:#c1becc}
+.farm-gear,.farm-nodes {grid-template-columns:repeat(2,minmax(0,1fr));max-height:clamp(265px,100dvh - 290px,760px)}
+.farm-gear em {color:#8bdfc2;font-style:normal;font-size:12px;margin-left:8px}
+.farm-chart {display:flex;position:relative;overflow:auto;isolation:isolate;border:1px solid #373e50;min-height:300px;max-height:clamp(320px,100dvh - 218px,820px);background:radial-gradient(ellipse at center,#252d40,#141822 74%);scrollbar-color:#585d6e #191a20}
+.ss-farm .farm-sky {position:relative;max-width:none;margin:auto;flex:none;min-width:max-content}
+.farm-sky svg {position:absolute;inset:0;pointer-events:none}
+.farm-sky line {stroke:#596078;stroke-width:2}
+.farm-sky .on {stroke:#eaca72;stroke-width:3}
+.farm-sky .preview {stroke:#e0fff7;stroke-width:3;stroke-dasharray:6 4}
+.season-native .ss-farm .farm-node,.farm-root {position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);min-height:0;width:32px;height:32px;border-radius:50%;border:2px solid #7582a2;background:#222836;font-size:13px;font-variant-numeric:tabular-nums;color:#d6e0ee;padding:0}
+.ss-farm .farm-root {border-color:#edd995;color:#ffe7a2;background:#4a4328;font-size:18px}
+.ss-farm .farm-node.kind-1 {border-color:#9a9ac6;border-radius:9px}
+.ss-farm .farm-node.kind-2 {border:3px double #f5c766;border-radius:6px;width:35px;height:35px}
+.ss-farm .farm-node.on {background:#e9c367;color:#1b1b1f;border-color:#fff2b7;font-weight:700}
+.ss-farm .farm-node.plus {background:#245850;border-color:#8fe4c9;color:#baffef}
+.ss-farm .farm-node.minus {background:#633638;border-color:#ffada5;color:#ffe0cf}
+.ss-farm .farm-sky .farm-node[aria-pressed="true"] {outline:2px solid #fff;outline-offset:1px}
+.ss-farm .farm-price {color:#97dec5}
+.ss-farm .farm-shortage {color:#ffada5}
+.farm-collected {padding-top:9px;border-top:1px solid var(--farm-border)}
+.farm-collected summary {cursor:pointer;min-height:32px}
+.farm-collected li {color:#cccdd6;font-size:14px}
+.farm-summary {display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;font-size:14px}
+.farm-summary dt {color:#a6adbf}
+.farm-summary dd {margin:0}
+.farm-codes {grid-template-columns:repeat(2,minmax(0,1fr))}
+.farm-codes .farm-inspector {position:static;max-height:none}
+.farm-copy-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.farm-copy-row input {font-family:monospace;font-size:13px}
+.farm-codes [role=status]:empty {display:none}
+.farm-codes [role=status] {color:#94e8ce}
+.code-import :is(small,li) {overflow-wrap:anywhere}
+.code-import>div {gap:8px}
+.code-import button {min-height:40px}
+.code-import [data-ss14-action="look-up-ingame-code"] {background:#ffdf65;color:#16150e;font-weight:700}
+.code-import [data-code-preview] {padding:12px;background:#1b1d23;scroll-margin:12px}
+.code-import [data-code-preview] ul {display:grid;gap:6px;margin:0;padding-left:17px}
+@media(max-width:1100px) {
+  .farm-gear-slots {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .farm-slots button {display:flex;flex-direction:column;align-items:start;gap:2px}
+  .farm-gear,.farm-nodes {grid-template-columns:1fr}
+}
+@media(max-width:780px) {
+  .farm-columns {grid-template-columns:minmax(0,1fr)}
+  .farm-inspector {position:static;max-height:none;padding:12px}
+  .farm-list {max-height:clamp(184px,32dvh,320px)}
+  .farm-choices {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .farm-tree-menu label {grid-column:1/-1}
+  .farm-tree-menu {grid-template-columns:auto 1fr}
+  .farm-tree-menu strong {font-size:13px}
+  .farm-toolbar {display:grid;grid-template-columns:1fr auto}
+  .farm-toolbar nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+  .farm-toolbar nav button {padding:5px;font-size:14px}
+  .farm-pets {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .farm-slots,.ss-farm {gap:7px}
+  .season-native .ss-farm .farm-slots button,.season-native .ss-farm .farm-pets button {padding:7px;gap:4px}
+  .farm-slots strong {font-size:14px}
+  .farm-portrait {width:33px;height:33px}
+  .farm-chart {max-height:42dvh;min-height:210px}
+  .ss-farm .farm-node {touch-action:manipulation}
+}
+@media(max-width:600px) {
+  .season-native .planner-header {grid-template-columns:auto 74px minmax(0,1fr)}
+  .season-native .planner-header .build-chip {grid-column:2/-1;width:100%;min-width:0}
+  .season-native .planner-header .build-chip input {width:100%;max-width:none}
+  .season-native .planner-header .native-edit-history {grid-column:1/3}
+  .season-native .planner-header .native-edit-history button {padding-inline:6px}
+  .season-native .planner-header [data-role="native-save-status"] {grid-column:3;margin:0;max-height:3em;overflow:auto;word-break:keep-all;text-wrap:balance}
+  .season-native .planner-header .header-primary-actions {grid-template-columns:1fr 1.34fr 1fr 1fr 1.5fr 1.08fr}
+  .season-native .planner-header .header-primary-actions button {padding-inline:1px;font-size:clamp(12px,3.45vw,14px);min-height:35px}
+  .season-native .quick-category-menu {grid-template-columns:repeat(10,minmax(0,1fr))}
+  .season-native .quick-category-menu [data-section] {grid-column:span 2;white-space:normal;min-height:34px}
+  .season-native .quick-category-menu [data-section="divinity"],.season-native .quick-category-menu [data-section="combat"] {grid-column:span 3}
+  .farm-filters button {font-size:13px;padding:5px 6px}
+  .farm-slots small {font-size:12px}
+  .farm-slots strong {font-size:13px;text-wrap:balance;word-break:keep-all}
+  .farm-pets small {font-size:12px}
+  .farm-toolbar>button {padding:6px}
+  .season-native .ss-farm .farm-pets button {font-size:13px}
+}
+@media(max-width:360px) {
+  .season-native .quick-category-menu {grid-template-columns:repeat(2,minmax(0,.8fr)) repeat(2,minmax(0,1.2fr)) repeat(6,minmax(0,1fr))}
+  .farm-slots {gap:4px}
+  .farm-slots button {padding:6px 4px}
+  .farm-toolbar {grid-template-columns:minmax(0,1fr) auto}
+  .farm-toolbar nav button {padding:5px 1px;font-size:13px}
+  .farm-toolbar>button {padding:5px 3px;font-size:13px}
+  .farm-tree-menu strong {font-size:12px}
+}
