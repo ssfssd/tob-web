@@ -239,7 +239,7 @@
 .pact-cards h4 small {font-size:12px;color:#aaaab2}
 .pact-card-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .season-native .pact-cards button {display:flex;align-items:center;gap:8px;min-width:0;padding:9px;text-align:left;background:#202124;border-color:#343438;line-height:1.4}
-.pact-cards button strong {min-width:0;overflow-wrap:anywhere;font-size:13px}
+.pact-cards button strong {min-width:0;word-break:keep-all;text-wrap:balance;overflow-wrap:anywhere;font-size:13px}
 .pact-cards img {width:44px;height:48px;object-fit:contain;flex:none}
 .pact-cards button[aria-pressed=true] {outline:2px solid #6095e8;outline-offset:-2px}
 @media(max-width:420px){.pact-card-grid {grid-template-columns:minmax(0,1fr)}}
@@ -290,6 +290,13 @@
 .season-native .pact-cards [data-ss14-action=pact-quick] {font-size:13px;max-width:66px;word-break:keep-all;padding:5px;text-align:center;justify-content:center;color:#f5d59f;border-color:#63533d}
 .pact-card-grid:has(.pact-pick-row) {grid-template-columns:repeat(auto-fill,minmax(min(100%,215px),1fr))}
 .pact-roster-selection:focus {outline:none}
+.season-native .pact-drawer:has([data-role="pact-back"]) .pact-cards {max-height:none;overflow:visible}
+@media(min-height:540px) {
+  .season-native .pact-drawer:has([data-role="pact-back"]) :is(.board-workbench,.board-edit-fields,.pact-roster,.pact-roster-catalog) {
+    display:flex;flex-direction:column;align-items:stretch;flex:1;min-height:0
+  }
+  .season-native .pact-drawer:has([data-role="pact-back"]) .pact-cards {flex:1;min-height:120px;overflow:auto}
+}
 @media(max-width:849px) {
   .season-native .tree-scene .tree-rail {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;gap:6px;padding:2px}
   .season-native .tree-scene .tree-rail button {width:100%;max-width:none;min-width:0;min-height:44px;word-break:keep-all;padding:4px 6px}

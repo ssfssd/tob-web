@@ -465,18 +465,28 @@ label[data-elixir-input][hidden] { display: none !important; }
 .skill-swap-preview :is(small,span) {color:#c6c5be}
 .season-native .show-skill-links {display:none}
 .skill-overview .equipped-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
-.skill-overview .equipped-list > :is(header,.skill-chain:first-of-type) {grid-column:1/-1}
+.skill-overview .equipped-list > :is(header,.skill-chain:first-of-type,.skill-chain:has(.chain-support-name)) {grid-column:1/-1}
 .skill-overview .skill-chain {display:flex;flex-wrap:wrap;gap:6px;padding:5px 8px;background:#1b1c1f}
-.skill-overview .skill-chain > button {flex:1;min-width:78px;min-height:40px;padding:4px;text-align:left}
+.skill-overview .skill-chain > button {flex:1 1 190px;min-width:0;min-height:40px;padding:4px;text-align:left}
+.skill-overview .skill-chain>button > span {min-width:0;word-break:keep-all;overflow-wrap:anywhere}
 .skill-overview .chain-skill-level {flex:none;margin-inline-start:auto;color:#e6bf74;font-variant-numeric:tabular-nums;white-space:nowrap}
-.skill-overview .chain-supports {display:flex;gap:3px;flex-wrap:wrap;max-width:100%;border:0;padding:0;margin-left:0}
+.skill-overview .chain-supports {display:flex;align-items:center;flex:3 1 156px;min-width:0;gap:3px;flex-wrap:wrap;max-width:100%;border:0;padding:0;margin-left:0}
 .skill-overview .chain-supports :is(button,.chain-locked) {position:relative;display:grid;place-items:center;flex:0 0 auto;width:28px;height:28px;min-height:0;border:1px solid #45464b;border-radius:4px;padding:0;box-sizing:border-box;background:#131416;overflow:hidden}
 .skill-overview .chain-supports img {width:100%;height:100%;object-fit:contain}
+.skill-overview .chain-supports button:has(.chain-support-name) {
+  display:flex;gap:5px;align-items:center;text-align:left;width:auto;max-width:min(100%,226px);height:auto;min-height:38px;padding:4px 7px 4px 4px;
+}
+.skill-overview .chain-support-name {min-width:0;word-break:keep-all;overflow-wrap:anywhere;color:#e2e7ed;font-size:13px}
+.skill-overview .chain-supports button:has(.chain-support-name) img {flex:none;width:26px;height:26px}
+.skill-overview .chain-supports .skill-board-level {position:static;background:none;color:#e6bf74;font-size:12px;padding:0;white-space:nowrap}
+.skill-overview .chain-supports .skill-board-level::before {content:"Lv."}
 .chain-locked {color:#67686d}
 .season-native :is(.chain-supports,.skill-board-socket)>button.chain-open-next {border-style:dashed;color:#e6bf74;font-size:12px}
 @media(max-width:700px) { .skill-overview .equipped-list {grid-template-columns:1fr} }
 @media(max-width:700px), (pointer:coarse) {
-  .skill-overview .chain-supports :is(button,.chain-locked) {width:44px;height:44px}
+  .skill-overview .chain-supports button {width:44px;height:44px}
+  .skill-overview .chain-supports .chain-locked {width:14px;height:24px;border:0;background:transparent}
+  .skill-overview .chain-supports button:has(.chain-support-name) {min-height:44px}
 }
 .skill-link-board {padding:12px;background:#151618;color:#e7e6e3}
 .skill-link-board > header {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
@@ -670,10 +680,6 @@ label[data-elixir-input][hidden] { display: none !important; }
 .skill-calculation dl>div {display:flex;justify-content:space-between;gap:5px;font-size:12px}
 .skill-calculation dd {margin:0;text-align:right;font-variant-numeric:tabular-nums}
 .skill-calc-source {display:block;color:var(--scene-muted);margin-top:2px}
-@container (min-width:560px) {
-  .build-overview .skill-chain>button {flex:0 1 128px}
-  .build-overview .skill-chain .chain-supports {align-items:center}
-}
 @media (max-width:600px) {
   .season-native .skill-overview .skill-chain>button {flex:1 0 100%;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
   .season-native .skill-overview .skill-chain>button span {min-width:0;white-space:normal;overflow-wrap:anywhere}

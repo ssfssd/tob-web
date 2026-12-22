@@ -783,9 +783,10 @@ function equipmentPanel(s, category) {
       const lowEnergy=next&&supportCountExceedsEnergy(b.skills,i,n+1);
       const base=r.supports[n]?.level;
       const level=linked?skillSlotLevelDisplay(s.report,i,base,n):null;
-      const name=`${label(i)} ${title(r.skillId)} · 보조 ${n+1} · ${next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${energy}`:linked?`${title(linked)} · 기본 레벨 ${base}`:'미장착'}`;
+      const supportTitle=linked?title(linked):'';
+      const name=`${label(i)} ${title(r.skillId)} · 보조 ${n+1} · ${next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${energy}`:linked?`${supportTitle} · 기본 레벨 ${base}`:'미장착'}`;
       const tip=level?.description?`${name} · ${level.description}`:name;
-      return button(linked?`${icon(linked)}<span class="skill-board-level" aria-hidden="true">${level.text}</span>`:next?'+'+energy:'＋','inspect-socket',`data-row="${i}" data-index="${n}" data-role="skill-socket-${i}-${n}"${next?' class="chain-open-next"':''} aria-label="${esc(name)}" title="${esc(tip)}"${level?.description?` aria-description="${esc(level.description)}"`:''} aria-haspopup="dialog"${lowEnergy?' disabled':''}`);
+      return button(linked?`${icon(linked)}<span class="chain-support-name" aria-hidden="true">${esc(supportTitle)}</span><span class="skill-board-level" aria-hidden="true">${level.text}</span>`:next?'+'+energy:'＋','inspect-socket',`data-row="${i}" data-index="${n}" data-role="skill-socket-${i}-${n}"${next?' class="chain-open-next"':''} aria-label="${esc(name)}" title="${esc(tip)}"${level?.description?` aria-description="${esc(level.description)}"`:''} aria-haspopup="dialog"${lowEnergy?' disabled':''}`);
     }).join('')}</div>`:''}</section>`;
   }).join('')}</nav>${button("영약·모듈화", "edit-slot", 'data-type="extensions"')}</div>`;
   const shelf=button('보관함','shelf-open',`data-kind="gear" data-scope="all" data-index="${selected}" data-role="home-shelf"`);
@@ -1410,7 +1411,13 @@ export function compareBoardOptions(before,after,section,{withSlotLabels=false}=
   }
   return changed;
 }
+function pickingFirstSpirit(s){
+  const {overlay:draft,pactRoster:roster}=s;
+  return draft.section==='pact'&&Number.isInteger(roster?.index)&&!roster.id
+    &&draft.document===s.document&&!draft.pending.size;
+}
 function boardApply(s){
+  if(pickingFirstSpirit(s))return button('계약판으로','pact-inspect',`data-index="${s.pactRoster.index}" data-role="pact-back"`);
   return button(s.overlay.rosterBase&&s.pactRoster?.id?'정령 장착':'빌드에 적용','board-apply',s.overlay.document===s.document&&!s.overlay.pending.size?'disabled':'');
 }
 export function renderDrawerBar(s,hasBoardChanges=false){
@@ -1468,7 +1475,7 @@ function boardDrawer(s){
     talentInspectorSeparated:section==='talents',pactInspectorSeparated:section==='pact',
     stagedBeforeRoster:!!draft.rosterBase&&draft.rosterBase!==s.document,
     talentComparisonBoards:section==='talents'?s.document.targetBuild.talents?.boards:undefined};
-  const inspector=section==='divinity'?renderSlateEditor(after,{inspectorOnly:true})
+  const inspector=pickingFirstSpirit(s)?'':section==='divinity'?renderSlateEditor(after,{inspectorOnly:true})
     :section==='talents'?renderTalentScene(after,{button,esc,icon},{inspectorOnly:true})
     :renderPactScene(after,{button,esc,select,icon},{inspectorOnly:true});
   const fileTools=section==='divinity'?`${button('가져오기','files','title="전체 빌드 파일 가져오기"')}${button('내보내기','download-build','title="편집 중인 석판을 포함한 전체 빌드"')}${button('보관','shelf-save',`data-kind="divinity" data-index="0" title="현재 석판 배치 보관"${slateEditorBoard(draft.document.targetBuild).slateInventory.length?'':' disabled'}`)}${button('보관함','shelf-open','data-kind="divinity" data-index="0"')}`:'';
