@@ -353,6 +353,15 @@
   .season-native .talent-drawer .points-stepper {margin-block:0;justify-content:space-between}
   .season-native .talent-drawer .points-stepper button {width:28%}
 }
-.season-native .talent-drawer .prism-workbench label:has(input[type="checkbox"]) {display:flex;align-items:center;gap:7px;min-height:38px}
-.season-native .talent-drawer .prism-workbench input[type="checkbox"] {width:20px;height:20px;min-height:0;flex:none;margin:0;accent-color:#e1bc7d}
 .season-native .talent-drawer .prism-actions>small {font-size:14px;color:#ffdb95}
+.season-native .talent-drawer .placement-result {color:#9de5c7;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.season-native .talent-drawer .placement-result.is-held {color:#ffcf90}
+.season-native .talent-drawer .prism-workbench details {margin:0;padding:0;min-width:0}
+.season-native .talent-drawer .prism-workbench summary {cursor:pointer;padding:6px 0}
+.season-native .talent-drawer .prism-workbench > label {margin:0}
+@media (min-width:940px) {
+  .season-native .talent-drawer .prism-workbench {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:7px 16px}
+  .season-native .talent-drawer .prism-workbench > :is(header,details[open],.placement-result) {grid-column:1/-1}
+  .season-native .talent-drawer .prism-actions {justify-content:flex-start;gap:8px}
+  .season-native .talent-drawer .prism-workbench > button {justify-self:start}
+}

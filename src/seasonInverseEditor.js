@@ -1,3 +1,4 @@
+import {selectedTalentItem} from './seasonTalentLayout.js';
 import {inverseFields,inverseGeometry} from './seasonInverseImage.js';
 
 export function mirroredTalentCells(build,index,cells,nodes) {
@@ -18,13 +19,18 @@ export function renderInverseEditor(s,index,active,cells,{button,esc}) {
   const form=s.overlay?.inverse;
   if(!form)return button(s.document.targetBuild.talents.placedInverseImage?.boardIndex===index?'역상 · 배치됨':'역상','inverse-open','aria-expanded="false"');
   const t=s.document.targetBuild.talents, p=t.placedInverseImage, inv=t.inverseImageInventory??[], b=t.boards[index];
-  const key=i=>i.instanceId??i.id, selected=inv.find(i=>key(i)===form.selected)??inv.find(i=>key(i)===p?.instanceId)??inv[0];
+  const key=i=>i.instanceId??i.id, selected=selectedTalentItem(inv,form.selected,p);
   const id=selected&&key(selected),here=p?.boardIndex===index;
   const cell=cells.find(c=>c.node===active||c.node.id===active?.id);
   const outer=cell&&!cell.node.sourceId&&(cell.x<=1||cell.x>=5||cell.y===0||cell.y===4);
   const spent=b=>Object.values(b?.nodePoints??{}).some(Boolean)||Object.values(b?.reflectedNodePoints??{}).some(Boolean)||b?.coreTalentIds?.length||b?.selectedNodeIds?.length;
   const needsRefund=spent(b)||p&&spent(t.boards[p.boardIndex]);
-  const control=s.report.componentProjection.rows.find(r=>r.path==='talents.placedInverseImage')?.extensionControls.find(c=>c.key==='inverse:layout');
+  const rows=s.report.componentProjection.rows;
+  const row=rows.find(r=>r.path==='talents.placedInverseImage');
+  const points=row?.inverseTransform?.selections.reduce((sum,n)=>sum+n.points,0);
+  const partial=here&&rows.some(r=>r.path.startsWith('talents.boards.'+index+'.reflected:')&&r.blockers.length);
+  const result=points===undefined?'미반영 · '+(row?.blockers[0]?.reason||'역상 옵션 확인')
+    :partial?'일부 미지원 · 반사 재능 확인':'자동 반영 · 반사 재능 '+points+'점';
   return `<section class="prism-workbench" aria-label="역상" data-role="inverse-tools" tabindex="-1"><header><b>역상</b>${button('닫기','inverse-close','aria-label="역상 닫기"')}</header>
     ${selected?`<label>보관함<select aria-label="역상 보관함" data-inverse-select>${inv.map((i,n)=>`<option value="${esc(key(i))}"${key(i)===id?' selected':''}>역상 #${n+1}${key(i)===p?.instanceId?' · 패널 '+(p.boardIndex+1):''}</option>`).join('')}</select></label>
     <small>${inverseFields.map(([key,label])=>label+' '+esc(selected[key]??'미입력')+'%').join(' · ')}</small>
@@ -32,8 +38,7 @@ export function renderInverseEditor(s,index,active,cells,{button,esc}) {
     ${here?button('배치 해제','inverse-remove',`data-id="${esc(p.instanceId)}"${needsRefund?' disabled':''}`):''}
     ${p?.instanceId!==id?button('보관함에서 제거','inverse-discard',`data-id="${esc(id)}"`):''}</div>
     ${needsRefund?'<small>배치를 바꾸려면 패널 포인트를 회수하세요.</small>':!outer?'<small>외곽 재능 칸을 선택하세요.</small>':''}`:''}
-    ${here?`<small>배치 위치 · ${p.x+1}열 ${p.y+1}행</small>`:''}
-    ${here&&control?`<label><input type="checkbox" data-inverse-layout${control.value===1?' checked':''}>게임과 거울 구역 일치 확인</label>`:''}
+    ${here?`<small role="status" class="placement-result${points===undefined||partial?' is-held':''}">${p.x+1}열 ${p.y+1}행 · ${esc(result)}</small>`:''}
     ${button(form.craft?'제작 접기':'역상 제작','inverse-craft')}
     ${form.craft?inverseFields.map(([key,label,max])=>`<label>${label} (%)<input aria-label="${label}" data-inverse-value="${key}" type="number" min="-100" max="${max}" step="any" value="${esc(form[key]??-100)}"></label>`).join('')+button('제작해 보관','inverse-create'):''}</section>`;
 }

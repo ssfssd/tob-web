@@ -37,7 +37,7 @@ export function seasonExtensionRows(build, { parseLines, data = SS14_EXTENSIONS,
     if (reason) row.blockers.push({ reason });
     if (!receipt || !text) row.blockers.push({ reason: "SS14 선택 항목 원문 미확보" });
     if (requireBindings && !boundByControl && receipt && build.ss14Inputs?.componentReceipts?.[receipt.sourceUrl] !== receipt.sourcePageSha256)
-      row.blockers.push({ reason: "SS14 영약·모듈 원문 연결이 변경되었습니다. 구성을 다시 이전하세요." });
+      row.blockers.push({ reason: ["prism","inverse"].includes(id) ? "저장된 재능 옵션의 원문이 변경되었습니다. 다시 배치하세요." : "SS14 영약·모듈 원문 연결이 변경되었습니다. 구성을 다시 이전하세요." });
     rows.push(row);
     return row;
   };
@@ -300,26 +300,21 @@ export function seasonExtensionRows(build, { parseLines, data = SS14_EXTENSIONS,
     if (!item) row.blockers.push({ reason: "배치와 보관함 항목을 하나로 확인하지 못했습니다." });
     if (texts.length !== ids.length) row.blockers.push({ reason: "선택 옵션 일부의 현재 SS14 ID 원문을 찾지 못했습니다." });
     if(kind==="inverse"&&!row.blockers.length){
-      const plan=inversePlan(build,item);
+      const plan=inversePlan(build,item,en);
       if(plan.reason)row.blockers.push({reason:plan.reason});
       else {
         row.detail=inverseFields.map(([key,label])=>label+' '+item[key]+'%').join(' · ');
-        const agreed=control(row,'inverse:layout','게임과 거울 구역 일치 확인','boolean',plan.fingerprint);
-        if(agreed===1)row.inverseTransform=plan;
-        else row.blockers.push({reason:'역상 편집에서 게임과 거울 구역이 일치하는지 확인하세요.'});
+        row.inverseTransform=plan;
       }
     }
     if (kind === "prism" && !row.blockers.length) {
       const plan = inspectSeasonPrism(build, item, en);
+      if (plan.coordinates) row.placementPreview = plan;
       if (!plan.supported) row.blockers.push({ reason: plan.reason });
       else {
-        row.placementPreview = plan;
-        const confirmed = control(row, "prism:layout", "현재 게임과 프리즘 배치·재능 좌표 일치 확인", "boolean", plan.fingerprint);
-        if (confirmed !== 1) row.blockers.push({ reason: "기존 편집기의 재능 좌표는 SS14 자동 검증 자료가 아닙니다. 현재 게임 배치와 일치하는지 직접 확인해야 합니다." });
-        else {
-          apply(row, plan.effectText, plan.multiplier);
-          if (!row.blockers.length) row.talentTransform = plan;
-        }
+        apply(row, plan.effectText, plan.multiplier);
+        if (!row.blockers.length) row.talentTransform = plan;
+        if (row.blockers.length || !plan.affected.length) row.effects = [];
       }
     }
   }
@@ -358,6 +353,7 @@ export function validSeasonExtensionInputs(build, controls) {
     const craft = /^craft:[0-9]:\d+:[1-9]\d*$/u.test(key);
     const ingredient = /^ingredient:[01]:[a-z-]+:(tier|minion|rate)$/u.test(key);
     const advanced = /^(?:elixir:[01]|module:[0-4]):/u.test(key) && ADVANCED_EXTENSION_FIELDS[key.split(":")[2]];
+    // Old layout acknowledgements round-trip, but are never used to grant calculation authority.
     if (!craft && !ingredient && !advanced && key!==ELIXIR_OVERLAP_KEY && !/^(elixir:[01]:(active|scale|uptime|netherIncludes|netherOtherEffect)|module:[0-4]:(active|moved10)|(?:prism|inverse):layout)$/u.test(key) || !b
       || typeof b.sourceFingerprint !== "string" || b.sourceFingerprint.length > 20000
       || !/^[a-f0-9]{64}$/u.test(b.sourcePageSha256) || typeof b.value !== "number" || !Number.isFinite(b.value)

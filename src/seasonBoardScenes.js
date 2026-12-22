@@ -1,4 +1,5 @@
 import { RUNTIME_CATALOG } from './data/runtimeCatalog.generated.js';
+import { seasonTalentLayout } from './seasonTalentLayout.js';
 import { talentTreeIcon } from './ingameUiAssets.js';
 import {renderPrismEditor} from './seasonPrismEditor.js';
 import {farmPet} from './seasonFarming.js';
@@ -42,10 +43,9 @@ function renderPactConnections(slots,option) {
   return `<svg class="ingame-pact-lines" viewBox="0 0 1000 800" aria-hidden="true"><circle class="ingame-pact-seal" cx="500" cy="400" r="132"/>${lines}</svg>`;
 }
 
-// The editor atlas supplies positions only. Membership, text, caps, and edits
-// always come from the SS14 board; unknown positions remain selectable.
+// Specialist panels share the same verified cells with both transforms.
 export function talentSceneLayout(slug, nodes = seasonTalentNodes(slug)) {
-  const atlas = RUNTIME_CATALOG.datasets.talent_catalog.trees.find(t => t.slug === slug);
+  const atlas = seasonTalentLayout(slug) ?? RUNTIME_CATALOG.datasets.talent_catalog.trees.find(t => t.slug === slug);
   const current = new Map(nodes.filter(n => !n.core).map(n => [n.id, n]));
   const cells = (atlas?.nodes ?? []).flatMap(({dataId,x,y,prerequisite}) => {
     const id = 'talents-' + dataId;

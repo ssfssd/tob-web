@@ -48,6 +48,7 @@ const stats = { "damage": "damage", "spell damage": "spell_damage", "attack dama
   "minion attack speed": "minion_attack_speed", "minion cast speed": "minion_cast_speed",
   "attack critical strike rating": "attack_critical_strike_rating", "spell critical strike rating": "spell_critical_strike_rating",
   "critical strike rating": "critical_strike_rating", "critical strike damage": "critical_strike_damage",
+  "minion critical strike rating": "minion_critical_strike_rating",
   "spell critical strike damage": "spell_critical_strike_damage", "attack critical strike damage": "attack_critical_strike_damage",
   "fire skill critical strike damage": "fire_skill_critical_strike_damage", "cold skill critical strike damage": "cold_skill_critical_strike_damage",
   "lightning skill critical strike damage": "lightning_skill_critical_strike_damage", "erosion skill critical strike damage": "erosion_skill_critical_strike_damage",
@@ -281,9 +282,16 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
   const topology = netherTopology(netherTemplate?.board, netherTemplate, resolvedSlates.selections.map(s=>({...s,nativeId:seasonSlateEntry(s.selection.valueId)?.id})));
   rows.push(...seasonExtensionRows(build, { parseLines: parseSeasonComponentLines, requireBindings, part:'other' }));
   const allocation = inspectSeasonAllocation(build, { components: data });
-  for (const row of rows.filter(r => r.talentTransform)) if (allocation.issues.some(i => i.path.startsWith(`talents.boards.${row.talentTransform.boardIndex}`))) {
-    row.effects = []; delete row.talentTransform; row.status = "partial";
-    row.blockers.push({ reason: "재능 포인트 배치 오류로 프리즘 수치를 제외했습니다." });
+  for (const row of rows) {
+    const index = row.talentTransform?.boardIndex ?? row.inverseTransform?.index;
+    if (index === undefined) continue;
+    const issue = allocation.issues.find(i => i.path === `talents.boards.${index}`);
+    if (!issue) continue;
+    row.effects = [];
+    delete row.talentTransform;
+    delete row.inverseTransform;
+    row.status = "partial";
+    row.blockers.push({ reason: issue.reason });
   }
   const add = (group, path, item, page, record, text, koText, multiplier = 1, reason = "", control = null, replacement = null, inactiveReason = '') => {
     const invalid = allocation.issues.filter((row) => path === row.path || path.startsWith(`${row.path}.`));

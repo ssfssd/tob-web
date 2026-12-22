@@ -760,6 +760,7 @@ function coverage(build, report, effects, gearEffects) {
   if (build.hero?.revivalMemory) blockers.push("부활 추억의 전체 공격 효과 연결이 필요합니다.");
   const gearNumbedModifiers=new Set(gearEffects.filter(effect=>SEASON_GEAR_NUMBED_MODIFIERS.has(effect.stat)));
   const fixedNumbed=report.componentProjection.fixedNumbed;
+  const prism=report.componentProjection.rows.find(r=>r.talentTransform);
   const legacyNumbed=report.componentProjection.rows.some(row=>row.conditionControls.some(c=>c.conditionGroup==='nether-numbed-stacks'));
   // The ordinary Numbed debuff affects only lightning. Only waive the
   // timeline requirement when every damage row has verified non-lightning
@@ -777,6 +778,12 @@ function coverage(build, report, effects, gearEffects) {
       && !/\bTerra (?:Charge|Skills?)\b/iu.test(card.detail??'');
   });
   for (const effect of effects) {
+    // Active Magus Origins have already consumed their prism bonus.
+    if(effect.stat==='spirit_magus_origin_effect'&&prism?.effects.includes(effect))continue;
+    // Fixed stacks and Thea combat both consume this exact modifier. Only the
+    // resulting lightning multiplier belongs in the outgoing damage formula.
+    if(effect.stat==='numbed_effect'&&prism?.effects.includes(effect)
+      &&(fixedNumbed||legacyNumbed||theaCombatEnabled(build)))continue;
     if (isNumbedBaseOverride(effect)) {
       const mayDealLightning=rows.some(row=>seasonModuleProfile(row.id)||seasonMinionProfile(row.id)
         || [row.offenseBasis?.pools,row.offenseBasis?.dotPools].some(pools=>pools?.some(pool=>pool.type==='lightning'&&pool.max>0)));

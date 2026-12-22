@@ -61,6 +61,11 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   const amount=stat=>netherSum(originals,stat);
   const fixedSupportMultiplier=seasonSupportManaMultiplier(originals);
   const hasNether=rows.some(r=>r.netherTalentId||r.itemId?.startsWith('nether_'));
+  // A prism modifies an active Magus's own Origin. A separate Nether
+  // Origin already includes all sources in amount() further below.
+  const origins=sources('spirit_magus_origin_effect');
+  const prismOrigin=netherSum(origins.filter(r=>r.talentTransform).flatMap(r=>r.effects),'spirit_magus_origin_effect');
+  const otherOrigins=origins.filter(r=>!r.talentTransform);
   const slots=[...(build.skills?.active??[]),...(build.skills?.passive??[])];
   const hasSkillTag=tag=>slots.some(slot=>SS14_CARDS_EN.records[slot?.skillId]?.tags?.includes(tag));
   const fear=rows.find(r=>r.mechanics?.some(m=>m.kind==='nether-fearless-double'));
@@ -154,7 +159,8 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       }
     }
     if(magus&&build.ss14Inputs?.dps?.skills?.[index]?.minionCount>0){
-      const scale=1+originBonuses.reduce((sum,m)=>sum+m.value,0)/100;
+      const supportOrigin=originBonuses.reduce((sum,m)=>sum+m.value,0);
+      const scale=1+(supportOrigin+prismOrigin)/100;
       if(card.sourceRecordKey==='Summon_Erosion_Magus'){
         const b=build.ss14Inputs.dps.skills[index];
         const origin=row.mechanics.find(m=>m.kind==='erosion-origin');
@@ -176,11 +182,12 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
         const m=resolvedText.match(/^Gains Origin of Fire, giving the summoner \+([\d.]+) Attack and Spell Critical Strike Rating$/mu);
         if(!m)fail(row,'화염 마령의 근원 효과 미지원');
         else for(const stat of ['attack_critical_strike_rating','spell_critical_strike_rating'])push(row,stat,Number(m[1])*scale,'add',m[0]);
-      }else if(card.sourceRecordKey==='Summon_Frost_Magus'&&!amount('spirit_magus_origin_effect')){
+      }else if(card.sourceRecordKey==='Summon_Frost_Magus'&&!otherOrigins.length){
         const m=resolvedText.match(/^Gains Origin of Ice, restoring ([\d.]+) % of Max Life and Max Energy Shield per second to the summoner$/mu);
         if(m)for(const stat of ['life_regeneration_percent','energy_shield_regeneration_percent'])push(row,stat,Number(m[1])*scale,'add_percent',m[0]);
+        else if(prismOrigin)fail(row,'얼음 마령의 근원 효과 수치를 확인할 수 없습니다.');
       }
-      row.originBonus=100*(scale-1);
+      row.originBonus=supportOrigin+prismOrigin;
     }
     const supportAmount=stat=>supports.filter(e=>e.stat===stat&&e.operation!=='more').reduce((n,e)=>n+e.value,0);
     const supportMore=aura?supports.filter(e=>e.stat==='supported-skill-aura-effect'&&e.operation==='more').reduce((n,e)=>n*(1+e.value/100),1):1;
@@ -234,7 +241,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   // Player aura effect does not modify a module minion's independently cast aura.
   if(amount('aura_effect')&&rows.some(r=>r.itemId?.startsWith('aura_overwrite_')))
     for(const r of sources('aura_effect'))r.inactive.push({reason:'독립된 소환체가 시전한 오라는 플레이어 오라 효과의 대상이 아님'});
-  for(const row of sources('spirit_magus_origin_effect')) {
+  for(const row of otherOrigins) {
     for(const [index,slot] of slots.entries()) {
       const card=SS14_CARDS_EN.records[slot?.skillId];if(!card?.tags?.includes('Spirit Magus'))continue;
       const active=netherCondition(row,build,'origin-active','마령을 소환하여 근원 효과 적용 중');
@@ -245,8 +252,8 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       if(resolved.blockers.length||!m){fail(row,'선택 마령의 근원 효과·레벨 해석 미지원');continue;}
       const same=rows.filter(r=>r.mechanics?.some(m=>m.kind==='nether-origin'));
       if(same.length)continue;
-      const bonus=rows.find(r=>r.summonSlot===index)?.originBonus??0;
-      const n=Number(m[1])*(1+(amount('spirit_magus_origin_effect')+bonus)/100);
+      const bonus=rows.find(r=>r.summonSlot===index)?.originBonus??prismOrigin;
+      const n=Number(m[1])*(1+(amount('spirit_magus_origin_effect')-prismOrigin+bonus)/100);
       push(row,'life_regeneration_percent',n);push(row,'energy_shield_regeneration_percent',n);
       row.mechanics.push({kind:'nether-origin',receipt:card,progressionReceipt:resolved.receipt});
     }

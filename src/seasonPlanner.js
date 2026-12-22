@@ -1,3 +1,4 @@
+import {selectedTalentItem} from './seasonTalentLayout.js';
 import { matchingTrainingDummy, trainingDummySelection } from "./seasonTrainingDummy.js";
 import { usesExtensionInput } from './seasonExtensions.js';
 import { downloadJson } from "./downloadJson.js";
@@ -1757,12 +1758,6 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(Number.isInteger(index)&&index>=0&&index<10){state.gearIndex=index;state.focusRole='home-gear-slot';api.render();}
         return;
       }
-      if(state.overlay?.prism && input.hasAttribute?.('data-prism-layout')){
-        api.run(()=>api.edit({kind:'extension-input',key:'prism:layout',value:input.checked?1:0}));return;
-      }
-      if(state.overlay?.inverse&&input.hasAttribute?.('data-inverse-layout')){
-        api.run(()=>api.edit({kind:'extension-input',key:'inverse:layout',value:input.checked?1:0}));return;
-      }
       if(state.overlay?.inverse&&input.hasAttribute?.('data-inverse-select')){
         state.overlay.inverse.selected=input.value;api.render();return;
       }
@@ -2524,8 +2519,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const form=state.overlay[kind],t=api.workingDocument().targetBuild.talents;
           const current=kind==='prism'?t.placedPrism:t.placedInverseImage;
           if(!form)return;
-          if(current?.boardIndex===slotIndex&&(form.selected??current.instanceId)===current.instanceId&&current.nodeId!==d.id){
-            api.edit({kind:kind+'-place',slotIndex,key:current.instanceId,value:d.id});
+          const inventory=kind==='prism'?t.prismInventory:t.inverseImageInventory;
+          const item=selectedTalentItem(inventory??[],form.selected,current);
+          const key=item?.instanceId??item?.id;
+          if(key&&!form.craft){
+            if(current&&current.instanceId!==key){
+              if(current.boardIndex!==slotIndex)throw Error('다른 패널의 배치를 먼저 해제하세요.');
+              api.replaceTalentItem(kind,key,d.id);
+            }else if(current?.boardIndex!==slotIndex||current.nodeId!==d.id){
+              api.edit({kind:kind+'-place',slotIndex,key,value:d.id});
+            }
           }
           state.talentNode=d.id;state.focusRole=kind+'-tools';return;
         }
@@ -3477,14 +3480,14 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(placed?.boardIndex===index&&!state.talentNode)state.talentNode=placed.nodeId;
       state.focusRole=kind+'-tools';
     },
-    replaceTalentItem(kind,id){
+    replaceTalentItem(kind,id,nodeId){
       const slotIndex=state.talentIndex??0,doc=api.workingDocument(),t=doc.targetBuild.talents;
       const placed=kind==='prism'?t.placedPrism:t.placedInverseImage;
       if(placed?.boardIndex!==slotIndex||!id||id===placed.instanceId)return;
       const empty=editSeasonWorkspace(doc,{kind:kind+'-remove',slotIndex,key:placed.instanceId});
-      const next=editSeasonWorkspace(empty,{kind:kind+'-place',slotIndex,key:id,value:placed.nodeId});
+      const next=editSeasonWorkspace(empty,{kind:kind+'-place',slotIndex,key:id,value:nodeId??placed.nodeId});
       api.stageBoard(next);
-      state.talentNode=placed.nodeId;state.focusRole=kind+'-tools';
+      state.talentNode=nodeId??placed.nodeId;state.focusRole=kind+'-tools';
     },
     allocateTalent(id,step,{inspector=false,target,showLockedInInspector=false}={}) {
       if(state.overlay?.section!=='talents'||state.overlay.movingPoint||(target===undefined&&![-1,1].includes(step)))return;
