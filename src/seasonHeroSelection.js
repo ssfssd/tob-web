@@ -54,6 +54,37 @@ export function seasonHeroTraitOptions(heroId, data = SS14_COMPONENTS) {
   });
 }
 export function seasonTheaOptions(data = SS14_COMPONENTS) { return seasonHeroTraitOptions(THEA_SS14_ID, data); }
+function fixedHeroTraits(heroId,options=seasonHeroTraitOptions(heroId)) {
+  return [1,45,60,75].flatMap(level=>{
+    const candidates=options.filter(t=>t.level===level);
+    return candidates.length===1&&traitSlotCount(heroId,level)===1?candidates:[];
+  });
+}
+export function hasMissingFixedHeroTrait(build) {
+  const configured=build.ss14Inputs?.heroSelection;
+  if(configured&&build.ss14Inputs.heroMemoryMode!=='configured-v1')return false;
+  return fixedHeroTraits(build.hero?.branchId).some(({level})=>
+    level<=(build.hero?.level??build.heroLevel??1)&&!buildTraitSlots(build,level)[0]);
+}
+// Run only during an explicit native edit. Opening a saved or imported
+// document must not backfill choices, change tiers or write to storage.
+export function syncFixedHeroTraits(target,options) {
+  const inputs=target.ss14Inputs, selected=inputs.heroSelection;
+  if(!selected||inputs.heroMemoryMode!=='configured-v1')return false;
+  const heroLevel=target.hero?.level??target.heroLevel??1;
+  let changed=false;
+  for(const {level,key} of fixedHeroTraits(selected.heroId,options)){
+    const value=selected.choices[level];
+    if(level<=heroLevel&&!value){
+      selected.choices[level]=key;
+      changed=true;
+    }else if(level>heroLevel&&value===key&&!inputs.heroTiers?.[key]){
+      delete selected.choices[level];
+      changed=true;
+    }
+  }
+  return changed;
+}
 export function validSeasonHeroSelection(inputs) {
   if (inputs.heroMemoryMode !== undefined && inputs.heroMemoryMode !== "configured-v1") return false;
   const value = inputs.heroSelection;
@@ -94,9 +125,10 @@ export function editSeasonHeroSelection(target, edit) {
     && (!previousChoice || previousChoice === EMPTY_TRAIT_MEMORY) && (!edit.value || edit.value === EMPTY_TRAIT_MEMORY);
   const heroId = edit.kind === "hero-selection" ? edit.value : inputs.heroSelection?.heroId ?? target.hero?.branchId;
   const options = seasonHeroTraitOptions(heroId);
-  if (!inputs.heroSelection && heroId===BING2 && target.hero?.branchId===heroId && target.hero.traitSelections?.length) {
+  if (!inputs.heroSelection && target.hero?.branchId===heroId && options.length &&
+      (edit.preserveCurrent || heroId===BING2 && target.hero.traitSelections?.length)) {
     const choices={};
-    for(const s of target.hero.traitSelections) {
+    for(const s of target.hero.traitSelections??[]) {
       for(const id of s.choiceIds ?? []) {
         const key=canonicalTrait(heroId,id), level=s.requiredLevel??options.find(o=>o.key===key)?.level;
         const keys=[...traitSlots(choices[level]),key];
@@ -108,18 +140,17 @@ export function editSeasonHeroSelection(target, edit) {
     }
     inputs.heroSelection={heroId,choices,sourcePageSha256:options[0].sourcePageSha256};
     inputs.heroMemoryMode="configured-v1";
-    if(!validSeasonHeroSelection(inputs)) throw new Error("기존 빈 특성의 단계 또는 출처를 확인하세요.");
+    if(!validSeasonHeroSelection(inputs)) throw new Error("기존 히어로 특성의 단계 또는 출처를 확인하세요.");
   }
+  if(edit.preserveCurrent&&inputs.heroSelection?.heroId===heroId)syncFixedHeroTraits(target,options);
   if (edit.kind === "hero-selection") {
     if (!options.length) throw new Error("SS14 원문이 연결된 히어로를 선택하세요.");
     if(inputs.heroSelection?.heroId===heroId)return;
     target.hero = { ...target.hero, memories: [], revivalMemory: null };
     inputs.heroMemoryMode = "configured-v1";
     inputs.heroSelection = { heroId: edit.value, choices: {}, sourcePageSha256: options[0].sourcePageSha256 };
-    // The single base trait follows the hero identity; its tier stays unknown.
-    const base = options.filter(o => o.level === 1);
-    if (base.length === 1) inputs.heroSelection.choices[1] = base[0].key;
     delete inputs.heroTiers; delete inputs.memoryBases; delete inputs.memoryRolls;
+    syncFixedHeroTraits(target,options);
     for (const key of ["theaCycle", "theaEvents", "theaRulesReceipt", "theaEffectsReceipt", "theaCombatReceipt"]) delete inputs[key];
   } else {
     const emptySlot = edit.value === EMPTY_TRAIT_MEMORY && traitMemorySlot(edit.key) >= 0;

@@ -92,36 +92,62 @@ label[data-elixir-input][hidden] { display: none !important; }
 .season-native .hunter-path h2 { color: var(--scene-gold); font-size: 16px; margin: 0 0 10px; }
 .hunter-stage { position: relative; display: flex; align-items: stretch; gap: 6px; margin: 5px 0; }
 .hunter-stage-choices { flex:1; min-width:0; display:grid; gap:3px; }
+.hunter-path.hunter-no-hero > .memory-slots {grid-column:1/-1}
+.hunter-path.hunter-no-hero > .memory-slots .memory-slot {display:flex;align-items:center;gap:8px}
+.hunter-path.hunter-no-hero .memory-slot img {width:32px;height:32px;object-fit:contain}
+.hunter-path .hunter-trait:disabled {opacity:.55;cursor:default}
 .hunter-stage:not(:last-child)::after { content: ""; position: absolute; z-index: -1; left: 24px; top: 50%; height: 100%; width: 1px; background: #a99873; }
 .season-native .hunter-trait {
   flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; min-height: 62px; padding: 6px 5px;
   text-align: left; border: 0; border-bottom: 1px solid #76818565; border-radius: 0; background: linear-gradient(90deg,#3a4c5770,#1c2d376b);
 }
-.hunter-trait > span:nth-child(2) { display: grid; }
+.hunter-trait > span:nth-child(2) { display: grid; min-width:0; overflow-wrap:anywhere; }
+.hunter-caption h3 small { color:var(--scene-gold); font-weight:500; }
+.hunter-stage-choices > .hunter-fixed { min-width:0; padding:0; margin:0; border:0; }
+.hunter-fixed > summary.hunter-trait { list-style:none; cursor:pointer; color:#f2eee5; }
+.hunter-fixed > summary::-webkit-details-marker { display:none; }
+.hunter-fixed > summary::after { content:""; width:7px; height:7px; flex:none; margin:0 8px 3px auto; border:solid #c8bd9f; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.hunter-fixed[open] > summary::after { transform:rotate(225deg); margin-block:4px 0; }
+.hunter-fixed > summary:is(:focus-visible,:hover) { outline:1px solid var(--scene-gold); outline-offset:-1px; }
+.hunter-effect { padding:8px 12px; background:#1b2127; }
+.hunter-effect p,.trait-deck details p { margin:4px 0; font-size:13px; line-height:1.6; color:#d6dbe0; white-space:pre-line; overflow-wrap:anywhere; }
+.hunter-stage:has(.hunter-fixed[open]) { align-items:flex-start; }
+.hunter-stage:has(.hunter-fixed[open]) .hunter-level { align-self:flex-start; padding-top:16px; }
 .hunter-trait small,.hunter-memory small { color: var(--scene-muted); font-size: 11px; }
 .stage-emblem,.board-emblem { display: grid; flex: none; place-items: center; background: url("../assets/ingame-ui/game/core-icon-frame.png") center / contain no-repeat; }
 .stage-emblem { height: 40px; width: 40px; color: #efd798; }
 .stage-emblem i { width: 75%; height: 75%; background-image: url("../assets/ingame-ui/hero-traits.webp"); border-radius: 50%; }
 .season-native .hunter-memory { display: grid; align-content: center; justify-items: center; gap: 2px; width: clamp(76px,8vw,110px); padding: 4px; font-size: 12px; background: #19232c; border: 1px solid #535b61; }
 .hunter-memory img,.hunter-memory [aria-hidden] { width: 25px; height: 25px; object-fit: contain; color: #b9a57e; }
-.hunter-gallery { display: grid; grid-template-columns: repeat(auto-fill,minmax(110px,1fr)); gap: 8px; }
+.season-native-modal:is(.hero-workspace,.trait-workspace) { background:#191d22; border-color:#53565b; }
+.hunter-filter { display:flex; gap:10px; align-items:end; margin-bottom:12px; }
+.season-native .hunter-filter label { flex:1; min-width:0; margin:0; }
+.hunter-filter input { width:100%; }
+.hunter-filter button { flex:none; }
+.hunter-warning { color:#e4cc9a; margin:0 0 10px; font-size:13px; }
+.hunter-gallery { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,110px),1fr)); gap: 8px; }
 .season-native .hunter-gallery button { display: grid; align-content: end; padding: 0; overflow: hidden; min-height: 126px; background: #17232c; }
 .hunter-gallery img { width: 100%; height: 80px; object-fit: cover; object-position: 50% 18%; }
-.hunter-gallery button span { display: grid; padding: 5px; }
+.hunter-gallery button span { display:grid; padding:5px; min-width:0; word-break:keep-all; }
 .hunter-gallery small { font-size: 11px; color: #c9bd9d; }
 .hunter-preview {margin-bottom:10px;padding:8px 10px;border:1px solid #625744;background:#1c2228}
 .hunter-preview :is(h3,p) {margin:3px 0;overflow-wrap:anywhere}
-.trait-deck { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); gap: 10px; }
+.trait-workspace fieldset { min-width:0; margin:0; padding:0; border:0; }
+.trait-workspace legend { padding:0 0 8px; color:#e4cc9a; }
+.trait-deck { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr)); gap: 10px; }
 .trait-deck article { display: flex; flex-direction: column; min-width: 0; }
 .trait-deck article .trait-choice { flex: 1; width: 100%; }
 .trait-deck article details { margin: 2px 0; }
 .season-native .trait-choice {
   display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 14px 12px; text-align: left;
-  background: #212729 url("../assets/ingame-ui/game/core-card.png") center / 100% 100%; border: 1px solid #6a665e;
+  background:#21272e; border:1px solid #4e565f;
 }
-.trait-choice .stage-emblem { align-self: center; }
+.trait-choice strong { color:#f9eed4; }
 .trait-choice > span:last-child { font-size: 13px; line-height: 1.55; color: #cdd7dc; white-space: pre-line; }
-.season-native .trait-choice[aria-pressed="true"] { border: 2px solid #a1da73; padding: 13px 11px; background-image: url("../assets/ingame-ui/game/core-card-selected.png"); }
+.season-native .trait-choice:hover { border-color:#b7a06e; background:#282e34; }
+.season-native .trait-choice:disabled {opacity:.65;cursor:default;border-color:#45484c;background:#1a1d20}
+.season-native .trait-choice:disabled strong {color:#d0c7b7}
+.season-native .trait-choice[aria-pressed="true"] { border-color:#d6b26c; background:#2c2b27; box-shadow:inset 0 0 0 1px #d6b26c; }
 .trait-clear { display: flex; gap: 6px; margin-top: 10px; }
 .season-native .memory-loadout h2,.season-native .equipped-list h2 { margin: 12px 0 7px; font-size: 16px; color: var(--scene-gold); }
 .memory-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(135px,100%),1fr)); gap: 6px; }
@@ -315,6 +341,18 @@ label[data-elixir-input][hidden] { display: none !important; }
 .memory-decisions .memory-preview ul {padding-left:18px}
 .memory-decisions>button {width:100%}
 .season-native .hunter-stage>.memory-slot {display:flex;align-items:center;gap:7px;width:42%;max-width:190px;min-width:0}
+@media(max-width:520px){
+  .season-native .hunter-trait {gap:4px;font-size:13px;word-break:keep-all}
+  .hunter-stage .stage-emblem {width:30px;height:30px}
+  .hunter-stage .hunter-fixed > summary::after {margin-inline:0 3px}
+  .hunter-stage {gap:4px}
+  .hunter-stage .memory-slot strong {word-break:keep-all;overflow-wrap:anywhere}
+  .season-native .hunter-stage>.memory-slot {gap:3px;width:39%;padding:4px}
+  .hunter-stage:has(.hunter-fixed[open]) {flex-wrap:wrap}
+  .hunter-stage:has(.hunter-fixed[open])>.memory-slot {width:100%;max-width:none;margin-left:38px}
+  .hunter-caption h3 small {display:block}
+  .hunter-path.hunter-no-hero > .memory-slots {grid-template-columns:1fr}
+}
 .memory-slot img,.memory-card img {width:34px;height:34px;object-fit:contain;flex:none}
 .memory-slot>span,.memory-card header>div {display:grid;min-width:0;gap:3px;overflow-wrap:anywhere}
 .season-native .slot-icon-fallback[hidden] {display:none!important}
@@ -558,6 +596,12 @@ label[data-elixir-input][hidden] { display: none !important; }
   .build-overview .hunter-path {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:0}
   .build-overview .hunter-stage {flex-direction:column;align-items:stretch;margin:0;padding:5px;gap:4px;border:1px solid #323337;background:#191a1c}
   .build-overview .hunter-stage-choices {display:flex;flex-direction:column;justify-content:flex-start;flex:auto}
+  .build-overview .hunter-path:has(.hunter-fixed[open]) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .build-overview .hunter-stage:has(.hunter-fixed[open]) {grid-column:1/-1}
+  .season-native .build-overview .hunter-fixed[open] > summary.hunter-trait {display:flex;justify-content:flex-start;text-align:left;gap:10px;padding-inline:8px}
+  .build-overview .hunter-fixed[open] > summary.hunter-trait::after {margin-left:auto;margin-right:8px}
+  .build-overview .hunter-stage:has(.hunter-fixed[open]) .hunter-level {align-self:center;padding-top:0}
+  .build-overview .hunter-fixed > summary::after {margin-inline:auto}
   .season-native .build-overview .hunter-trait,.season-native .build-overview .hunter-stage>.memory-slot {flex:0 0 auto;display:grid;justify-items:center;justify-content:center;gap:3px;width:100%;max-width:none;padding:4px 2px;text-align:center;overflow-wrap:anywhere;background:#202124;border:0;min-height:44px}
   .season-native .build-overview .hunter-stage button:focus-visible {outline:2px solid #a9c8ff;outline-offset:-2px}
   .build-overview .hunter-stage .stage-emblem {width:34px;height:34px}

@@ -7,7 +7,7 @@ import { prepareSeasonMigration } from "./seasonMigration.js";
 import { calculateEditorSeasonBuild } from "./seasonAssumedDps.js";
 import { seasonPartialDpsReview } from "./seasonCalculationIssues.js";
 import { talentSearchKey } from "./seasonBoardScenes.js";
-import { renderSeasonPlanner, renderNativeDps, renderEditHistory, renderEffectSources, renderBoardComparison, renderDrawerBar, renderSkillPickerFooter, renderSkillCandidateResult, renderEquippedSkillStats, renderSupportSearchSlots, skillSealSummary, nativeSaveStatus, compareBoardOptions } from "./seasonPlannerView.js";
+import { renderSeasonPlanner, renderHeroPath, renderNativeDps, renderEditHistory, renderEffectSources, renderBoardComparison, renderDrawerBar, renderSkillPickerFooter, renderSkillCandidateResult, renderEquippedSkillStats, renderSupportSearchSlots, skillSealSummary, nativeSaveStatus, compareBoardOptions } from "./seasonPlannerView.js";
 import { BOARD_TITLES, plannerSearchKey, pickerSearchMatcher } from './seasonEditorTools.js';
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { seasonExclusiveSupportSlots } from "./seasonSupport.js";
@@ -33,6 +33,7 @@ import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { createDefaultBuild, normalizeBuild } from './engine.js';
 import { seasonTalentNodes, selectedSeasonSpirit } from './seasonNativeSelections.js';
+import { buildTraitSlots, hasMissingFixedHeroTrait, seasonHeroTraitOptions, traitSlotCount, EMPTY_TRAIT_MEMORY } from './seasonHeroSelection.js';
 import { pactDestinyPath } from './seasonDestiny.js';
 import { effectSourceEditor } from './seasonEffectSources.js';
 import {prismForm} from './seasonPrismEditor.js';
@@ -813,6 +814,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(state.overlay?.type==='reset-build')state.focusRole='reset-build';
       if(state.overlay?.type==='ring-swap')state.focusRole='ring-swap-open';
       if(state.overlay?.type==='hero')state.focusRole='hero-picker-open';
+      if(state.overlay?.type==='traits')state.focusRole='trait-slot-'+state.overlay.index+'-'+(state.overlay.choiceIndex??0);
       if(state.fromOverview){
         state.section='overview';state.fromOverview=false;
         if(state.homeGearRole){state.focusRole=state.homeGearRole;state.homeGearRole=null;}
@@ -1048,6 +1050,27 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(backup)state.notice+=' 이전 편집은 사본으로 저장했습니다.';
     },
     openRequirement({section,tab,index=0,supportIndex,ring,type,role,edit,key}) {
+      if(type==='traits'){
+        const build=state.document.targetBuild,id=build.hero?.branchId,options=seasonHeroTraitOptions(id);
+        state.section='hero';
+        state.overlay=options.length?null:{type:'hero'};
+        if(!options.length)return;
+        const levels=[1,45,60,75].filter(l=>l<=(build.hero?.level??build.heroLevel??90));
+        for(const level of levels){
+          if(index&&index!==level&&levels.includes(index))continue;
+          const slots=buildTraitSlots(build,level);
+          if(build.ss14Inputs.heroSelection?.choices[level]===EMPTY_TRAIT_MEMORY)continue;
+          for(let slot=0;slot<traitSlotCount(id,level);slot++){
+            if(slots[slot])continue;
+            if(options.filter(t=>t.level===level).length>1)
+              state.overlay={type:'traits',index:level,choiceIndex:slot};
+            else state.focusRole='trait-slot-'+level+'-'+slot;
+            return;
+          }
+        }
+        state.focusRole='trait-slot-1-0';
+        return;
+      }
       if(tab==='conditions'){
         state.resultTab=tab;state.focusRole=role;
         state.focusField=edit?{edit,key,inResults:true}:null;
@@ -1983,6 +2006,18 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         }
         if(!state.error && root?.querySelectorAll){
           const committed=readSeasonPlannerEdit(event.target);
+          if(committed.kind==='hero-level'){
+            const path=root.querySelector('.hunter-path');
+            if(path){
+              const next=path.ownerDocument.createElement('div');
+              setPlannerHtml(next,renderHeroPath(state));
+              // Keep unchanged buttons mounted when a click commits the level field.
+              for(const [i,stage] of [...next.children].entries()){
+                const current=path.children[i];
+                if(current&&!current.isEqualNode(stage))current.replaceWith(stage);
+              }
+            }
+          }
           if(committed.kind==='extension-input'&&/^elixir:[01]:uptime$/u.test(committed.key)) {
             for(const label of root.querySelectorAll('[data-elixir-input]')) {
               const key=label.dataset.elixirInput;
@@ -2796,22 +2831,32 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if (["section", "advisor-open-section", "inspect-skill", "inspect-gear", "inspect-socket", "edit-slot", "requirement"].includes(action)) state.picker = null;
         if (["inspect-skill","inspect-gear"].includes(action) && globalThis.matchMedia?.("(max-width:760px)").matches) state.focusRole = "slot-detail-heading";
         if (action === "section" || action === "advisor-open-section") { state.section = d.section === "dps" ? "combat" : d.section; state.overlay = null; }
-        else if (action === "pick-hunter") {
-          if(state.overlay?.type!=='hero')return;
-          const current=state.document.targetBuild.ss14Inputs.heroSelection?.heroId;
-          const edit={kind:'hero-selection',value:d.id};
-          const candidate=d.id===current?null:previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
-          Object.assign(state.overlay,{candidateId:d.id,candidate,baseline:state.document});
-          state.focusRole=candidate?'hero-preview':'hero-choice-'+d.id;
+        else if(action==='compare-hunters'&&state.overlay?.type==='hero'){
+          const picker=state.overlay;
+          Object.assign(picker,{compare:!picker.compare,candidate:null,candidateId:null});
+          state.focusRole='hero-compare';
         }
-        else if(action==='apply-hunter'){
-          const overlay=state.overlay;
-          if(overlay?.type!=='hero'||!overlay.candidate||overlay.baseline!==state.document)return;
-          api.edit({kind:'hero-selection',value:overlay.candidateId});
+        else if(action==='pick-hunter'||action==='preview-hunter'){
+          const picker=state.overlay;
+          if(picker?.type!=='hero')return;
+          const current=state.document.targetBuild.hero?.branchId;
+          const edit={kind:'hero-selection',value:d.id};
+          if(action==='preview-hunter'&&picker.compare){
+            const candidate=d.id===current?null:previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
+            Object.assign(picker,{candidateId:d.id,candidate});
+            state.focusRole=candidate?'hero-preview':'hero-choice-'+d.id;
+            return;
+          }
+          if(d.id!==current)api.edit(edit);
+          else if(hasMissingFixedHeroTrait(state.document.targetBuild))api.edit({...edit,preserveCurrent:true});
           api.closeOverlay(true);
         }
         else if (action === "pick-trait") {
-          api.edit({ kind: "hero-choice", key: d.level, choiceIndex:Number(d.choiceIndex??0), value: d.value });
+          if(state.overlay?.type!=='traits')return;
+          const slot=Number(d.choiceIndex??0),build=state.document.targetBuild;
+          if((buildTraitSlots(build,d.level)[slot]??'')!==d.value)
+            api.edit({kind:'hero-choice',key:d.level,choiceIndex:slot,value:d.value,preserveCurrent:true});
+          api.closeOverlay(true);
         }
         else if(action==='inspect-calculation-skill'){
           const section=state.section;
@@ -2848,6 +2893,18 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
               state.slateEditor={...createSlateEditorState(),selectedId:selectedId??null};
               if(selectedId)state.focusRole='slate-inspector';
             }
+          }
+          else if(d.type==='traits'){
+            const build=state.document.targetBuild,level=Number(d.index),id=build.hero?.branchId;
+            const options=seasonHeroTraitOptions(id),choices=options.filter(t=>t.level===level);
+            const slot=Number(d.choiceIndex??0);
+            if(!options.length)state.overlay={type:'hero'};
+            else if(choices.length===1&&traitSlotCount(id,level)===1&&level<=(build.hero?.level??build.heroLevel)){
+              if(!buildTraitSlots(build,level)[0])
+                api.edit({kind:'hero-choice',key:String(level),choiceIndex:0,value:choices[0].key,preserveCurrent:true});
+              state.focusRole='trait-slot-'+level+'-0';
+              return;
+            }else state.overlay={type:'traits',index:level,choiceIndex:slot};
           }
           else state.overlay = { type: d.type, index: Number(d.index), ...(d.choiceIndex!==undefined?{choiceIndex:Number(d.choiceIndex)}:{}),
             ...(d.type==='extensions'?{initial:{document:state.document,report:state.report}}:{}) };

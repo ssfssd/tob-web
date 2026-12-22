@@ -36,7 +36,7 @@ import { validHeroCombatInputs, SEASON_HERO_COMBAT_FIELDS, validCombatValue, sea
 import { validBingEvents, editBingEvents } from './seasonBingRecovery.js';
 import { applyShelf } from './seasonShelf.js';
 import { applySeasonSlateSelections, validSeasonSlateSelections, seasonSlateTemplates, seasonSlateOptions, hasDuplicatePedigreeCore } from "./seasonDivinity.js";
-import { applySeasonHeroSelection, validSeasonHeroSelection, editSeasonHeroSelection } from "./seasonHeroSelection.js";
+import { applySeasonHeroSelection, validSeasonHeroSelection, editSeasonHeroSelection, syncFixedHeroTraits } from "./seasonHeroSelection.js";
 import { editNativeSeasonSelection, setSeasonCoreTalent } from "./seasonNativeSelections.js";
 import { editNativeDivinity } from "./seasonNativeDivinity.js";
 import { editNativeExtension, clearNativeExtension, nativeModuleOptions, nativeElixirOptions, nativeModuleForItem } from "./seasonNativeExtensions.js";
@@ -887,6 +887,11 @@ export function editSeasonWorkspace(document, edit) {
       }
     }
   } else if (!editNativeSeasonSelection(target, edit) && !editNativeDivinity(target, edit) && !editNativeExtension(target, edit)) throw new Error("지원하지 않는 SS14 편집입니다.");
+  if((edit.kind==='hero-level'||edit.kind==='memory-selection'||edit.kind==='shelf-apply'&&edit.value?.kind==='memory')
+      &&syncFixedHeroTraits(target)){
+    applySeasonHeroSelection(target,target.ss14Inputs);
+    target.ss14Inputs.configurations.hero=captureSeasonConfiguration(target,'hero');
+  }
   next.targetBuild = targetFor(next.sourceBuild, next.id, target.name, target.skillLevels, target.ss14Inputs);
   if (remeasure) pinManaObservation(next.targetBuild,next.targetBuild.ss14Inputs);
   if (gearId) inheritGearResourceStates(document.targetBuild, next.targetBuild, edit.slotIndex);

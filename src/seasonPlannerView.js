@@ -88,32 +88,58 @@ function traitEmblem(heroId, trait, level) {
   const y = 100 * Math.floor(index / columns) / (spriteRows - 1);
   return `<span class="stage-emblem" aria-hidden="true"><i style="background-size:${columns * 100}% ${spriteRows * 100}%;background-position:${x}% ${y}%"></i></span>`;
 }
-function heroPanel(s) {
-  const b = s.document.targetBuild, id = b.hero?.branchId, hero = seasonHeroOptions().find(h => h.id === id);
-  const art = getIngameHeroArt(id), choices = seasonHeroTraitOptions(id);
-  const portraits = art ? `<img class="hunter-portrait" src="${esc(art)}" alt="">` : "";
-  return `<div class="hunter-scene"><h2 class="hunter-heading">히어로 · 추억</h2><div class="hunter-showcase">${portraits}<div class="hunter-caption">${hero ? `<h3>${esc(hero.name)}</h3>` : ""}
-    <div class="hunter-controls">${field("레벨", "hero-level", b.heroLevel ?? 90, 'min="1" max="100" step="1" aria-label="히어로 레벨"')}${button(hero ? "히어로 변경" : "히어로 선택", "edit-slot", 'data-type="hero" data-role="hero-picker-open"')}</div></div></div>
-    <div class="hunter-path">${[1,45,60,75].map((level,stage)=>{
-      const i=stage-1;
-      let memorySlot='';
-      if (i>=0) {
-      const options=seasonMemoryOptions(i), memory=b.hero?.memories?.[i];
-      const base=options.bases.find(option=>option.id===memory?.baseAttributeId);
-      const native=memory?.ss14BaseModel===1&&enhancedMemoryBase(options.baseGroups.find(g=>g.id===memory.baseAttributeId),memory.ss14Quality,memory.enhancement);
-      const detail=memory?[native?.ko||base?.name, memoryQuality(memory.ss14Quality)?.name, `강화 +${memory.enhancement}`].filter(Boolean).join(" · "):"미장착";
-      memorySlot=button(`${icon(options.flatCatalogId)}<span><strong>${esc(options.name)}</strong><small>${esc(detail)}</small></span>`,"edit-slot",`data-type="memory" data-role="memory-slot-${i}" data-index="${i}" aria-label="${level}레벨 특성 ${esc(options.name)} ${esc(detail)}" aria-haspopup="dialog" class="memory-slot"`);
+function heroTraitText(trait,tier) {
+  const tiers=trait.description.split(/\n(?=레벨 \d+\s*\n)/u);
+  const selected=tiers.find(text=>tier&&text.startsWith(`레벨 ${tier}\n`));
+  const preview=selected?.replace(/^레벨 \d+\s*\n/u,'')??tiers[0];
+  const more=tiers.length>1?`<details><summary>단계별 효과</summary><p>${esc(trait.description)}</p></details>`:'';
+  return {preview:esc(preview),more};
+}
+function heroMemorySlot(build,index,level) {
+  const options=seasonMemoryOptions(index), memory=build.hero?.memories?.[index];
+  const base=options.bases.find(option=>option.id===memory?.baseAttributeId);
+  const native=memory?.ss14BaseModel===1&&enhancedMemoryBase(options.baseGroups.find(g=>g.id===memory.baseAttributeId),memory.ss14Quality,memory.enhancement);
+  const detail=memory?[native?.ko||base?.name,memoryQuality(memory.ss14Quality)?.name,`강화 +${memory.enhancement}`].filter(Boolean).join(' · '):'미장착';
+  return button(`${icon(options.flatCatalogId)}<span><strong>${esc(options.name)}</strong><small>${esc(detail)}</small></span>`,
+    'edit-slot',`data-type="memory" data-role="memory-slot-${index}" data-index="${index}" aria-label="${level}레벨 특성 ${esc(options.name)} ${esc(detail)}" aria-haspopup="dialog" class="memory-slot"`);
+}
+export function renderHeroPath(s) {
+  const b=s.document.targetBuild,id=b.hero?.branchId,choices=seasonHeroTraitOptions(id);
+  const levels=[1,45,60,75], unlocked=b.hero?.level??b.heroLevel??90;
+  if(!choices.length)return `<div class="memory-slots">${levels.slice(1).map((level,i)=>heroMemorySlot(b,i,level)).join('')}</div>`;
+  return levels.map((level,stage)=>{
+    const slots=buildTraitSlots(b,level),count=traitSlotCount(id,level);
+    const options=choices.filter(t=>t.level===level);
+    const fixed=options.length===1&&count===1,locked=level>unlocked;
+    const buttons=Array.from({length:count},(_,slot)=>{
+      const key=slots[slot],trait=options.find(t=>t.key===key);
+      const control=trait&&s.report.componentProjection.rows.find(r=>r.control?.recordKey===key)?.control;
+      const tier=locked?'':control?.tier;
+      const label=trait?.name??(fixed?options[0].name:locked?'잠김':key===EMPTY_TRAIT_MEMORY?'추억 미장착':'특성 선택');
+      const caption=`${level}레벨${count>1?` · ${slot+1}번 칸`:''}`;
+      const role=`trait-slot-${level}-${slot}`;
+      const emblem=traitEmblem(id,trait??(fixed?options[0]:null),locked?'–':'＋');
+      const content=`${emblem}<span><strong>${esc(label)}</strong>${tier?`<small>${tier}단계</small>`:''}</span>`;
+      if(fixed&&!locked&&(trait||key===EMPTY_TRAIT_MEMORY)){
+        const {preview,more}=heroTraitText(options[0],tier);
+        return `<details class="hunter-fixed"><summary class="hunter-trait" data-role="${role}" aria-label="${caption} · ${esc(label)} 효과">${content}</summary><div class="hunter-effect">${!tier&&canMarkTraitMemoryEmpty(b,level)?'<strong>추억 장착 시 활성화</strong>':''}<p>${preview}</p>${more}</div></details>`;
       }
-      const slots=buildTraitSlots(b,level), count=traitSlotCount(id,level);
-      const buttons=Array.from({length:count},(_,slot)=>{
-      const key=slots[slot],trait=choices.find(t=>t.key===key);
-      const tier = key && s.report.componentProjection.rows.find(r=>r.control?.recordKey===key)?.control.tier;
-      const label = key === EMPTY_TRAIT_MEMORY ? "추억 미장착" : trait?.name ?? "특성 선택";
-      const caption=`${level}레벨${count>1?` · 특성 ${slot+1}`:""}`;
-      return button(`${traitEmblem(id,trait,'＋')}<span><strong>${esc(label)}</strong></span>${tier?`<small>${tier}단계</small>`:""}`,"edit-slot",`data-type="traits" data-index="${level}" data-choice-index="${slot}" class="hunter-trait" aria-label="${caption} 특성 편집 · ${esc(label)}"`);
-      }).join("");
-      return `<div class="hunter-stage"><b class="hunter-level">${level}레벨</b><div class="hunter-stage-choices">${buttons}</div>${memorySlot}</div>`;
-    }).join("")}</div></div>`;
+      const disabled=locked&&!key;
+      const title=disabled?'잠김':(fixed?'특성 적용':'특성 편집')+' · '+label;
+      return button(content,'edit-slot',`data-type="traits" data-index="${level}" data-choice-index="${slot}" data-role="${role}" class="hunter-trait" aria-label="${caption} ${esc(title)}"${disabled?' disabled':''}`);
+    }).join('');
+    return `<div class="hunter-stage"><b class="hunter-level">${level}레벨</b><div class="hunter-stage-choices">${buttons}</div>${stage?heroMemorySlot(b,stage-1,level):''}</div>`;
+  }).join('');
+}
+function heroPanel(s) {
+  const b=s.document.targetBuild,id=b.hero?.branchId,hero=seasonHeroOptions().find(h=>h.id===id);
+  const art=getIngameHeroArt(id);
+  const portrait=art?`<img class="hunter-portrait" src="${esc(art)}" alt="">`:'';
+  const heading=hero?`<h3>${esc(hero.name.replace('|',' · '))} <small>${esc(hero.title)}</small></h3>`:'';
+  const level=field('레벨','hero-level',b.heroLevel??90,'min="1" max="100" step="1" aria-label="히어로 레벨"');
+  const pick=button(hero?'히어로 변경':'히어로 선택','edit-slot','data-type="hero" data-role="hero-picker-open" aria-haspopup="dialog"');
+  return `<div class="hunter-scene"><h2 class="hunter-heading">히어로 · 추억</h2><div class="hunter-showcase">${portrait}<div class="hunter-caption">${heading}<div class="hunter-controls">${level}${pick}</div></div></div>
+    <div class="hunter-path${hero?'':' hunter-no-hero'}">${renderHeroPath(s)}</div></div>`;
 }
 function skillCardText(card) {
   if (!card?.koreanTextVerified) return '<p>한국어 원문 미제공</p>';
@@ -878,40 +904,41 @@ function slotEditor(s) {
     }).join("")}</section></div>${conditions}`;
   }
   if (type === "hero") {
-    const {candidateId,candidate,query=''}=s.overlay;
+    const {candidateId,candidate,query='',compare=false}=s.overlay;
     const options=seasonHeroOptions();
     const chosen=options.find(h=>h.id===candidateId);
     const matches=pickerSearchMatcher(query,true);
-    const name=h=>`${h.name} ${h.title}`;
+    const name=h=>`${h.name.replace('|',' ')} ${h.title}`;
     const lostTraits=b.hero.traitSelections?.reduce((count,trait)=>count+(trait.choiceIds?.length??0),0)??0;
     const lostMemories=(b.hero.memories?.filter(Boolean).length??0)+Number(Boolean(b.hero.revivalMemory));
     const baseTrait=candidate&&seasonHeroTraitOptions(candidateId).find(t=>buildTraitSlots(candidate.candidate.document.targetBuild,1).includes(t.key));
-    const preview=candidate&&chosen?`<section class="hunter-preview" data-role="hero-preview" tabindex="-1" aria-label="히어로 변경 미리보기"><h3>${esc(chosen.name)} · ${esc(chosen.title)}</h3>
+    const preview=candidate&&chosen?`<section class="hunter-preview" data-role="hero-preview" tabindex="-1" aria-label="히어로 변경 미리보기"><h3>${esc(chosen.name.replace('|',' · '))} · ${esc(chosen.title)}</h3>
       ${baseTrait?`<p>기본 특성 · ${esc(baseTrait.name)}</p>`:''}${lostTraits||lostMemories?`<p>변경 시 해제 · 특성 ${lostTraits}개 · 추억 ${lostMemories}개</p>`:''}
       ${candidate.candidate.report.fullDps.blockers.some(reason=>/레벨 히어로 특성/u.test(reason))?'<p>특성 선택 후 DPS 계산</p>':''}</section>`:'';
-    return `${preview}<label>히어로 검색<input type="search" data-hunter-filter value="${esc(query)}" aria-label="히어로 이름·칭호 검색"></label><div class="hunter-gallery">${options.map(h => {
+    const warning=!preview&&lostMemories?`<p class="hunter-warning">히어로를 바꾸면 장착한 추억 ${lostMemories}개가 해제됩니다.</p>`:'';
+    return `<div class="hunter-filter"><label>히어로 검색<input type="search" data-hunter-filter value="${esc(query)}" aria-label="히어로 이름·칭호 검색" placeholder="이름·칭호"></label>${button(compare?'비교 끝내기':'교체 비교','compare-hunters',`data-role="hero-compare" aria-pressed="${compare}"`)}</div>${preview||warning}<div class="hunter-gallery">${options.map(h => {
       const art = getIngameHeroArt(h.id);
-      return button(`${art ? `<img src="${esc(art)}" alt="" loading="lazy">` : ""}<span><strong>${esc(h.name)}</strong><small>${esc(h.title)}</small></span>`,
-        "pick-hunter", `data-id="${esc(h.id)}" data-role="hero-choice-${esc(h.id)}" data-hunter-name="${esc(name(h))}" aria-pressed="${(candidateId??b.hero.branchId)===h.id}"${matches(name(h))?'':' hidden'}`);
+      return button(`${art ? `<img src="${esc(art)}" alt="" loading="lazy">` : ""}<span><strong>${esc(h.name.split('|').at(-1))}</strong><small>${esc(h.title)}</small></span>`,
+        compare?"preview-hunter":"pick-hunter", `data-id="${esc(h.id)}" data-role="hero-choice-${esc(h.id)}" title="${esc(name(h))}" data-hunter-name="${esc(name(h))}" aria-pressed="${(candidateId??b.hero.branchId)===h.id}"${matches(name(h))?'':' hidden'}`);
     }).join("")}</div><p data-hunter-empty${options.some(h=>matches(name(h)))?' hidden':''}>검색 결과가 없습니다.</p>`;
   }
   if (type === "traits") {
     const id = s.document.targetBuild.hero?.branchId;
     const choices = seasonHeroTraitOptions(id);
     const stages = [1, 45, 60, 75];
-    return `${!s.document.targetBuild.ss14Inputs.heroSelection && !(traitSlotCount(id,45)===2 && b.hero?.traitSelections?.length) ? button('히어로 선택','edit-slot','data-type="hero"') : (stages.includes(index) ? [index] : stages).map(level => {
+    return `${!choices.length ? button('히어로 선택','edit-slot','data-type="hero"') : (stages.includes(index) ? [index] : stages).map(level => {
       const slot=Math.min(s.overlay.choiceIndex??0,traitSlotCount(id,level)-1), slots=buildTraitSlots(s.document.targetBuild,level), key=slots[slot];
       const options = choices.filter(t => t.level === level);
       const choose = (value, content, className) => button(content, "pick-trait",
         `class="${className}" data-level="${level}" data-choice-index="${slot}" data-value="${esc(value)}" aria-pressed="${(key ?? "") === value}" ${value && slots.some((k,i)=>i!==slot && k===value)?"disabled":""}`);
       return `<fieldset><legend>${level}레벨 특성${traitSlotCount(id,level)>1?` · ${slot+1}번 칸`:""}</legend><div class="trait-deck">${options.map(t => {
-        const tiers = t.description.split(/\n(?=레벨 \d+\s*\n)/u);
-        const tier = s.report.componentProjection.rows.find(r=>r.control?.recordKey===t.key)?.control.tier;
-        const preview = tiers.find(text => tier && text.startsWith(`레벨 ${tier}\n`)) ?? tiers[0];
-        return `<article>${choose(t.key, `${traitEmblem(id, t, level)}<strong>${esc(t.name)}${tier?` · ${tier}단계`:''}</strong><span>${esc(preview)}</span>`, "trait-choice")}
-          ${tiers.length > 1 ? `<details><summary>단계별 효과</summary><p>${esc(t.description)}</p></details>` : ""}</article>`;
+        const tier=s.report.componentProjection.rows.find(r=>r.control?.recordKey===t.key)?.control.tier;
+        const other=slots.findIndex((value,i)=>i!==slot&&value===t.key);
+        const {preview,more}=heroTraitText(t,tier);
+        return `<article>${choose(t.key, `${traitEmblem(id, t, level)}<strong>${esc(t.name)}${other>=0?` · ${other+1}번 칸 사용 중`:''}${tier?` · ${tier}단계`:''}</strong><span>${preview}</span>`, "trait-choice")}
+          ${more}</article>`;
       }).join("")}</div>
-        <div class="trait-clear">${choose("", "미정", "trait-setting")}${canMarkTraitMemoryEmpty(b, level) ? choose(EMPTY_TRAIT_MEMORY, "추억 미장착", "trait-setting") : ""}</div></fieldset>`;
+        <div class="trait-clear">${key?choose("", "선택 해제", "trait-setting"):''}${canMarkTraitMemoryEmpty(b, level) ? choose(EMPTY_TRAIT_MEMORY, "추억 미장착", "trait-setting") : ""}</div></fieldset>`;
     }).join("")}`;
   }
   if (type === "memory") {
@@ -1638,11 +1665,11 @@ function overlay(s) {
   const titles = { 'reset-build':'빌드 초기화', shelf:"보관함", share: "빌드 공유", saves: "저장 빌드", files: "빌드 파일", screenshot:'스크린샷 가져오기', "local-log": "게임 로그 가져오기", effects: "효과별 출처", hero: "히어로 선택", traits: "히어로 특성", memory: "히어로 추억", talents: "재능 편집", pact: "정령 편집", extensions: "영약·모듈화" };
   const heading = type==='ring-swap'?'좌우 반지 교환':type==='workshop'?(s.overlay.kind==='gear'?'장비 제작':'추억 제작'):type==='memory'?seasonMemoryOptions(s.overlay.index).name:type==='ingame-code'?'빌드 코드':titles[type] ?? "빌드 편집";
   const heroCandidate=type==='hero'?s.overlay.candidate:null;
-  const footer = type==='hero' ? drawerDps(s,heroCandidate?.comparison,button('히어로 적용','apply-hunter',heroCandidate?'':'disabled'),heroCandidate??undefined)
-    : type==='shelf' ? shelfFooter : ['saves','share','ingame-code'].includes(type) ? '' : type==='extensions' ? renderDrawerBar(s) : type==='ring-swap'
+  const footer = heroCandidate ? drawerDps(s,heroCandidate.comparison,button('이 히어로 선택','pick-hunter',`data-id="${esc(s.overlay.candidateId)}"`),heroCandidate)
+    : type==='shelf' ? shelfFooter : ['saves','share','ingame-code','hero','traits'].includes(type) ? '' : type==='extensions' ? renderDrawerBar(s) : type==='ring-swap'
     ? `<footer>${button('교환','apply-ring-swap')}${button('취소','close')}</footer>`
-    : `<footer>${type==='reset-build'?button('초기화','confirm-reset-build')+button('취소','close'):`${!["workshop","shelf","share","local-log", "files", "saves", "effects", "hero", "screenshot"].includes(type) ? button("적용", "apply") : ""}${button("닫기", "close")}`}</footer>`;
-  return `<div class="season-native-backdrop"><section role="dialog" aria-modal="true" aria-label="SS14 ${heading}" class="season-native-modal${['files','reset-build','screenshot','ingame-code'].includes(type)?' file-transfer-modal':''}${type==='extensions'?' extension-workspace':type==='hero'?' hero-workspace':''}"><header><h2 tabindex="-1" data-role="dialog-heading">${heading}</h2>${type==='share'&&s.overlay.savedList?button('목록으로','close','aria-label="저장 목록으로"'):button("닫기", "close", 'aria-label="편집 닫기"')}</header>${s.error ? `<p role="alert">${esc(s.error)}</p>` : ""}<div class="season-native-modal-body">${content}</div>${footer}</section></div>`;
+    : `<footer>${type==='reset-build'?button('초기화','confirm-reset-build')+button('취소','close'):`${!["workshop","shelf","share","local-log", "files", "saves", "effects", "hero", "screenshot"].includes(type) ? button("편집 완료", "close") : button("닫기", "close")}`}</footer>`;
+  return `<div class="season-native-backdrop"><section role="dialog" aria-modal="true" aria-label="SS14 ${heading}" class="season-native-modal${['files','reset-build','screenshot','ingame-code'].includes(type)?' file-transfer-modal':''}${type==='extensions'?' extension-workspace':type==='hero'?' hero-workspace':type==='traits'?' trait-workspace':''}"><header><h2 tabindex="-1" data-role="dialog-heading">${heading}</h2>${type==='share'&&s.overlay.savedList?button('목록으로','close','aria-label="저장 목록으로"'):button("닫기", "close", 'aria-label="편집 닫기"')}</header>${s.error ? `<p role="alert">${esc(s.error)}</p>` : ""}<div class="season-native-modal-body">${content}</div>${footer}</section></div>`;
 }
 export function renderNativeDps(s) {
   const dps = s.report.fullDps;
