@@ -991,6 +991,11 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   });
   const skillDps=displayRow?.supported&&Number.isFinite(v.dps)?number(v.dps):partial&&row?.supported===false?'DPS에서 제외':'계산 보류';
   const reap=displayRow?.reaping;
+  const ignite=displayRow?.statuses?.find(item=>item.kind==='ignite'&&item.igniteSpeed>1);
+  if(displayRow?.supported&&ignite)amounts.push(
+    ['점화 적용 속도','×'+number(ignite.igniteSpeed)],
+    ['점화 지속 시간',number(ignite.seconds)+'초'],
+    ['점화 1중첩 DPS',number(ignite.active)]);
   const fissure=displayRow?.fissure;
   if(displayRow?.supported&&fissure) amounts.push(['파괴 충전 간격',number(fissure.interval)+'초'],['균열 후속 적중',number(fissure.hits)+'/초']);
   if(v.igniteReapingDps>0) amounts.push(['점화·연소 수확',number(v.igniteReapingDps)+' DPS']);

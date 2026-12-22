@@ -432,7 +432,8 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
   const links=slots?.[index]?.supports??[];
   if((id==='skills-tlidb-com-cn-corrosion-focus'&&current?.orbContacts>1&&current.wiltStacks>0)
     ||(id==='skills-tlidb-com-cn-hammer-of-ash'&&current?.hammerHits+current?.hammerShots+current?.hammerExplosions>1
-       &&links.some(s=>s?.supportId==='supports-ss14-current-hammer-of-ash-rekindle-magnificent'))
+       &&links.some(s=>['supports-ss14-current-hammer-of-ash-rekindle-magnificent',
+         'supports-ss14-current-hammer-of-ash-quickfire-noble'].includes(s?.supportId)))
     ||(id==='skills-tlidb-com-cn-wilt-spike'&&current?.wiltStacks>0&&(current.wiltShadows>1||
        links.some(s=>s?.supportId==='supports-ss14-current-wilt-spike-mirage-noble')))
     ||(id==='skills-tlidb-com-cn-chromatic-shot'&&current?.overlappingShots>1&&
@@ -885,12 +886,17 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   const debuffs=new Set();
   const infiltrations=new Map();
   let orbResistance=0,addedAffliction=0,shadowTaken=0,profane;
+  let quickfire;
   const profaneSource=cardHelp(10000109);
   for(const component of report.components.filter(c=>c.category==='supports')){
     for(const link of component.calculations??[]){
       if(link.blockers.length)continue;
       const mechanics=link.mechanics??[];
       for(const m of mechanics){
+        if(m.kind==='quickfire-speed'||m.kind==='quickfire-no-ignite'){
+          if(quickfire)blockers.push('여러 연소 영역이 겹칠 때 점화 적용 속도는 미지원입니다.');
+          else quickfire=m;
+        }
         if(m.kind.startsWith('infiltration-')){
           const type=m.kind.slice('infiltration-'.length);
           const previous=infiltrations.get(type);
@@ -1065,6 +1071,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   const reapAllocations = new Map();
   const dotAllocations = new Map();
   const automaticCycle=build.ss14Inputs?.theaCycle?.mode==='automatic';
+  const igniteSpeed=1+(quickfire?.value??0)/100;
   const rows = report.coupledSkills.rows.map(direct => {
     const reasons = [...direct.blockers];
     const supportLinks=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
@@ -1926,13 +1933,17 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     // resistance, critical multipliers, spell burst or the mark itself.
     const markDps=manualDps*(linkedMechanics.find(m=>m.kind==='rain-true')?.value??0)/100;
     if(markDps)addTypedDamage('true',markDps);
-    const statuses=b&&!blockedAtSupport?statusDamageList({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,
-      irregular:!!(burstRate||repeatDps||heroRate||sequence||strikes||observedHits||shotgun.hits>1||targetRate!==manualRate),
+    // Hammer's targetRate includes the 215% hit-only bonus and shotgun
+    // weights. Exactly one contact per cast gives one application roll.
+    const singleHammer=strikes?.field==='hammerHits'&&b?.hammerHits+b?.hammerShots+b?.hammerExplosions===1;
+    const statusRate=singleHammer?ordinaryRate:targetRate;
+    const statuses=b&&!blockedAtSupport?statusDamageList({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,igniteSpeed,
+      irregular:!!(burstRate||repeatDps||heroRate||sequence||strikes&&!singleHammer||observedHits||shotgun.hits>1||statusRate!==manualRate),
       focuses:heroMechanics.filter(m=>m.kind==='focus-ailment'),
       supports:supportLinks.flatMap(link=>link.effects??[]),
       levelBonus:seasonAppliedOverlevelMultiplier(direct.trace)??1,
       tags,attribute:offense?.values.attributeMultiplier,localTaken,afflictionMultiplier,profane,
-      affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:targetRate}):[];
+      affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:statusRate}):[];
     const status=statuses[0];
     const statusDps=statuses.reduce((n,r)=>n+r.dps,0);
     const burnSecondary=status?.explosion?5*(report.beforeDefense?1:1-reduction*.6)*b.burnExplosions:0;
@@ -2160,6 +2171,14 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       dotExclusiveUnconfirmed.push(...applied.filter(slot=>!slot.confirmed).map(({rowIndex})=>rowIndex));
       blockers.push("동일 지속 스킬의 중첩 시간을 대미지가 적용된 한 칸에만 배정한 뒤 슬롯별 유지율 배정을 확인하세요.");
     }
+  }
+  // A target condition alone is never a damage source.
+  if(quickfire&&rows.every(row=>row.supported)){
+    const hasIgnite=rows.some(row=>row.statuses?.some(s=>s.kind==='ignite'&&s.count>0));
+    if(quickfire.kind==='quickfire-speed'&&!hasIgnite)
+      blockers.push('급화에 적용할 점화의 기본 대미지와 유지량을 확인하세요.');
+    if(quickfire.kind==='quickfire-no-ignite'&&hasIgnite)
+      blockers.push('급화의 점화 상태가 계산 중인 점화와 다릅니다.');
   }
   // Observed counts must describe retained ailments across all sources.
   for(const [kind,limit,label] of [['ignite',cardHelp(710).limit,'점화'],['wilt',cardHelp(709).limit,'몰락'],['trauma',1,'외상']]){

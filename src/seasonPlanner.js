@@ -352,6 +352,14 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     const values=bySupport[id]??={};
     values[key]=value;
     const valid=value===''||Number.isFinite(value)&&value>=control.min&&value<=control.max&&(!control.integer||Number.isInteger(value));
+    // Remember the answers only for the lifetime of this candidate. A
+    // hidden field must never be submitted to the workspace or saved.
+    if(condition&&valid&&key.startsWith('snapshot-')){
+      const answers=state.picker.conditionDrafts??=new Map();
+      const card=answers.get(id)??new Map();
+      card.set(supportLayout([control]),value);
+      answers.set(id,card);
+    }
     if(valid&&key==='sameTargetHits'){
       const {sameTargetHits,...following}=values;
       bySupport[id]={sameTargetHits,...Object.fromEntries(Object.entries(following).filter(([name])=>{
@@ -398,6 +406,20 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       selectSkillCandidate(id);
     }
   }
+  function restoreSupportChoices(id){
+    const answers=state.picker.conditionDrafts?.get(id);
+    if(!answers?.size)return;
+    const active=(state.picker.supportConditions??={})[id]??={};
+    // One answer may reveal another field. Match the complete control,
+    // including its meaning and bounds, and replay in display order.
+    for(let i=0;i<answers.size;i++){
+      const next=state.picker.preview.skill.entry.conditionControls?.find(c=>
+        !c.automatic&&!Object.hasOwn(active,c.key)&&answers.has(supportLayout([c])));
+      if(!next)break;
+      active[next.key]=answers.get(supportLayout([next]));
+      selectSkillCandidate(id);
+    }
+  }
   function refreshCandidateSupportInput(input,pending=false){
     const roll=captureCandidateSupportInput(input);
     if(!roll)return false;
@@ -407,6 +429,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         const controls=state.picker.preview.skill.entry.conditionControls??[];
         const oldLayout=supportLayout(controls);
         refreshSupportChoices(roll.id,input.dataset.candidateSupportCondition,controls);
+        restoreSupportChoices(roll.id);
         state.error='';
         if(oldLayout!==supportLayout(state.picker.preview.skill.entry.conditionControls)){
           state.focusRole=input.dataset.role;
@@ -1578,8 +1601,14 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const supportTiers={...picker.supportTiers,[id]:tier};
           const supportRolls={...picker.supportRolls};
           delete supportRolls[id];
-          state.picker={...picker,supportTiers,supportRolls};
-          try{selectSkillCandidate(id);}
+          const supportConditions={...picker.supportConditions};
+          if(picker.conditionDrafts?.has(id)){
+            const retained=Object.entries(supportConditions[id]??{}).filter(([key])=>!key.startsWith('snapshot-'));
+            if(retained.length)supportConditions[id]=Object.fromEntries(retained);
+            else delete supportConditions[id];
+          }
+          state.picker={...picker,supportTiers,supportRolls,supportConditions};
+          try{selectSkillCandidate(id);restoreSupportChoices(id);}
           catch(error){state.picker=picker;throw error;}
           state.focusRole='candidate-support-tier';
         });

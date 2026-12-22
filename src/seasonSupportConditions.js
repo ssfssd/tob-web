@@ -2,6 +2,7 @@ import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { theaCombatEnabled, fixedNumbedStacks } from './seasonTheaCombatInputs.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { seasonFirearmType } from './seasonWeaponRestrictions.js';
+import { cardHelp } from './seasonLinkedHelp.js';
 
 // SS14 support rules match a specific source card and its complete remaining
 // clause(s). Numeric operands come from the resolved level, tier and rolls.
@@ -132,6 +133,7 @@ function readStatus({mechanic,percent,state,block},kind,position,limit=1){
     const stacks=kind==='wilt'?percent('추가 부여를 포함한 평균 몰락 중첩',30,position+2):
       limit>1?percent('추가 부여를 포함한 평균 점화 중첩',limit,61):percent('실제 '+label+' 유지율 (%)',100,position+2)/100;
     mechanic('observed-count-'+kind,stacks,'실제 유지한 '+label,'중첩');
+    return stacks;
   }
   if(model===1)mechanic('prior-chance-'+kind,percent('모든 보조 적용 전 '+label+' 확률 (%)',100,position+50),
     '보조 적용 전 '+label+' 확률');
@@ -3147,10 +3149,35 @@ rule("Hammer_of_Ash_Upheaval_Magnificent", [
 
 rule("Hammer_of_Ash_Quickfire_Noble", [
   "Ember Projectiles leave a burning Terra on the ground after exploding. The effective speed of Ignite increases by # % for enemies on the burning Terra",
-], ({flag,fact,block},[rate])=>{
-  const speed=rate*flag('적이 연소 영역 위에 있음');
-  fact('점화 가속',speed);
-  if(flag('대상이 점화 상태')&&speed)block(UNVERIFIED_SUPPORT+'연소 지면의 점화 적용 속도를 지속 시간과 초당 대미지로 환산하는 공식 미확인');
+], (api,[rate])=>{
+  const {state,mechanic,fact,block,build,rowIndex}=api;
+  // Retain the original outside/inside and no/yes values. The field sets
+  // effective speed on the target. It grants neither a base nor a chance.
+  const area=state('적의 연소 영역 위치',['영역 밖','영역 안 유지','점화 도중 진입·이탈']);
+  const linked=build?.skills?.active?.[rowIndex]?.supports?.some((s,index)=>{
+    if(s?.supportId==='supports-tlidb-com-cn-enhanced-ailment'){
+      const c=build.ss14Inputs?.supports?.[rowIndex+':'+index]?.conditions;
+      return c?.['snapshot-1000']===1||c?.['snapshot-1000']===2&&[2,4,5,6].includes(c['snapshot-1001']);
+    }
+    return ['supports-ss14-current-hammer-of-ash-rekindle-magnificent',
+      'supports-tlidb-com-cn-additional-ignite','supports-ss14-current-blazing-scorch'].includes(s?.supportId);
+  });
+  const ignited=state('대상이 점화 상태',['아니요',linked?'예 · 연결된 점화 사용':'예 · 엠버 해머에서 입력','예 · 다른 스킬의 점화 사용']);
+  if(!Number.isFinite(area)||!Number.isFinite(ignited))return;
+  if(!ignited){
+    mechanic('quickfire-no-ignite',0,'점화 적용 속도');
+    return;
+  }
+  if(area===2){
+    block(UNVERIFIED_SUPPORT+'점화 도중 연소 영역을 드나들 때 남은 시간의 변경 순서 미확인',0);
+    return;
+  }
+  const speed=area===1?rate:0;
+  mechanic('quickfire-speed',speed,'점화 적용 속도');
+  const seconds=cardHelp(710).seconds;
+  fact('점화 시간 (기본 '+seconds+'초)',seconds/(1+speed/100),'초');
+  if(ignited===1&&!linked&&readStatus(api,'ignite',2)===0)
+    block('점화 상태일 때는 실제 점화 유지율을 0보다 크게 입력하세요.','snapshot-2004');
 });
 
 rule("Burning_Shot_Combustion_Magnificent", [

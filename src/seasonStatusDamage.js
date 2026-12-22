@@ -32,7 +32,7 @@ export function statusDamageList(args){
 }
 
 export function statusDamage({key,b,links,combat,timed,effects,supports,tags,attribute,focuses=[],levelBonus=1,
-  localTaken,afflictionMultiplier,affliction,resistanceBreakdown,reasons,hitChance,rate,profane,observed,irregular}){
+  localTaken,afflictionMultiplier,affliction,resistanceBreakdown,reasons,hitChance,rate,profane,observed,irregular,igniteSpeed=1}){
   const get=kind=>links.find(m=>m.kind===kind)?.value;
   const trauma=observed?.kind==='trauma';
   const wilt=observed?observed.kind==='wilt':key==='Wilt_Spike'||key==='Corrosion_Focus'||key==='Corrosive_Shot'||get('ailment-wilt')!==undefined;
@@ -49,6 +49,13 @@ export function statusDamage({key,b,links,combat,timed,effects,supports,tags,att
   const limit=ignite?(get('observed-ignite-limit')??ailment.limit):ailment.limit;
   const buff=profane&&wilt?cardHelp(10000109):null;
   let bonus=1+(buff?.erosion??0)/100,seconds=ailment.seconds*(1+(buff?.duration??0)/100),extra=0;
+  // SS14 Ignite (buff 130). Speed compresses each burn, not its total
+  // damage. Derive stacks from the shorter lifetime only for timed hits.
+  // A measured count already includes the actual uptime.
+  if(ignite){
+    seconds/=igniteSpeed;
+    bonus*=igniteSpeed;
+  }
   let chance;
   if(observed){
     base=observed.base;
@@ -148,6 +155,7 @@ export function statusDamage({key,b,links,combat,timed,effects,supports,tags,att
     explosion=(b.burnOtherIgnite||active)*b.burnExplosions*(1+(get('burn-explosion')??0)/100);
   }
   return {type,kind:wilt?'wilt':trauma?'trauma':'ignite',base,count,seconds,active,dps,explosion,...(chance!==undefined&&{chance}),
+    ...(ignite&&igniteSpeed!==1&&{igniteSpeed}),
     ...(ignite&&observed&&get('observed-ignite-limit')!==undefined&&{limit})};
 }
 
