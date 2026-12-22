@@ -1,11 +1,13 @@
 // Cause classification is presentation/audit metadata only. It cannot turn a
 // blocked calculation into a supported one or replace an unknown effect by 0.
+export const UNVERIFIED_SUPPORT = '계산 미지원 · ';
 export const SEASON_ISSUE_LABELS = {
   input: '입력 필요', compatibility: '구성·호환 확인', source: '수치·근거 부족',
   parsing: '효과 문구 해석 필요', integration: '효과 연결 필요', model: '계산 미지원', unresolved: '원인 확인 필요',
 };
 export function seasonIssueCause(value) {
   const reason = typeof value === 'string' ? value : value?.reason ?? value?.inactiveReason ?? '';
+  if (reason.includes(UNVERIFIED_SUPPORT)) return 'source';
   if (/사용자 옵션 \d+: SS14에서 해석할 수 없는 옵션/u.test(reason)) return 'parsing';
   if (/^(?:tlidb-effect-(?:stat|operation)-unmapped|tlidb-condition-input-unmapped|conditional-input-mapping-unavailable|tlidb-per-unit-input-unavailable)$/u.test(reason)) return 'integration';
   if (/^(?:conditional|per-unit|capped)-effect-pattern-unsupported$|^unsupported-numeric-tooltip-clause$|^calculation-mechanic-without-structured-value$/u.test(reason)) return 'parsing';
@@ -37,6 +39,7 @@ export function seasonCalculationIssues(report,metric='fullDps') {
 
 export function seasonDpsStatusLabel(report) {
   const groups = seasonCalculationIssues(report);
+  if (groups.length===1&&groups[0].cause==='source'&&groups[0].reasons.every(r=>String(r).includes(UNVERIFIED_SUPPORT)))return '계산 미지원';
   if (groups.length === 1) return groups[0].label;
   return groups.some(group=>group.cause==='input') ? '입력·효과 확인 필요' : groups.length ? '계산 보류' : '계산 확인 필요';
 }

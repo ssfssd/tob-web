@@ -1,3 +1,4 @@
+import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { findItemById } from "./catalog.js";
 import { SS14_SUPPORTS_EN } from "./data/ss14Supports.en.generated.js";
 import { SS14_SUPPORTS } from "./data/ss14Supports.generated.js";
@@ -25,7 +26,7 @@ export const MANIACAL_ARMY_ID = "supports-tlidb-com-cn-maniacal-army";
 export const VOLTAGE_TURMOIL_ID = 'supports-ss14-current-voltaic-ripple-turmoil-noble';
 export const VOLTAGE_AFTERWAVE_ID = 'supports-ss14-current-voltaic-ripple-afterwave-noble';
 export const LUNAR_ECLIPSE_ID = 'supports-ss14-current-moon-strike-lunar-eclipse-noble';
-export const SEAL_CONVERSION_UNRESOLVED = '봉인 전환의 HP 봉인량과 추가 MP 봉인 보상의 적용 공식은 미확인입니다.';
+export const SEAL_CONVERSION_UNRESOLVED = UNVERIFIED_SUPPORT+'HP 봉인량과 추가 MP 봉인 보상의 적용 순서가 확인되지 않았습니다.';
 const MOON_RAINBOW_ID = 'supports-ss14-current-moon-strike-rainbow-magnificent';
 export const MOON_WAX_AND_WANE_ID = 'supports-ss14-current-moon-strike-wax-and-wane-noble';
 const moonStrikeId = 'skills-tlidb-com-cn-moon-strike';

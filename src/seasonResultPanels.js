@@ -1,3 +1,4 @@
+import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdvisor.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
 import { labeledGearRolls, renderNearbyEnemyField, renderSeasonDpsField, renderFixedNumbedField, usesTargetNumbedInput, renderObservedManaInput, seasonDpsInputRows } from './seasonWorkspaceView.js';
@@ -46,6 +47,10 @@ export function renderReasons(s,reasons,dps=s.report.fullDps,skillIndex) {
   }
   const inputs=new Map(),rest=[];
   for(const [reason,sides] of unique){
+    const evidence=reason.indexOf(UNVERIFIED_SUPPORT);
+    if(evidence>=0&&!reason.startsWith('보조 · ')&&[...unique].some(([other,scope])=>
+      other.startsWith('보조 · ')&&other.endsWith(reason.slice(evidence))&&scope.size===sides.size
+      &&[...scope].every(side=>sides.has(side))))continue;
     const links=sides.size===1&&sides.has('기준')?[]:inputDestinations(s.report,reason,dps).filter(belongsToSkill);
     if(links.some(link=>Number.isInteger(link.supportIndex))&&[...unique].some(([other,scope])=>
       other.endsWith(': '+reason)&&scope.size===sides.size&&[...scope].every(side=>sides.has(side))))continue;

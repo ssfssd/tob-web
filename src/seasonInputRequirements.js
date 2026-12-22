@@ -1,3 +1,4 @@
+import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 // Group repeated calculation diagnostics by the place where the user can act.
 // Keep every original diagnostic; grouping never changes calculation support.
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -191,6 +192,21 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
     const label=/^elixir[01](?:Interval|Start|Duration)$/u.test(key)
       ? field.label.replace(/ \(초\)$/u,'')+' 입력' : '발동 조건 입력';
     return [{section:'combat',label,edit:'thea-event',key}];
+  }
+  if(reason.includes(UNVERIFIED_SUPPORT)){
+    for(const component of report?.components??[]){
+      if(component.category!=='supports')continue;
+      for(const entry of component.calculations??[]){
+        const why=entry.unsupportedReason;
+        if(!why?.startsWith(UNVERIFIED_SUPPORT)||!reason.endsWith(why))continue;
+        const {rowIndex:index,supportIndex}=entry;
+        const field=entry.conditionControls?.at(-1);
+        const slot=index===0?'주력':index<5?'액티브 '+(index+1):'패시브 '+(index-4);
+        const label=slot+' · 보조 '+(supportIndex+1);
+        add('skills',label+(field?' 조건 확인':' 편집'),field?'support-condition':undefined,field?.key,{index,supportIndex});
+      }
+    }
+    if(!reason.endsWith(SEAL_CONVERSION_UNRESOLVED))return links;
   }
   if(reason.endsWith(SEAL_CONVERSION_UNRESOLVED)) {
     for(const row of report?.componentProjection?.rows??[]) {

@@ -1,3 +1,4 @@
+import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { theaCombatEnabled, fixedNumbedStacks } from './seasonTheaCombatInputs.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { seasonFirearmType } from './seasonWeaponRestrictions.js';
@@ -982,7 +983,7 @@ rule("Ghost_Blade_Einherjar_Unbroken_Magnificent", [
   mechanic('ghost-continuous',step,'추가 투사체당 연속 공격 확률');
   mechanic('ghost-quantity',gain,'연속 공격 확률 '+step+'%당 추가 수량','개');
   if(flag('추가 유령 칼날이 같은 대상에 중복 적중')===1)
-    block('유령 칼날 추가 투사체의 중복 적중 근거 미확인');
+    block(UNVERIFIED_SUPPORT+'유령 칼날 추가 투사체의 중복 적중 근거 미확인');
 });
 
 rule("Ghost_Blade_Einherjar_Prestige_Magnificent", [
@@ -1249,7 +1250,7 @@ rule("Homing_Frost_Bolt_Deep_Chill_Noble",[
   effect(rating*frozen,crit,'add','flat');
   effect(rate*frozen);
   fact('조건 충족 시 후속 공격 발생 확률',chance);
-  if(nova===2)block('보조가 발사하는 추가 고드름의 SS14 대미지 계수 미확인');
+  if(nova===2)block(UNVERIFIED_SUPPORT+'보조가 발사하는 추가 고드름의 SS14 대미지 계수 미확인');
 });
 
 rule("Marked_Rain_of_Arrows_Hyper_Blast_Noble",[
@@ -1278,7 +1279,7 @@ rule("Marked_Rain_of_Arrows_Chain_Reaction_Magnificent",[
 ], ({input,mechanic,state,block},[max])=>{
   const extra=input('포커스 중 이 대상에 닿는 추가 표식 화살 수',max);
   const mode=state('추가 표식 화살을 발사할 때',['이 대상에는 추가 적중 없음','원래 화살은 다른 적에게 적중','두 화살비가 겹치지 않고 차례로 적중','동시에 적중']);
-  if(extra>1||extra&&mode===3)block('여러 표식 화살이 같은 대상에 겹칠 때의 폭발 순서 미확인');
+  if(extra>1||extra&&mode===3)block(UNVERIFIED_SUPPORT+'여러 표식 화살이 같은 대상에 겹칠 때의 폭발 순서 미확인');
   if(extra&&mode===0||mode>0&&extra===0)block('추가 표식 화살 수와 적중 조건을 함께 확인하세요.');
   mechanic('rain-extra',extra,'추가 표식 화살 적중','개');
   mechanic('rain-original',mode===1?0:1,'원래 표식 화살 적중','개');
@@ -1323,7 +1324,7 @@ rule("Icebound_Beam_Ring_Blade_Noble",[
   const n=percent('동결된 적에게 별도 발사한 고드름 적중 횟수 (초당)',quantity/cooldown);
   mechanic('ring-frozen',n,'동결 시 추가 적중','회/초');
   if(flag('동결로 추가한 고드름이 최대 중첩 투사체와 동시에 적중')&&n>0)
-    block('두 경로로 발사한 고드름의 동시 적중 감쇠 미확인');
+    block(UNVERIFIED_SUPPORT+'두 경로로 발사한 고드름의 동시 적중 감쇠 미확인');
 });
 rule("Sparkle_Magnetic_Field_Magnificent",[
   "@'s Projectiles release # Chain Lightning every # s, hitting the farthest enemy within # m and knocking them back by a certain distance toward the Projectile. The area range is affected by Skill Area",
@@ -1334,7 +1335,7 @@ rule("Sparkle_Magnetic_Field_Magnificent",[
   mechanic('spark-chain-base',(+pool[1]+ +pool[2])/2,'번개 사슬의 평균 기본 대미지','');
   mechanic('spark-chain-rate',amount/interval,'초당 번개 사슬','회');
   mechanic('spark-chain',input('투사체 1개당 '+distance+'m 안의 대상에 닿는 번개 사슬 수',100),'번개 사슬 적중 수','회');
-  if(flag('후속 투사체도 같은 대상에 적중'))block('후속 투사체의 기본 감쇠와 계수 -'+loss+'% 적용 순서 미확인');
+  if(flag('후속 투사체도 같은 대상에 적중'))block(UNVERIFIED_SUPPORT+'후속 투사체의 기본 감쇠와 계수 -'+loss+'% 적용 순서 미확인');
 });
 
 rule("Flame_Focus_Flint_Magnificent",[
@@ -1798,7 +1799,7 @@ rule("Summon_Spider_Tank_Spider_Egg_Noble", [
   mechanic('destruct-rate',percent('한 마리당 최초 자폭이 대상에 닿는 횟수 (초당)',1000),'초당 자폭','회');
   mechanic('landing-rate',percent('한 마리당 분열 착지가 대상에 닿는 횟수 (초당)',1000),'초당 착지','회');
   mechanic('landing-more',-penalty,'분열 후 추가 대미지');
-  if(flag('같은 자폭의 분열탄 여러 발이 대상에 동시 적중')===1)block('분열 후 여러 착지의 동시 적중 감쇠 미확인');
+  if(flag('같은 자폭의 분열탄 여러 발이 대상에 동시 적중')===1)block(UNVERIFIED_SUPPORT+'분열 후 여러 착지의 동시 적중 감쇠 미확인');
   const speed=record.detail.match(/\+([\d.]+) % additional Attack and Cast Speed for Minions summoned by the supported skill/u);
   if(!speed)block('블레이드 샷 공격 속도 원문 미확인');
   else mechanic('tank-egg-speed',Number(speed[1])*speedBasis(state,'블레이드 샷 공격'),'공격 횟수에 적용할 추가 속도');
@@ -1809,7 +1810,7 @@ rule("Thunder_Slash_Blade_Cluster_Magnificent", [
 ], ({input,mechanic,block},[n])=>{
   mechanic('slash-extra',n,'슬래시 발동당 추가 횟수','회');
   const landed=input('한 번의 슬래시에서 같은 적에 닿는 횟수 (본타 포함)',1+n);
-  if(landed>1)block('추가 슬래시가 같은 적에 적중할 때의 감쇠 미확인');
+  if(landed>1)block(UNVERIFIED_SUPPORT+'추가 슬래시가 같은 적에 적중할 때의 감쇠 미확인');
   mechanic('slash-contacts',landed,'대상에 닿은 슬래시','회');
 });
 
@@ -1958,7 +1959,7 @@ rule("Shadow_Swamp_Splatter_Magnificent", [
   fact('초당 공격 대상 수',Math.min(cap,input('주변 적 수'))/seconds,'명');
   fact('추가 대미지·상태 이상 대미지',-penalty);
   if(flag('습지 지면에서 발사한 어둠의 탄환이 대상에 적중'))
-    block('습지에서 생성된 탄환의 기본 대미지와 적용 레벨 미확인');
+    block(UNVERIFIED_SUPPORT+'습지에서 생성된 탄환의 기본 대미지와 적용 레벨 미확인');
 });
 
 rule("Icebound_Beam_Chilling_Spike_Noble", [
@@ -1976,7 +1977,7 @@ rule("Spectral_Slash_Synchrony_Noble", [
   mechanic('spectral-replace',clones,'피니시 분신 수','기');
   mechanic('finisher-hit-more',rate,'피니시 추가 적중 대미지');
   if(input('대상에 닿은 분신의 전방 폭발 수 (강타 제외)',clones*count)>0)
-    block('분신의 전방 폭발 계수와 강타 중복 순서 미확인');
+    block(UNVERIFIED_SUPPORT+'분신의 전방 폭발 계수와 강타 중복 순서 미확인');
 });
 
 rule("Frost_Spike_Glaciate_Noble", [
@@ -1996,7 +1997,7 @@ rule("Flame_Jet_Scorched_Earth_Magnificent", [
 ], ({flag,mechanic,block},[duration,interval,rate])=>{
   mechanic('jet-taken',rate*flag('대상이 이 스킬의 화염 지면 위에 있음'),'적이 받는 추가 화염 대미지');
   mechanic('bomb-interval',-interval,'추가 분출 간격');
-  if(flag('작은 연소 지면도 대상에 닿음 ('+duration+'초)')===1)block('작은 연소 지면의 초당 기본 대미지 미확인');
+  if(flag('작은 연소 지면도 대상에 닿음 ('+duration+'초)')===1)block(UNVERIFIED_SUPPORT+'작은 연소 지면의 초당 기본 대미지 미확인');
 });
 
 rule("Path_of_Flames_Spontaneous_Combustion_Magnificent", [
@@ -2064,7 +2065,7 @@ rule("Acuteness_Focus_Dull_Pain_Noble", [
   fact('최대 주입 수치 증가',cap,'');
   fact('발동 소모량 증가',cost,'');
   fact('예리한 스매시 추가 적중 대미지',rate);
-  block('예리한 스매시의 SS14 기본 계수 미확인 · 예리한 공격의 479%는 적용하지 않습니다.');
+  block(UNVERIFIED_SUPPORT+'예리한 스매시의 SS14 기본 계수가 확인되지 않았습니다.');
 });
 
 rule("Summon_Spider_Tank_Steamroll_Magnificent", [
@@ -2489,7 +2490,7 @@ rule("Spectral_Slash_Detonation_Magnificent", [
   fact('분신 처치 시 폭발 확률',chance);
   fact('폭발 적중 대미지 비율',rate);
   if(flag('다른 적을 처치한 분신의 폭발도 대상에 닿음')===1)
-    block('처치 시 폭발의 기준 적중과 중복 감쇠는 미확인입니다.');
+    block(UNVERIFIED_SUPPORT+'분신 처치 시 폭발의 기준 적중과 중복 감쇠가 확인되지 않았습니다.');
 });
 
 rule("Spectral_Slash_Legion_Noble", [
@@ -2585,7 +2586,7 @@ rule("Summon_Grim_Phantom_Shriek_Noble", [
   fact('후속 산탄 기본 계수 증가',coeff*active,'');
   if(active===1){
     fact('추가 대미지 원문 수치',damageValue,'');
-    block('일제 사격으로 변경된 동안의 추가 대미지 단위와 중복 적중 수는 미확인입니다.');
+    block(UNVERIFIED_SUPPORT+'일제 사격의 추가 대미지 단위와 중복 적중 수가 확인되지 않았습니다.');
   }
 });
 

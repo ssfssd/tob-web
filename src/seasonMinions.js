@@ -1,3 +1,4 @@
+import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { netherMore } from './seasonNetherRemaining.js';
 import { mechanicPage } from "./seasonMechanicInputs.js";
@@ -227,6 +228,10 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
   const skillBonus=new Map();
   for (const support of report.components.filter(c => c.category === "supports")) for (const link of support.calculations ?? []) {
     if (link.rowIndex !== rowIndex) continue;
+    if(link.unsupportedReason?.startsWith(UNVERIFIED_SUPPORT)){
+      blockers.push(link.unsupportedReason);
+      continue;
+    }
     for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;
     for(const m of link.mechanics??[]){
       if(m.kind==='magus-growth'&&profile.kind==='spirit-magus')more*=1+m.value*b?.growth/100;
