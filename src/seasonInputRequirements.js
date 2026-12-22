@@ -1,4 +1,4 @@
-import { UNVERIFIED_SUPPORT, supportInputIssues } from './seasonCalculationIssues.js';
+import { UNVERIFIED_SUPPORT, supportIssueControls } from './seasonCalculationIssues.js';
 // Group repeated calculation diagnostics by the place where the user can act.
 // Keep every original diagnostic; grouping never changes calculation support.
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -193,21 +193,30 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
       ? field.label.replace(/ \(초\)$/u,'')+' 입력' : '발동 조건 입력';
     return [{section:'combat',label,edit:'thea-event',key}];
   }
-  const related=supportInputIssues.get(reason);
-  const affected=related?dps?.rows?.filter(row=>row.blockers?.includes(reason)):[];
+  const related=supportIssueControls(reason);
+  const statusConflict=/^같은 상태 이상|^스킬 자체 상태 이상과 보조|^상태 이상이 갱신되거나/u.test(reason);
+  const affected=related||statusConflict?dps?.rows?.filter(row=>row.blockers?.includes(reason)):[];
   for(const component of report?.components??[]){
     if(component.category!=='supports')continue;
     for(const entry of component.calculations??[]){
       const {rowIndex:index,supportIndex,unsupportedReason:why}=entry;
+      const slot=index===0?'주력':index<5?'액티브 '+(index+1):'패시브 '+(index-4);
+      const label=slot+' · 보조 '+(supportIndex+1);
+      if(statusConflict&&affected?.some(row=>row.rowIndex===index)){
+        const switchMode=reason.startsWith('상태 이상이 갱신되거나');
+        for(const field of entry.conditionControls??[]){
+          if(!field.label.endsWith(' 유지량 기준')||switchMode&&field.value!==1)continue;
+          add('skills',label+' · '+field.label,'support-condition',field.key,{index,supportIndex});
+        }
+      }
       const direct=why&&reason.endsWith(why)&&(entry.blockedControl||why.startsWith(UNVERIFIED_SUPPORT));
-      const shared=related&&entry.receipt?.sourceRecordKey===related[0]
+      const shared=related&&related[0].includes(entry.receipt?.sourceRecordKey)
         &&(!affected?.length||affected.some(row=>row.rowIndex===index));
       if(!direct&&!shared)continue;
       const key=shared?related[1]:entry.blockedControl;
       const field=entry.conditionControls?.find(c=>c.key===key&&!c.automatic);
-      const slot=index===0?'주력':index<5?'액티브 '+(index+1):'패시브 '+(index-4);
-      const label=slot+' · 보조 '+(supportIndex+1);
       add('skills',label+(field?' 조건 확인':' 편집'),field?'support-condition':undefined,field?.key,{index,supportIndex});
+      if(shared&&related[2])add('combat',SEASON_DPS_SKILL_FIELDS[related[2]].label+' 수정','dps-input',index+':'+related[2],{tab:'conditions'});
     }
   }
   if(links.length&&!reason.endsWith(SEAL_CONVERSION_UNRESOLVED))return links;

@@ -12,11 +12,12 @@ import { resolveSeasonSkillLevel, seasonOverlevelDamageMultiplier } from './seas
 import { theaState } from './seasonTheaState.js';
 
 import { summonActions, summonFields } from './seasonSummonActions.js';
+import { linkedSummonActions } from './seasonSupportSummons.js';
 export { seasonMinionProfile, seasonObservedCommandSlot } from './seasonSummonActions.js';
 
 export const SEASON_MINION_FIELDS = {
   ...summonFields,
-  magusOtherSkills: { label: "마령의 공격 구성", min: 0, max: 1, integer: true, choices:[[0,'기본기만 사용'],[1,'강화·자극·궁극기도 사용']] },
+  magusOtherSkills: { label: "마령의 공격 구성", min: 0, max: 1, integer: true, choices:[[0,'기본기와 보조에 입력한 스킬'],[1,'그 외 스킬도 사용']] },
   minionCount: { label: "해당 종류의 현재 소환체 수", min: 0, max: 8, integer: true },
   minionUptime: { label: "소환체 공격 유지율 (%)", min: 0, max: 100 },
   minionBaseMin: { label: "소환체 보정 전 기본 최소 대미지", min: 0, max: 1e12 },
@@ -210,6 +211,7 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;
     for(const m of link.mechanics??[]){
       if(m.kind==='magus-growth'&&profile.kind==='spirit-magus')more*=1+m.value*b?.growth/100;
+      if(m.kind==='gold-rush'&&profile.card.sourceRecordKey==='Summon_Rock_Magus')more*=1+m.value/100;
       const slug=({'overpower-damage':'Overpower','onslaught-damage':'Onslaught_Punch'})[m.kind];
       if(slug)skillBonus.set(slug,(skillBonus.get(slug)??1)*(1+m.value/100));
     }
@@ -329,6 +331,8 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     const dps = base * Number(coefficient) / 100 * b?.[skill.field] * b?.minionCount * b?.minionUptime / 100 * enhanced * buff*(skillBonus.get(skill.slug)??1);
     return { slug: skill.slug, coefficient: Number(coefficient), dps };
   });
+  const harvest=linkedSummonActions({profile,b,links,base,skills,blockers,receipts,report,build,effects,
+    criticalDamage:100*(1+criticalDamageBonus),criticalRating:b?.minionCriticalRating+supportRating});
   const dps = skills.reduce((n, s) => n + s.dps, 0);
   if (!Number.isFinite(dps) || dps < 0) blockers.push("소환체 DPS 산출 입력을 확인하세요.");
   return { id: profile.card.itemId, rowIndex, supported: !blockers.length, blockers: [...new Set(blockers)], receipts, minionSkills: skills, supportDurationIncrease,
@@ -337,5 +341,5 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     pools: [], minionPools: blockers.length ? [] : pools,
     minionDamageByType: !blockers.length && poolMeanSum > 0 ? Object.fromEntries(
       pools.map(({ type, min, max }) => [type, ((min + max) / 2) / poolMeanSum * dps])) : undefined,
-    conversionTrace, mechanics: [] };
+    conversionTrace, mechanics: [],...(harvest&&{harvest}) };
 }

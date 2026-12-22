@@ -2,7 +2,8 @@ import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { calculateSeasonSurvival } from "./seasonSurvival.js";
 import { validSeasonGearEffects } from "./seasonGearEffects.js";
 import { netherSum } from "./seasonNetherRemaining.js";
-import { LUNAR_ECLIPSE_ID, validLunarEclipseLink } from "./seasonSupport.js";
+import { LUNAR_ECLIPSE_ID, validLunarEclipseLink, checkSeasonSupportHost } from "./seasonSupport.js";
+import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 
 export const SEASON_CHARACTER_INPUTS = {
   strength: { label: "적용 전 힘", min: 0, max: 100000 },
@@ -94,7 +95,22 @@ export function calculateSeasonCharacter(build, components, projection, { data =
     ? value("max_energy_shield", gearLocal.max_energy_shield + (lifeAsShield ? life * lifeAsShield : 0), effects, stats.intelligence * rules.shieldPerIntelligence) : null;
   const rawArmor = safe && rules.armorStartsZero ? value("armor", gearLocal.armor) : null;
   const armor = finite(rawArmor) ? Math.max(0, rawArmor) : null;
-  const rawEvasion = safe && finite(stats.dexterity) && finite(gearLocal.evasion) && rules.evasionStartsZero && [rules.evasionPerLevel, rules.evasionPerDexterity].every(finite)
+  // All In applies buff 11020 to the character, not to the skill's hit.
+  // Its stack limit is one even with more than one defensive skill.
+  const evasionBuffs=new Set();
+  for(const card of components.filter(c=>c.category==='supports')){
+    for(const entry of card.calculations??[]){
+      const bonus=entry.mechanics?.find(m=>m.kind==='all-in-evasion')?.value;
+      if(!(bonus>0)||entry.blockers?.length)continue;
+      const host=components.find(c=>c.category==='skills'&&c.calculations?.some(e=>e.rowIndex===entry.rowIndex));
+      const skill=host?.calculations.find(e=>e.rowIndex===entry.rowIndex);
+      if(!skill||skill.blockers?.length||checkSeasonSupportHost(card.id,SS14_CARDS_EN.records[host.id],skill,entry.rowIndex)!==true)continue;
+      evasionBuffs.add(bonus);
+    }
+  }
+  if(evasionBuffs.size>1)blockers.push('베르세르크의 현재 회피 보너스를 하나만 선택하세요.');
+  if(evasionBuffs.size===1)effects.push({stat:'evasion',operation:'more',value:[...evasionBuffs][0],unit:'percent'});
+  const rawEvasion = safe && evasionBuffs.size<=1 && finite(stats.dexterity) && finite(gearLocal.evasion) && rules.evasionStartsZero && [rules.evasionPerLevel, rules.evasionPerDexterity].every(finite)
     ? value("evasion", (level - 1) * rules.evasionPerLevel + gearLocal.evasion, effects, stats.dexterity * rules.evasionPerDexterity) : null;
   const evasion = finite(rawEvasion) ? Math.max(0, rawEvasion) : null;
   const enemyLevel = input.enemyLevel;

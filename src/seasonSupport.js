@@ -328,11 +328,13 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       c.value===''&&c.key!==rule.blockedControl)))conditionBlockers.push(rule.missing);
     mechanics.push(...rule.mechanics);
     parsed.effects.push(...rule.effects);
-    if(rule.mechanics.some(m=>m.kind==='ailment-ignite'||m.kind==='ailment-wilt')){
+    if(rule.mechanics.some(m=>m.kind==='ailment-ignite'||m.kind==='ailment-wilt'||m.kind.startsWith('observed-base-'))){
       // The observed uptime or stack count includes failed applications.
       // Keep the source chance as a fact, never multiply it into damage twice.
       parsed.effects=parsed.effects.filter(e=>{
         if(!['supported-skill-wilt-chance','supported-skill-ignite-chance'].includes(e.stat))return true;
+        if(e.stat==='supported-skill-wilt-chance'&&rule.mechanics.some(m=>m.kind==='observed-base-wilt'))
+          mechanics.push({kind:'wilt-chance',value:e.value,sourceText:e.sourceText,sourceUrl:record.sourceUrl});
         base.supportFacts.push({label:e.stat.includes('wilt')?'몰락 확률':'점화 확률',value:e.value,unit:'%',sourceText:e.sourceText});
         return false;
       });
@@ -477,10 +479,16 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       handled.add(text);
     } else if (reflection && text === wiltingReflectionLine) {
       const count = binding?.conditions?.beamTargetCount;
-      if (count === 1) mechanics.push({kind:"wilting-extra-beam",value:1,sourceText:text,sourceUrl:record.sourceUrl});
-      else conditionBlockers.push(count === 2
-        ? "같은 대상에 적용된 부식 광선 수가 2개일 때 지속 대미지 중첩은 미지원입니다."
-        : "같은 대상에 적용된 부식 광선 수를 입력하세요.");
+      if (count === 1||count===2) mechanics.push({kind:"wilting-extra-beam",value:1,sourceText:text,sourceUrl:record.sourceUrl});
+      else conditionBlockers.push("같은 대상에 적용된 부식 광선 수를 입력하세요.");
+      if(count===2){
+        const key='snapshot-1000',v=binding?.conditions?.[key];
+        base.conditionControls.push({key,label:'겹친 시간의 지속 대미지',min:0,max:1,integer:true,
+          choices:[[0,'한 번만 적용된 유지율 입력'],[1,'중첩 또는 확인하지 못함']],sourceText:text,value:v===0||v===1?v:''});
+        if(v===1){base.unsupportedReason=UNVERIFIED_SUPPORT+'여러 광선의 지속 대미지 중첩 미확인';base.blockedControl=key;}
+        else if(v!==0)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
+        else mechanics.push({kind:'wilting-shared-dot',value:1,sourceText:text,sourceUrl:record.sourceUrl});
+      }
       handled.add(text);
     } else if (verified && record.sourceRecordKey === "Wilting_Beam_Rapid_Completion_Noble"
       && (m = text.match(/^For every \+1 Beam the supported skill has, \+([\d.]+) % additional Reaping Recovery Speed for Reaping that is triggered when this skill reaches max channeled stacks$/u))) {
@@ -565,12 +573,43 @@ export function inspectSeasonSupport(support, { rowIndex, supportIndex, binding,
       const rockEmpower=record.sourceRecordKey==='Summon_Rock_Magus_Clustering_Sand_Magnificent';
       const targetSwitch=['Mighty_Bulwark','Empowered_Element'].includes(record.sourceRecordKey);
       if(!cripple||spreading)base.conditionControls.push({...model.control,key,value:valid?value:'',sourceText:text,automatic:bound!==undefined,blessing,
-        ...(targetSwitch?{choices:[[0,'아니요'],[1,'예']]}:{}),
+        ...(targetSwitch||rockEmpower||spreading?{choices:[[0,'아니요'],[1,'예']]}:{}),
         label:record.sourceRecordKey==='Mighty_Bulwark'?'방어 스킬 지속 중 10m 안에 정예 존재':
           record.sourceRecordKey==='Empowered_Element'?'자극 스킬 지속 중':rockEmpower?'마령의 자극 스킬 지속 중':spreading?'확산 중인 균열 적중 포함':model.control.kind==='boolean'?'조건 충족 여부 (0: 미충족, 1: 충족)':model.control.label});
       handled.add(text);
-      if(rockEmpower&&value===1)base.unsupportedReason='마령 자극 스킬의 시전과 밀어내기 적용 순서 미지원';
-      else if(spreading&&value===1)base.unsupportedReason='확산 중 균열과 본타의 대미지 분리 계산 미지원';
+      if(rockEmpower&&value===1){
+        // 638233600 checks active buff 11160 on the summoned Magus.
+        // Gold Rush grants its own Euphoria bonus in addition to the link.
+        const targets=binding?.conditions?.['snapshot-1090'];
+        const boss=binding?.conditions?.['snapshot-1091'];
+        const fourth=build?.ss14Inputs?.dps?.skills?.[rowIndex]?.growth>=400;
+        const known=Number.isInteger(targets)&&targets>=0&&targets<=10;
+        base.conditionControls.push({key:'snapshot-1090',label:'자극에 영향받은 적 수 (10명 이상은 10)',min:0,max:10,integer:true,value:known?targets:'',sourceText:text});
+        if(fourth)base.conditionControls.push({key:'snapshot-1091',label:'10m 안에 보스가 있음',min:0,max:1,integer:true,
+          value:boss===0||boss===1?boss:'',choices:[[0,'아니요'],[1,'예']],sourceText:text});
+        if(!known||fourth&&boss!==0&&boss!==1)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
+        else if(fourth&&boss&&targets===0)conditionBlockers.push('보스가 범위 안에 있으면 자극 대상 수를 확인하세요.');
+        else{
+          parsed.effects.push(...effects.map(e=>({...e,sourceText:text})));
+          mechanics.push({kind:'gold-rush',value:targets*6*(fourth&&boss?2.2:1),sourceText:text,sourceUrl:'https://tlidb.com/en/Gold_Rush'});
+        }
+      }
+      else if(spreading&&value===1){
+        // 6101354 is on reaction_enhance (501) only. The hit after the
+        // fissure reaches max radius uses 502 and never takes this penalty.
+        const key='snapshot-2090',rate=binding?.conditions?.[key];
+        const modifier=effects.find(e=>e.stat==='supported-skill-damage'&&e.operation==='more');
+        const observed=Number.isFinite(rate)&&rate>0;
+        base.conditionControls.push({key,label:'확산 중 추가 적중 (초당, 최대 확산 후 제외)',min:0,max:1000,integer:false,
+          value:observed?rate:'',sourceText:text});
+        if(!observed)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
+        else if(binding?.conditions?.['snapshot-1000']!==1)conditionBlockers.push('확산 중인 균열은 파괴 충전 소모를 선택하세요.');
+        else if(!modifier||effects.length!==1)base.unsupportedReason=UNVERIFIED_SUPPORT+'확산 중 균열의 적중 계수 미확인';
+        else{
+          mechanics.push({kind:'spreading-fissure',value:rate,sourceText:text,sourceUrl:record.sourceUrl});
+          mechanics.push({kind:'spreading-more',value:modifier.value,sourceText:text,sourceUrl:record.sourceUrl});
+        }
+      }
       else if(!valid)conditionBlockers.push('보조 효과의 조건 충족 여부 또는 적용 수량을 선택하세요.');
       else if(build&&blessing&&value>0&&bound===undefined)conditionBlockers.push('축복 기본 효과를 함께 계산하려면 전투 조건에서 축복 현재 중첩 3종을 선택하세요.');
       else parsed.effects.push(...effects.map(e=>({...e,sourceText:text})));

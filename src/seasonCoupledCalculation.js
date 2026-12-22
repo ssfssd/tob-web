@@ -194,13 +194,13 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       for (const linked of support.calculations.filter((part) => part.rowIndex === entry.rowIndex)) {
         reasons.push(...linked.blockers);
         if (checkSeasonSupportHost(support.id, record, entry, entry.rowIndex) !== true) reasons.push("선택 스킬과 SS14 보조의 호환 조건을 확인할 수 없습니다.");
-        const singlePath=record?.sourceRecordKey==='Split_Shot'&&linked.mechanics?.some(m=>m.kind==='split-targets');
+        const splitPath=record?.sourceRecordKey==='Split_Shot'&&linked.mechanics?.some(m=>m.kind==='split-targets'||m.kind==='split-volley');
         supportEffects.push(...linked.effects.filter(e=>
           !(support.id==='supports-ss14-current-empowered-element'&&e.stat==='supported-skill-elemental-damage')
           &&!(support.id==='supports-ss14-current-mighty-bulwark'&&e.stat==='supported-skill-damage-taken')
           &&!(record?.sourceRecordKey==='Icebound_Beam'&&linked.mechanics?.some(m=>m.kind==='ring-blade')
             &&e.stat==='supported-skill-projectile-quantity'&&e.value===1&&e.operation==='add')
-          &&!(singlePath&&e.stat==='supported-skill-projectile-quantity'
+          &&!(splitPath&&e.stat==='supported-skill-projectile-quantity'
           &&e.operation==='add'&&e.value===2)).map(effect => ({ ...effect, effectSource: {
           path: `skills.rows.${linked.rowIndex}.supports.${linked.supportIndex}`, itemId: support.id, sourceText: effect.sourceText, stat: effect.stat,
         } })));
@@ -224,7 +224,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       return {id:row.id,rowIndex:entry.rowIndex,level:entry.level,name:row.name,supported:!reasons.length,
         flameExplosion:true,values:{dps:null},trace:[],blockers:[...new Set(reasons)],receipts:[entry.receipt,...supportReceipts]};
     }
-    if(entry.rowIndex!==0&&linkedMechanics.some(m=>m.kind==='damaging-ailment-chance'))
+    if(entry.rowIndex!==0&&linkedMechanics.some(m=>m.kind==='damaging-ailment-chance')
+      &&!linkedMechanics.some(m=>m.kind.startsWith('observed-base-')))
       reasons.push('이상 강화는 주력 스킬의 점화만 계산합니다.');
     const supportCharges=linkedMechanics.filter(m=>m.kind==='terra-charge-limit').reduce((sum,m)=>sum+m.value,0);
     if(supportCharges&&!entry.mechanics?.some(m=>m.field==='terraCharges'))reasons.push('이 스킬의 대지 충전 소모 방식은 미지원입니다.');

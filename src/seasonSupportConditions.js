@@ -23,7 +23,7 @@ const named = {
   'supported-skill-critical-strike-damage':'크리티컬 대미지',
   'supported-skill-attack-speed':'추가 공격 속도',
   'supported-skill-lightning-damage':'추가 번개 대미지',
-  'supported-skill-elemental-damage':'추가 원소 대미지',
+  'supported-skill-elemental-damage':'추가 원소 대미지','supported-skill-erosion-damage':'추가 부식 대미지',
 };
 
 // A manual count is the observed state of this hit, not a timeline simulator.
@@ -41,11 +41,11 @@ export function supportClauseModel(record, blockers, binding, build, rowIndex) {
     spec.patterns[i].startsWith('±#')&&m.index===1&&line[0]==='-'?-Number(m[0]):Number(m[0])));
   const controls=[],effects=[],facts=[],mechanics=[];
   let pending=false,unsupported=spec.unsupported,blockedControl;
-  function input(label,max=1000000000,choices,automatic,integer=true) {
+  function input(label,max=1000000000,choices,automatic,integer=true,position=controls.length) {
     // Keep fractional observations separate from discrete counts and choices.
     // Older Focus Fire documents recorded Command here. It must not become the new buff switch.
     const offset=record.sourceRecordKey==='Summon_Spider_Tank_Focus_Fire_Noble'?100:0;
-    const key='snapshot-'+((integer?1000:2000)+offset+controls.length);
+    const key='snapshot-'+((integer?1000:2000)+offset+position);
     const raw=automatic??binding?.conditions?.[key];
     const valid=Number.isFinite(raw)&&(!integer||Number.isInteger(raw))&&raw>=0&&raw<=max;
     controls.push({key,label,min:0,max,integer,choices,value:valid?raw:'',automatic:automatic!==undefined,sourceText});
@@ -66,35 +66,75 @@ export function supportClauseModel(record, blockers, binding, build, rowIndex) {
     fact(label,value,unit);
   }
   const flag=label=>input(label,1,yesNo);
-  const state=(label,labels)=>input(label,labels.length-1,labels.map((text,i)=>[i,text]));
-  const percent=(label,max)=>input(label,max,undefined,undefined,false);
+  const state=(label,labels,position)=>input(label,labels.length-1,labels.map((text,i)=>[i,text]),undefined,true,position);
+  const percent=(label,max,position)=>input(label,max,undefined,undefined,false,position);
   const api={input,percent,flag,state,effect,fact,mechanic,build,record,rowIndex,
     // Bind the reason at the point it occurs. Later controls may be unrelated.
     block(reason,index=reason.startsWith(UNVERIFIED_SUPPORT)?controls.length-1:undefined){
       unsupported=reason;
-      blockedControl=controls[index]?.key;
+      blockedControl=typeof index==='string'?index:controls[index]?.key;
     }};
   spec.apply(api,values);
   // TLIDB SS14 /en/Trauma, /en/Wilt and /en/Ignite require non-zero base
   // damage. The player confirms the final base after all sources; missing is
-  // never treated as zero. Keep positive-base events explicitly unsupported.
+  // never treated as zero. A shared, observed status is counted once per host.
   const type=({Deep_Wounds:'외상',Improved_Corrosion:'몰락',Additional_Ignite:'점화',Blazing_Scorch:'점화'})[record.sourceRecordKey];
   if(type){
-    const active=state(type+' 기본 대미지 (모든 출처 합계)',['0 · 부여 불가','0 초과 · 미지원']);
+    const active=state(type+' 기본 대미지 (모든 출처 합계)',['0 · 부여 불가','0 초과']);
     if(active===0){
       const conflict=record.sourceRecordKey==='Blazing_Scorch'&&controls[0]?.value>0;
       if(type==='점화'&&theaCombatEnabled(build)&&build.ss14Inputs.theaEvents.igniteEnabled===1)
         unsupported='기본 점화 대미지 0과 주력 점화 계산을 함께 사용할 수 없습니다.';
-      else if(conflict)unsupported='기본 점화 대미지가 0이면 이 스킬로 점화한 적이 있을 수 없습니다.';
+      else if(conflict)api.block('점화한 적이 있으면 점화 기본 대미지를 0 초과로 선택하세요.',1);
       else{
         unsupported=undefined;
         mechanic('no-base-ailment',0,type+' 기본 대미지','');
+        mechanics.push({kind:'no-base-'+(type==='외상'?'trauma':type==='몰락'?'wilt':'ignite'),value:0,sourceText,sourceUrl:record.sourceUrl});
+      }
+    }else if(active===1){
+      const kind=type==='외상'?'trauma':type==='몰락'?'wilt':'ignite';
+      if(kind==='ignite'&&theaCombatEnabled(build)&&build.ss14Inputs.theaEvents.igniteEnabled===1)
+        api.block(UNVERIFIED_SUPPORT+'주력 점화와 별도 평균 점화의 중복 적용 미지원');
+      else{
+        let limit=1;
+        const position=controls.length;
+        if(record.sourceRecordKey==='Additional_Ignite'){
+          // SS14 1002000320: one by default, increased only by a separate
+          // source. The support changes applications, never this limit.
+          limit=input('현재 점화 중첩 상한 (기본 1)',1e9,undefined,undefined,true,60);
+          if(limit===0)api.block('점화 중첩 상한은 1 이상으로 입력하세요.','snapshot-1060');
+          if(controls[0].value>limit)api.block('적중 직전 점화 수가 대상의 점화 중첩 상한을 넘었습니다.',0);
+          mechanic('observed-ignite-limit',limit,'점화 중첩 상한','중첩');
+        }
+        readStatus(api,kind,position,limit);
+        if(record.sourceRecordKey==='Blazing_Scorch'){
+          const bonus=mechanics.find(m=>m.kind==='ablaze-effect')?.value;
+          const covered=percent('점화 외 화염 대미지 중 화상 상태에 가한 비율 (%)',100);
+          mechanic('ablaze-other-fire',15*(1+bonus/100)*covered/100,'점화 외 화염 대미지 추가 배율');
+        }
       }
     }
   }
   const consumed=new Set(texts);
   return {controls,facts,effects,mechanics,unsupported,blockedControl,missing:pending?missing:null,
     handled:blockers.filter(b=>parts([b.sourceText]).every(line=>consumed.has(line))).map(b=>b.sourceText)};
+}
+
+function readStatus({mechanic,percent,state,block},kind,position,limit=1){
+  // Keep a distinct slot for each status, even as the selected subset
+  // changes. A measured uptime must never become a probability.
+  const label={ignite:'점화',trauma:'외상',wilt:'몰락'}[kind];
+  const base=percent('보정 전 기본 '+label+' 평균 대미지 (모든 출처 합계)',1e9,position);
+  if(base===0)block('기본 '+label+' 대미지를 0보다 크게 입력하세요.','snapshot-'+(2000+position));
+  mechanic('observed-base-'+kind,base,'기본 '+label+' 평균','');
+  const model=state(label+' 유지량 기준',['실제 유지량',kind==='wilt'?'일정한 적중 간격 · 중첩 상한 미도달':'일정한 단발 적중 · 갱신 없음'],position+1);
+  if(model===0){
+    const stacks=kind==='wilt'?percent('추가 부여를 포함한 평균 몰락 중첩',30,position+2):
+      limit>1?percent('추가 부여를 포함한 평균 점화 중첩',limit,61):percent('실제 '+label+' 유지율 (%)',100,position+2)/100;
+    mechanic('observed-count-'+kind,stacks,'실제 유지한 '+label,'중첩');
+  }
+  if(model===1)mechanic('prior-chance-'+kind,percent('모든 보조 적용 전 '+label+' 확률 (%)',100,position+50),
+    '보조 적용 전 '+label+' 확률');
 }
 
 const rules = new Map();
@@ -153,9 +193,13 @@ rule("Split_Shot_Diversion_Magnificent",[
 ],({mechanic})=>mechanic('split-targets',1,'단일 대상에 적중하는 투사체 상한','발'));
 rule("Split_Shot_Volley_Magnificent",[
   "@'s Projectiles will be fired as a volley",
-],({flag,block,mechanic})=>{
-  mechanic('split-targets',1,'단일 적중 경로','발');
-  if(flag('같은 적에게 여러 투사체 적중'))block('일제 사격의 개별 샷건 감쇠 계산 미지원');
+],({flag,block,input,mechanic})=>{
+  const several=flag('같은 적에게 여러 투사체 적중');
+  if(several===1){
+    const hits=input('일제 사격 한 번에 같은 적에게 닿는 투사체 수',100);
+    if(hits<2)block('여러 투사체가 적중하면 2발 이상 입력하세요.',1);
+    mechanic('split-volley',hits,'일제 사격 적중 수','발');
+  }else if(several===0)mechanic('split-targets',1,'단일 적중 경로','발');
 });
 rule("Ice_Shot_Batter_Noble",[
   "@'s explosions can hit enemies hit by Projectiles",
@@ -171,9 +215,13 @@ rule("Bombard_Guided_Magnificent",[
 rule("Thunderbolt_Overload_Retribution_Magnificent",[
   "+# Jump(s) for @",
   "After @'s Projectiles land, they target an enemy with the highest rarity within #m and Jump at the target. Projectiles Jump on the spot after the target is defeated",
-],({mechanic,flag,block},[jumps])=>{
+],({mechanic,flag,input,block},[jumps])=>{
   mechanic('projectile-jumps',jumps,'추가 점프','회');
-  if(flag('같은 적에게 다시 적중'))block('점프 후 동일 대상에 대한 중복 적중 계산 미지원');
+  if(flag('같은 적에게 다시 적중')===1){
+    const hits=input('첫 적중 뒤 같은 적에게 다시 닿은 점프 수 (분열 제외)',2+jumps);
+    if(hits===0)block('같은 적에게 다시 닿은 점프 수를 1회 이상 입력하세요.',1);
+    mechanic('overload-repeat',hits,'점프 후 추가 적중','회');
+  }
 });
 function rule(key,patterns,apply,unsupported) {
   rules.set(key,{patterns,apply,unsupported});
@@ -579,9 +627,14 @@ rule("Mind_Control_Entice_Noble", [
 rule("Vigilant_Guard", [
   "Gains Vigilance while holding a Shield",
   "+# % Vigilance Effect gained by @ if damage was taken in the last # s",
-], ({mechanic,state,block},[rate,seconds])=>{
+], ({mechanic,state,percent,effect},[rate,seconds])=>{
   const mode=state('방패와 피격 상태',['방패 없음','방패 장착','방패 장착 및 최근 '+seconds+'초 이내 피격']);
-  if(mode>0)block('방패 장착 시 경계의 기본 효과는 미지원입니다.');
+  if(mode>0){
+    // SS14 help 774, buff 11940: 1.5 per complete 10%, capped before
+    // scaling the buff. Ask for the qualifying block, not final damage.
+    const chance=percent('경계에 적용되는 막기 확률 (%)',200);
+    effect(Math.min(15,1.5*Math.floor(chance/10))*(1+(mode===2?rate:0)/100));
+  }
   mechanic('vigilance-effect',mode===2?rate:0,'경계 효과 증가');
 });
 
@@ -649,12 +702,27 @@ rule("Summon_Rock_Magus_Forging_Magnificent", [
   "+# % additional Cooldown Recovery Speed for the Ultimate of Minions summoned by @",
   "Every time Minions summoned by @ use Ultimate , +# % Skill Area for Ultimate . Lasts for # s. Stacks up to # time(s)",
   "For each time Minions summoned by @ use their Ultimate , +# % additional Hit Damage (multiplies) for their Ultimate . Lasts for # s. Stacks up to # time(s)",
-], ({input,fact,block},[cdr,area,seconds,cap,rate,duration,max])=>{
-  const n=input('최근 '+duration+'초간 궁극기 사용 중첩',max);
-  if(n>0)block('궁극기 사용 중에는 궁극기의 개별 적중 계산이 미지원입니다.');
+], ({input,fact,block,mechanic,flag,percent},[cdr,area,seconds,cap,rate,duration,max])=>{
+  const n=input('적중 시점의 궁극기 중첩 (최근 '+duration+'초)',max);
+  if(n>0){
+    const bloom=flag('궁극기 시전 시 만개 상태');
+    if(bloom===0)block('궁극기를 사용할 때의 만개 상태를 확인하세요.',1);
+    if(bloom===1){
+      const count=input('궁극기 범위 안의 적 수 (8명 이상은 8)',8);
+      if(count===0)block('궁극기 범위 안의 적을 1명 이상 입력하세요.',2);
+      const frequency=percent('한 마리당 궁극기 사용 횟수 (초당)',1000);
+      if(frequency===0)block('궁극기 사용 횟수를 입력하세요.',3);
+      mechanic('rock-ultimate',frequency,'초당 궁극기 사용','회');
+      mechanic('rock-ultimate-targets',count,'범위 안의 적','명');
+      mechanic('rock-ultimate-speed',percent('마령 공격 속도 증가량 (%)'),'공격 속도 증가');
+      mechanic('rock-ultimate-feed',input('궁극기 사용 직전 양분 중첩',10),'양분','회');
+      mechanic('rock-ultimate-recovery',cdr,'궁극기 추가 쿨타임 회복 속도');
+      mechanic('rock-ultimate-stacks',n,'궁극기 적중 시 중첩','회');
+      mechanic('rock-ultimate-more',compound(rate,n),'궁극기 추가 적중 대미지');
+    }
+  }
   fact('궁극기 쿨타임 회복 속도',cdr);
   fact('궁극기 범위',area*Math.min(n,cap));
-  fact('궁극기 추가 적중 대미지',compound(rate,n));
 });
 
 rule("Defense_Form", [
@@ -825,10 +893,15 @@ rule("Medicinal_Buildup", [
 
 rule("Weakness_Infiltration", [
   "+# % Infiltration Effect taken by enemies for # s when @ deals damage",
-], ({flag,fact,block},[effectRate,seconds])=>{
+], ({flag,fact,state,mechanic},[effectRate,seconds])=>{
   const bonus=effectRate*flag('대미지를 준 뒤 '+seconds+'초 이내');
   fact('침투 효과',bonus);
-  if(flag('대상에게 원소 침투 적용 중')&&bonus)block('침투의 실제 대상 대미지 계산 미지원');
+  if(flag('대상에게 원소 침투 적용 중')===1){
+    const types=state('대상에게 걸린 침투',['냉기','화염','번개','냉기·화염','냉기·번개','화염·번개','냉기·화염·번개']);
+    const mask=[1,2,4,3,5,6,7][types];
+    for(const [bit,type,label] of [[1,'cold','냉기'],[2,'fire','화염'],[4,'lightning','번개']])
+      if(mask&bit)mechanic('infiltration-'+type,bonus,label+' 침투 효과 증가');
+  }
 });
 
 rule("Burning_Shot_Ignition_Noble", [
@@ -919,9 +992,14 @@ rule("Path_of_Flames_Heat_Wave_Noble", [
 rule("Frigid_Transmission_Thin_Ice_Noble", [
   "Reduces @'s movement distance to # m",
   "Refreshes @'s Cooldown upon inflicting Frost-Seal in any situation. Interval: # s",
-], ({flag,fact,block},[range,interval])=>{
+], ({flag,fact,block,percent,mechanic},[range,interval])=>{
   fact('이동 거리',range,'m');fact('쿨타임 초기화 간격',interval,'초');
-  if(flag('빙결 봉인으로 쿨타임 초기화')===1)block('빙결 봉인의 시점과 공유 쿨타임 계산 미지원');
+  if(flag('빙결 봉인으로 쿨타임 초기화')===1){
+    const rate=percent('초기화 후 실제 시전 횟수 (기본 시전 포함, 초당)',1000);
+    if(rate===0)block('초기화 후 실제 시전 횟수를 입력하세요.',1);
+    mechanic('frigid-rate',rate,'초당 시전 횟수','회');
+    mechanic('frigid-reset-limit',1/interval,'초당 초기화 상한','회');
+  }
 });
 rule("Terrain_of_Malice",[
   "The supported Curse Skill becomes an instant-cast skill. Upon being cast, it inflicts its Curse Effect persistently on enemies within an area centered around the caster. The Duration of the area is equal to the Duration of the Curse Effect of @. CD of @ is changed to #s",
@@ -941,10 +1019,10 @@ rule("Electrifying_Shot_Multishot_Noble", [
 rule("Additional_Ignite", [
   "@ inflicts # additional stack(s) of Ignite",
   "For each stack of Ignite an enemy has, @ deals +# % additional Ignite Damage to the enemy, up to +# % .",
-], ({input,fact},[gain,rate,max])=>{
-  fact('추가 점화 대미지',Math.min(max,rate*input('대상 점화 중첩 수')));
-  fact('적용하는 점화',gain,'중첩');
-}, "점화 적용 순서 계산 미지원");
+], ({input,mechanic},[gain,rate,max])=>{
+  mechanic('ignite-stack-more',Math.min(max,rate*input('적중 직전 대상 점화 중첩 수')),'추가 점화 대미지');
+  mechanic('ignite-grant',gain,'추가 부여하는 점화','중첩');
+});
 
 rule("Precise_Friend_of_Spirit_Magi", [
   "When having at least # type(s) of Spirit Magus at the same time, Origin of Spirit Magus provided by @ +# % Effect",
@@ -1029,9 +1107,9 @@ rule("Thrive_in_Adversity", [
 
 rule("Blazing_Scorch", [
   "+# % additional Ablaze Effect for each enemy within # m Ignited by @, up to +# %",
-], ({input,fact},[rate,distance,cap])=>{
-  fact('효과 증가',Math.min(cap,input(distance+'m 이내 이 스킬로 점화한 적 수')*rate));
-}, "점화 대상별 효과 계산 미지원");
+], ({input,mechanic},[rate,distance,cap])=>{
+  mechanic('ablaze-effect',Math.min(cap,input(distance+'m 이내 이 스킬로 점화한 적 수')*rate),'효과 증가');
+});
 
 rule('Fire_Burst_Violent_Blast_Magnificent',[
   'When @ lands a Critical Strike, triggers @ on the target once',
@@ -1138,9 +1216,18 @@ rule("Fire_Explosion", [
 
 rule("Summon_Fire_Magus_Engulfing_Flames_Noble", [
   "Minions summoned by @ Reap # s of Damage Over Time on Critical Strikes for every # % their Critical Strike Damage",
-], ({percent,fact,flag,block},[seconds,step])=>{
-  fact('크리티컬 적중 시 수확 시간',seconds*Math.floor(percent('소환체 크리티컬 대미지 (%)')/step),'초');
-  if(flag('크리티컬 적중 시 수확할 지속 대미지 존재')===1)block('소환체 수확 발동 주기 계산 미지원');
+], ({percent,fact,flag,block,mechanic},[seconds,step])=>{
+  const critical=percent('소환체 크리티컬 대미지 (%)');
+  const duration=seconds*Math.floor(critical/step);
+  fact('크리티컬 적중 시 수확 시간',duration,'초');
+  if(flag('크리티컬 적중 시 수확할 지속 대미지 존재')===1){
+    if(critical<step)block('수확에 필요한 소환체 크리티컬 대미지를 확인하세요.',0);
+    const rate=percent('지속 대미지 적용 중 수확한 횟수 (전체 마령 합계, 초당)',1000);
+    if(rate===0)block('수확이 성공한 횟수를 입력하세요.',2);
+    mechanic('fire-reap-duration',duration,'1회 수확 시간','초');
+    mechanic('fire-reap-rate',rate,'초당 수확 성공','회');
+    mechanic('fire-reap-critical',critical,'수확 기준 크리티컬 대미지');
+  }
 });
 
 rule("Flame_Focus_Blast_Noble", [
@@ -1203,7 +1290,7 @@ rule("Chromatic_Shot_Lightchaser_Magnificent",[
 ],({mechanic},[value])=>mechanic('attribute-ratio',value,'주 속성 대미지 보너스 추가 비율'));
 rule("Summon_Rock_Magus_Clustering_Sand_Magnificent",[
   "When a Minion summoned by @ casts an Empower Skill, knocks back all enemies in the area to the caster",
-],({fact})=>fact('기본기 사용 중 자극 스킬 발동',0,'회'));
+],()=>{}); // Moving the enemy is not an additional strike.
 rule("Bombard_Cannon_Magnificent",[
   "@ only attacks once and has a # s cooldown",
   "@'s Projectile and Explosion Area are larger and have a longer casting distance",
@@ -1688,8 +1775,8 @@ rule("Hounds_Fangs_Bone_Piercer_Magnificent", [
 rule("Summon_Frost_Magus_Ice_Crusher_Magnificent", [
   "The Enhanced Skill of Minions summoned by @ will generate # additional explosion(s)",
   "+# % base radius for each explosion",
-], ({fact,input,block},[n,radius])=>{
-  if(input('강화 스킬의 추가 폭발 중 대상에 닿은 수',n)>0)block('강화 스킬 추가 폭발의 감쇠·적중 순서는 미지원입니다.');
+], ({fact,input,mechanic},[n,radius])=>{
+  mechanic('frost-explosions',input('강화 스킬의 추가 폭발 중 대상에 닿은 수',n),'적중한 추가 폭발','회');
   fact('강화 스킬 추가 폭발',n,'회');
   fact('폭발당 기본 반경 증가',radius);
 });
@@ -1715,10 +1802,13 @@ rule("Lightning_Beam_Reverberation_Noble", [
 
 rule("All_In", [
   "# % additional Evasion. It drops to # gradually within #s.",
-], ({fact,state,block},[start,end,seconds])=>{
+], ({fact,state,percent,block,mechanic},[start,end,seconds])=>{
   const mode=state('회피 버프 상태',['종료','시전 직후','감쇠 중']);
-  if(mode===2)block('감쇠 중의 회피 곡선은 미지원입니다.');
-  fact('회피 증가',mode===1?start:end);
+  if(mode===2){
+    const known=state('현재 회피 보너스',['수치 확인','확인하지 못함']);
+    if(known===1)block(UNVERIFIED_SUPPORT+'회피의 시간별 감쇠 곡선 미확인');
+    if(known===0)mechanic('all-in-evasion',percent('남은 추가 회피 (%)',start),'회피 증가');
+  }else if(mode===0||mode===1)mechanic('all-in-evasion',mode===1?start:end,'회피 증가');
   fact('감쇠 시간',seconds,'초');
 });
 
@@ -1799,8 +1889,9 @@ rule("Groundshaker_Frequent_Quake_Magnificent", [
 
 rule("Fire_Burst_Converge_Noble", [
   "When @ is triggered by its own Critical Strike, explodes # additional time(s)",
-], ({fact,input,block},[count])=>{
-  if(input('크리티컬 발동 시 적중한 추가 폭발 수',count)>0)block('추가 폭발의 개별 적중 순서는 미지원입니다.');
+], ({fact,input,mechanic},[count])=>{
+  const n=input('크리티컬 발동 시 적중한 추가 폭발 수',count);
+  if(n>0)mechanic('converge-explosions',n,'재발동 1회당 추가 적중','회');
   fact('자체 크리티컬로 발동 시 폭발',count,'회');
 });
 
@@ -1808,8 +1899,14 @@ rule("Lightning_Shot_Offshoot_Magnificent", [
   "When @'s Chain Lightning hits, generates # secondary Chain Lightnings that aren't affected by quantity bonuses",
   "@'s Chain Lightning Jumps are fixed at #",
   "+# % Jump radius and tracking radius for @'s Chain Lightnings",
-], ({fact,flag,block},[count,jumps,range])=>{
-  if(flag('추가 번개 사슬도 같은 대상에 적중'))block('추가 번개 사슬의 중복 적중 순서 미지원');
+], ({fact,flag,block,input,mechanic,state},[count,jumps,range])=>{
+  if(flag('추가 번개 사슬도 같은 대상에 적중')===1){
+    const n=input('한 번에 같은 적에 닿은 추가 번개 사슬 수',count);
+    if(n===0)block('대상에 닿은 추가 번개 사슬 수를 1개 이상 입력하세요.',1);
+    const mode=state('추가 번개 사슬의 적중 방식',['서로 다른 발동에서 각각 첫 적중','같은 발동에서 중첩 또는 확인하지 못함']);
+    if(mode===1)block(UNVERIFIED_SUPPORT+'같은 발동에서 겹친 추가 번개 사슬의 감쇠 계수 미확인');
+    if(mode===0)mechanic('offshoot-hits',n,'독립 발동의 추가 번개 적중','회');
+  }
   fact('적중당 추가 번개 사슬',count,'개');
   fact('고정 점프 횟수',jumps,'회');
   fact('점프·추적 반경',range);
@@ -1910,10 +2007,10 @@ rule("Blazing_Bullet_Dual_Resonance_Noble", [
 rule("Deep_Wounds", [
   "# % additional Trauma Damage for @",
   "+# % chance for @ to inflict Trauma",
-], ({fact},[rate,chance])=>{
-  fact('추가 외상 대미지',rate);
-  fact('외상 확률 증가',chance);
-}, "외상 대미지와 발동 순서 미지원");
+], ({mechanic},[rate,chance])=>{
+  mechanic('trauma-more',rate,'추가 외상 대미지');
+  mechanic('trauma-chance',chance,'외상 확률 증가');
+});
 
 rule("Summon_Machine_Guard_Pummel_Magnificent", [
   "+# % additional damage for the Overpower of Minions summoned by @",
@@ -1958,9 +2055,13 @@ rule("Fragile_Resurrection", [
 
 rule("Chain_Lightning_Merge_Noble", [
   "Multiple Chain Lightnings released by @ can target the same enemy, but will prioritize different enemies. The Shotgun Effect falloff coefficient of @ is # %",
-], ({fact,input,block},[falloff])=>{
+], ({fact,input,mechanic},[falloff])=>{
   fact('샷건 감쇠 계수',falloff);
-  if(input('같은 대상에 닿은 추가 번개 사슬 수')>0)block('번개 사슬이 겹칠 때의 개별 감쇠 순서는 미지원입니다.');
+  const count=input('시전당 같은 대상에 닿은 추가 번개 사슬 수 (점프 제외, 실측)');
+  if(count>0){
+    mechanic('merge-chains',count,'동일 대상 추가 사슬','개');
+    mechanic('merge-falloff',falloff,'추가 사슬 감쇠');
+  }
 });
 
 rule("Psionic_Missile_Emission_Noble", [
@@ -2041,8 +2142,18 @@ rule("Shadow_Swamp_Splatter_Magnificent", [
 
 rule("Icebound_Beam_Chilling_Spike_Noble", [
   "At max channeled stacks, generates # additional large Icy Blade Projectiles that always Penetrate and deal #% of Base Icy Blade Projectile Damage",
-], ({flag,fact,block},[count,coefficient])=>{
-  if(flag('추가 대형 투사체가 대상에 적중'))block('대형 투사체와 기존 광선의 중복 적중은 미지원입니다.');
+], ({flag,fact,input,state,mechanic,block},[count,coefficient])=>{
+  if(flag('추가 대형 투사체가 대상에 적중')===1){
+    const big=input('최대 중첩 한 번에 닿는 대형 고드름 수',count);
+    const small=input('함께 닿는 기본 고드름 수',2);
+    if(big===0)block('대형 고드름이 닿으면 1개 이상 입력하세요.',1);
+    const first=small>0?state('먼저 닿은 고드름',['기본','대형','확인하지 못함']):1;
+    if(first===2)block(UNVERIFIED_SUPPORT+'기본·대형 고드름의 첫 적중이 불명확합니다.');
+    mechanic('chilling-large',big,'대형 고드름 적중','개');
+    mechanic('chilling-small',small,'기본 고드름 적중','개');
+    mechanic('chilling-first',first,'첫 적중이 대형 고드름','');
+    mechanic('chilling-coefficient',coefficient,'대형 고드름의 기본 대미지');
+  }
   fact('최대 중첩에서 생성되는 투사체',count,'개');
   fact('개별 투사체 기본 대미지 비율',coefficient);
 });
@@ -2190,10 +2301,19 @@ rule("Summon_Fire_Magus_Aflame_Magnificent", [
   "When a Minion summoned by @ casts an Enhanced Skill, +# % chance to trigger double casting, which makes the skill generate # consecutive explosions",
   "When triggering double casting, +# % chance to trigger triple casting",
   "When a Minion summoned by @ triggers double casting, the skill +# % base radius for each casting",
-], ({input,fact,block},[doubleChance,doubleCount,tripleChance,radius])=>{
+], ({input,fact,block,mechanic,percent,flag},[doubleChance,doubleCount,tripleChance,radius])=>{
   fact('이중 발동 후 삼중 발동까지 이어질 확률',doubleChance*tripleChance/100);
-  const casts=input('이중 시전 중 시전 횟수',doubleCount);
-  if(casts>0)block('강화 스킬 이중 시전의 개별 폭발 계산은 미지원입니다.');
+  const casts=input('이중 시전 시 닿는 폭발 수 (강화 스킬 미사용 시 0)',doubleCount);
+  if(casts>0){
+    const triple=input('삼중 시전 시 닿는 폭발 수',3);
+    const rate=percent('한 마리당 강화 스킬 시전 횟수 (초당, 재시전 제외)',1000);
+    if(rate===0)block('강화 스킬을 사용하는 횟수를 입력하세요.',2);
+    const recent=flag('강화 스킬이 최근 크리티컬 적중');
+    const p=doubleChance/100,q=tripleChance/100;
+    mechanic('fire-enhanced-rate',rate,'초당 강화 스킬 시전','회');
+    mechanic('fire-enhanced-hits',(1-p)+p*((1-q)*casts+q*triple),'강화 스킬 시전당 평균 폭발 적중','회');
+    mechanic('fire-enhanced-recent',recent,'최근 강화 스킬 크리티컬','');
+  }
   fact('이중 시전 시 폭발 기본 반경 증가',radius*casts);
 });
 
@@ -2245,9 +2365,16 @@ rule("Groundshaker_Cripple_Noble", [
 rule("Groundshaker_Epicenter_Magnificent", [
   "When the fissure created by @ spreads, knocks back enemies hit toward the center of the fissure by # m",
   "@ deals up to +# % additional damage to enemies at the Center",
-], ({fact,flag,effect,block},[distance,cap])=>{
-  if(flag('대상이 최대 배율인 중심부에 있음'))effect(cap);
-  else block('중심부 이외의 거리별 배율은 미지원입니다.');
+], ({fact,flag,effect,block,state,percent},[distance,cap])=>{
+  const center=flag('대상이 최대 배율인 중심부에 있음');
+  if(center===1)effect(cap);
+  if(center===0){
+    // Attribute 5901 identifies the cap, not a distance interpolation.
+    const known=state('중심부 밖에서의 보너스',['적용 없음','실제 수치 확인','확인하지 못함']);
+    if(known===0)effect(0);
+    if(known===1)effect(percent('확인한 추가 대미지 (%)',cap));
+    if(known===2)block(UNVERIFIED_SUPPORT+'중심부 이외의 거리별 배율 미확인');
+  }
   fact('넉백 거리',distance,'m');
 });
 
@@ -2293,9 +2420,13 @@ rule("Synthetic_Troop_Force_Field_Magnificent",[
 
 rule("Passivation", [
   "@ deals more damage to enemies with more Life, up to +# % additional Erosion Damage",
-], ({flag,effect,block},[cap])=>{
-  if(flag('대상 HP에 따른 최대 배율 적용'))effect(cap,'supported-skill-erosion-damage');
-  else block('최대 배율 미만의 대상 HP별 부식 대미지 보간은 미지원입니다.');
+], ({flag,effect,percent,mechanic},[cap])=>{
+  // 201178 / 632 transfers each point of enemy Life percentage to
+  // 54021 (more Erosion Damage) at P1/100. No Wilt is produced.
+  const full=flag('대상 HP에 따른 최대 배율 적용');
+  const hp=full===0?percent('적중 직전 대상의 남은 HP (%)',100):full*100;
+  effect(cap*hp/100,'supported-skill-erosion-damage');
+  mechanic('passivation',1,'몰락 부여 불가','');
 });
 
 rule("Thunder_Spike_Rumbling_Thunder_Noble", [
@@ -2312,10 +2443,21 @@ rule("Summon_Machine_Guard_Dead_Silence_Noble", [
   "When a Minion summoned by @ activates Self-Destruct Protocol , it no longer charges",
   "+# % additional Skill Area for the Self-Destruct Protocol activated by Minions summoned by @",
   "+# % additional damage dealt to enemies in the center of Self-Destruct Protocol activated by Minions summoned by @",
-], ({flag,fact,block},[area,rate])=>{
+], ({flag,fact,block,mechanic,percent,state},[area,rate])=>{
   fact('자폭 추가 범위',area);
-  fact('자폭 추가 대미지',rate*flag('폭발 중심의 적'));
-  if(flag('자폭 프로토콜 발동')===1)block('자폭과 기본 공격 분리 계산 미지원');
+  const center=flag('폭발 중심의 적');
+  if(flag('자폭 프로토콜 발동')===1){
+    const per=percent('한 마리당 자폭 횟수 (활동 중 초당)',1);
+    if(per===0)block('한 마리당 자폭 횟수를 입력하세요.',2);
+    let bonus=rate*center;
+    if(center===0){
+      const known=state('중심부 밖에서의 보너스',['적용 없음','실제 수치 확인','확인하지 못함']);
+      if(known===1)bonus=percent('확인한 자폭 추가 대미지 (%)',rate);
+      if(known===2)block(UNVERIFIED_SUPPORT+'중심부 밖의 자폭 거리별 배율 미확인');
+    }
+    mechanic('guard-destruct',per,'한 마리당 초당 자폭','회');
+    mechanic('guard-center',bonus,'자폭 추가 대미지');
+  }else fact('자폭 추가 대미지',rate*center);
 });
 
 rule("Summon_Machine_Guard_Iron_Fist_Magnificent", [
@@ -2472,10 +2614,14 @@ rule("Turmoil_Burst", [
   "+# % Turmoil Effect for each stack of Spell Burst consumed recently",
   "+# % Turmoil Radius for each stack of Spell Burst consumed recently",
   "Max stacks: #",
-], ({input,fact,block,mechanic},[interval,rate,radius,max])=>{
-  const n=input('최근 소모한 매직 버스트 중첩',max);
+], ({input,fact,flag,mechanic},[interval,rate,radius,max])=>{
+  const n=input('약화에 적용된 매직 버스트 중첩 (미적용 시 0)',max);
   mechanic('turmoil-interval',interval,'재발동 간격','초');
-  if(n>0)block('매직 버스트 발동 대상과 간격 미지원');
+  if(n>0){
+    // 11920 is the skill-specific debuff. 11921 changes its effect.
+    const on=flag('매직 버스트 적중으로 대상에게 6초 약화 적용 중');
+    mechanic('turmoil-taken',on*17*(1+n*rate/100),'이 스킬로 받는 추가 대미지');
+  }
   fact('효과 증가',n*rate);
   fact('반경 증가',n*radius);
 });
@@ -2733,9 +2879,14 @@ rule("Serpent_Beam_Barrage_Magnificent", [
 
 rule("Flame_Slash_Immediate_Threat_Magnificent", [
   "@ deals more damage to enemies that are closer within # m, dealing up to +# % additional damage to enemies within # m",
-], ({fact,state,effect,block},[max,rate,threshold])=>{
+], ({fact,state,effect,percent,block},[max,rate,threshold])=>{
   const distance=state('적중 대상과의 거리',[threshold+'m 이내',threshold+'m 초과 '+max+'m 미만',max+'m 이상']);
-  if(distance===1)block('중간 거리의 정확한 증가 곡선 미지원');
+  if(distance===1){
+    const meters=percent('적중 시 적과의 거리 (m)',max);
+    if(meters<=threshold||meters>=max)block(threshold+'m 초과 '+max+'m 미만의 거리를 입력하세요.',1);
+    // SS14 affix 754814272, action 136. Start at the edge, cap at the inner radius.
+    else effect(rate*(max-meters)/(max-threshold));
+  }
   if(distance===0)effect(rate);
   fact(threshold+'m 이내 최대 추가 대미지',rate);
 });
@@ -2795,17 +2946,29 @@ rule("Magic_Dash", [
 
 rule("Scattershot_Beam", [
   "+# additional Beams for the supported Beam Skill",
-], ({mechanic,input,block},[n])=>{
-  if(input('같은 대상에 닿는 추가 광선 수',n)>0)block('추가 광선이 겹치면 지속 대미지 중첩 계산은 미지원입니다.');
+], (api,[n])=>{
+  const {mechanic,input}=api;
+  if(input('같은 대상에 닿는 추가 광선 수',n)>0)confirmBeamOverlap(api);
   mechanic('wilting-extra-beam',n,'추가 광선 수','개');
 });
 
 rule("Refracted_Prism", [
   "+# additional refractions for the supported Beam Skill",
-], ({mechanic,input,block},[n])=>{
-  if(input('같은 대상에 닿는 추가 굴절 수',n)>0)block('굴절된 광선이 다시 적중하는 경우는 미지원입니다.');
+], (api,[n])=>{
+  const {mechanic,input}=api;
+  if(input('같은 대상에 닿는 추가 굴절 수',n)>0)confirmBeamOverlap(api);
   mechanic('refractions',n,'추가 굴절 횟수','회');
 });
+
+function confirmBeamOverlap({state,build,rowIndex,block,mechanic}){
+  if(build?.skills?.active?.[rowIndex]?.skillId!=='skills-tlidb-com-cn-wilting-beam'){
+    block(UNVERIFIED_SUPPORT+'이 광선의 재적중 감쇠 미확인');
+    return;
+  }
+  const single=state('겹친 시간의 지속 대미지',['한 번만 적용된 유지율 입력','중첩 또는 확인하지 못함']);
+  if(single===1)block(UNVERIFIED_SUPPORT+'여러 광선의 지속 대미지 중첩 미확인');
+  if(single===0)mechanic('wilting-shared-dot',1,'같은 대상의 지속 대미지','회');
+}
 
 rule("Melee_Knockback", [
   "+# % Knockback distance for @",
@@ -2891,9 +3054,10 @@ rule("Sentry_Modification", [
 
 rule("Improved_Corrosion", [
   "# % chance for @ to inflict # additional stacks of Wilt",
-], ({fact},[rate,n])=>{
-  fact('몰락 '+n+'회 부여 확률',rate);
-}, "몰락 적용과 지속 대미지 계산 미지원");
+], ({mechanic},[rate,n])=>{
+  mechanic('wilt-extra-chance',rate,'몰락 '+n+'회 추가 부여 확률');
+  mechanic('wilt-extra-stacks',n,'추가 몰락','중첩');
+});
 
 rule("Blizzard_Hail_Magnificent", [
   "+# total waves for @",
@@ -2986,7 +3150,7 @@ rule("Hammer_of_Ash_Quickfire_Noble", [
 ], ({flag,fact,block},[rate])=>{
   const speed=rate*flag('적이 연소 영역 위에 있음');
   fact('점화 가속',speed);
-  if(flag('대상이 점화 상태')&&speed)block('점화의 실제 지속 시간 계산 미지원');
+  if(flag('대상이 점화 상태')&&speed)block(UNVERIFIED_SUPPORT+'연소 지면의 점화 적용 속도를 지속 시간과 초당 대미지로 환산하는 공식 미확인');
 });
 
 rule("Burning_Shot_Combustion_Magnificent", [
@@ -3013,12 +3177,17 @@ rule("Emergency_restoration", [
 
 rule("Enhanced_Ailment", [
   "+# % chance for @ to inflict Damaging Ailments",
-], ({mechanic,state,block,build},[rate])=>{
-  const scope=state('대미지형 상태 이상 구성',['기본 대미지 없음','주력 점화만 적용','그 외 (미지원)']);
+], (api,[rate])=>{
+  const {mechanic,state,block,build}=api;
+  const scope=state('대미지형 상태 이상 구성',['기본 대미지 없음','주력 점화만 적용','상태 이상 선택']);
   const ignite=theaCombatEnabled(build)&&build.ss14Inputs.theaEvents.igniteEnabled===1;
-  if(scope===2)block('다른 대미지형 상태 이상과의 확률 결합 미지원');
-  if(scope===1&&!ignite)block('전투 조건에서 점화 계산을 켜세요.');
-  if(scope===0&&ignite)block('점화 계산 중에는 주력 점화만 적용을 선택하세요.');
+  if(scope===2){
+    const selected=state('적용한 상태 이상',['외상','몰락','점화','외상·몰락','외상·점화','몰락·점화','외상·몰락·점화']);
+    const mask=[1,2,4,3,5,6,7][selected];
+    for(const [bit,kind,pos] of [[1,'trauma',2],[2,'wilt',5],[4,'ignite',8]])if(mask&bit)readStatus(api,kind,pos);
+  }
+  if(scope===1&&!ignite)readStatus(api,'ignite',1);
+  if(scope!==1&&ignite)block('점화 계산 중에는 주력 점화만 적용을 선택하세요.',0);
   mechanic('damaging-ailment-chance',rate,'대미지형 상태 이상 확률 증가');
 });
 
@@ -3131,9 +3300,16 @@ rule("Summon_Grim_Phantom_Undercurrent_Noble", [
 
 rule("Serpent_Beam_Torrent_Noble", [
   "-# % additional Hit Damage for the Combo Finisher of @",
-], ({mechanic,flag,block},[loss])=>{
+], ({mechanic,flag,block,percent,state},[loss])=>{
   mechanic('finisher-hit-more',-loss,'콤보 피니시 추가 적중 대미지');
-  if(flag('이번 피니시로 매직 버스트 발동'))block('피니시의 매직 버스트 중첩 소모와 재시전 순서 미지원');
+  if(flag('이번 피니시로 매직 버스트 발동')===1){
+    const n=percent('피니시로 매직 버스트를 발동한 횟수 (초당)',1000);
+    if(n===0)block('피니시로 발동한 매직 버스트 횟수를 입력하세요.',1);
+    const points=state('재시전된 피니시의 콤보 포인트 보너스',['미적용 확인','동일하게 적용 확인','확인하지 못함']);
+    if(points===2)block(UNVERIFIED_SUPPORT+'재시전 피니시의 콤보 포인트 계승 여부 미확인');
+    mechanic('serpent-burst',n,'초당 매직 버스트 발동','회');
+    mechanic('serpent-inherit',points,'재시전 시 콤보 포인트 적용','');
+  }
 });
 
 rule("Flame_Jet_Furnace_Noble", [

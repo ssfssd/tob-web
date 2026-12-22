@@ -13,6 +13,7 @@ import { seasonSupportKoreanCard } from './seasonSupport.js';
 import { normalizeBuild } from './engine.js';
 import { effectSourceLabel, excludedSeasonHitRoutes } from './seasonEffectSources.js';
 import { seasonSkillCalculationLevel, seasonSkillSlotCalculation } from './seasonSkillLevels.js';
+import { seasonMinionProfile } from './seasonMinions.js';
 import { seasonWeaponProfile, WEAPON_PHYSICAL_BASE_UNVERIFIED } from './seasonWeaponProfile.js';
 import { DUAL_WIELD_ATTACK_SOURCE } from './seasonWeaponInputs.js';
 import { seasonWeaponRestrictionIssue } from './seasonWeaponRestrictions.js';
@@ -223,7 +224,7 @@ function effectConditionFields(s, hasEffectOverrides) {
 
 function skillConditionKeys(s, index, id) {
   if(seasonSkillSlotCalculation(s.report,index)?.mechanics?.some(m=>m.utility==='thunderlight'))return ['thunderArea'];
-  if (index >= 5 || !s.report.coupledSkills.rows.some(row => row.rowIndex === index && row.id === id)) return [];
+  if ((index >= 5 && !seasonMinionProfile(id)) || !s.report.coupledSkills.rows.some(row => row.rowIndex === index && row.id === id)) return [];
   const entry = seasonSkillSlotCalculation(s.report,index);
   if (!entry || entry.mechanics?.some(m => m.kind === 'utility-skill')) return [];
   return seasonDpsSkillFieldKeys(entry,id,s.document.targetBuild).filter(key => SEASON_DPS_SKILL_FIELDS[key]);
@@ -320,7 +321,7 @@ export function renderResultConditions(s) {
       ${slots.map(({rowIndex,itemId,overlap,fixed})=>renderSeasonDpsField(`${rowIndex}:reapingOverlap`,{...SEASON_DPS_SKILL_FIELDS.reapingOverlap,
         label:`${rowIndex+1}번 칸 · ${SS14_CARDS.records[itemId]?.name??name} 수확 시 적용 비율 (%)`},overlap??'','수확 배정',{fixedValue:fixed?'100% 자동':undefined})).join('')}</fieldset>`;
   }).join('');
-  const skillFields = seasonDpsInputRows(s.report).filter(row => row.rowIndex < 5).map(row => {
+  const skillFields = seasonDpsInputRows(s.report).map(row => {
     const component = s.report.components.find(c => c.category === 'skills' && c.id === row.id);
     const keys = skillConditionKeys(s,row.rowIndex,row.id).filter(key=>!(key==='useShare'&&showShares)
       &&!(key==='dotWindows'&&groupedWindowRows.has(row.rowIndex))&&!sharedDots.some(group=>
@@ -335,7 +336,8 @@ export function renderResultConditions(s) {
     if (!keys.length&&!observedCosts) return '';
     const minionMaximum = dpsRow?.minionMaximum;
     const sharedCommand = s.report.fullDps.observedCommandRow === row.rowIndex;
-    return `<details data-role="dock-skill-conditions-${row.rowIndex}"><summary>${row.rowIndex === 0 ? '주력' : '액티브 ' + (row.rowIndex+1)} · ${esc(component.name)}</summary>
+    const slotName=row.rowIndex===0?'주력':row.rowIndex<5?'액티브 '+(row.rowIndex+1):'패시브 '+(row.rowIndex-4);
+    return `<details data-role="dock-skill-conditions-${row.rowIndex}"><summary>${slotName} · ${esc(component.name)}</summary>
       ${keys.map(key=>renderSeasonDpsField(`${row.rowIndex}:${key}`, seasonDpsSkillFieldDefinition(row.id,key,row.terraChargeMaximum),
         key==='moonBaseManaCost'&&dpsRow?.moonCostStale?'':inputs.dps?.skills?.[row.rowIndex]?.[key], '조건 탭',
         {minionMaximum,sharedCommand,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})).join('')}

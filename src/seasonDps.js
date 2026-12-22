@@ -1,9 +1,12 @@
 import {FLAME_FOCUS_ID,flameFields,flameFieldKeys,flameBalance} from './seasonFlameFocus.js';
 import { SS14_DPS_RULES } from "./data/ss14DpsRules.generated.js";
-import { statusDamage,settledDamage } from './seasonStatusDamage.js';
+import { statusDamageList,settledDamage } from './seasonStatusDamage.js';
+import { applyMagusHarvest } from './seasonSupportSummons.js';
+import { supportRateIssue } from './seasonCalculationIssues.js';
+import { SS14_EXTENSION_NATIVE } from './data/ss14ExtensionNative.generated.js';
 import { attackCycle } from './seasonAttackCycles.js';
 import { cardHelp } from './seasonLinkedHelp.js';
-import { comboCycle,groupDamage,resolveChannelGroup,resolveImpactGroup } from './seasonImpactGroups.js';
+import { comboCycle,groupDamage,linkedContactWeight,resolveChannelGroup,resolveImpactGroup } from './seasonImpactGroups.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
@@ -44,7 +47,7 @@ export const SEASON_DPS_PARTS = [
   ['manualDps', '일반 시전'], ['spellBurstDps', '매직 버스트'], ['repeatDps', '추가 발동'],
   ['heroDps', '히어로 발동'], ['netherDps', '명왕 발동'], ['dotDps', '지속'],
   ['permafrostDps', '동토 지속 대미지'], ['reapingDps', '수확'], ['minionDps', '소환체'],
-  ['flameExplosionDps','화염의 주입 폭발'], ['markDps','표식 폭파'], ['statusDps','점화·몰락'], ['burnBlastDps','점화 폭발'], ['settledDps','악화 정산'], ['omenDps', '오멘'], ['playerDeteriorationDps', '악화'],
+  ['flameExplosionDps','화염의 주입 폭발'], ['markDps','표식 폭파'], ['statusDps','점화·몰락·외상'], ['burnBlastDps','점화 폭발'], ['settledDps','악화 정산'], ['omenDps', '오멘'], ['playerDeteriorationDps', '악화'],
 ];
 
 export function seasonDamageComposition(report) {
@@ -350,6 +353,8 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
     const owner = seasonObservedCommandSlot(build);
     const fields = module ? seasonModuleFieldKeys(module, slots?.[index]?.modularization?.moduleOptionIds, build, build?.ss14Inputs?.dps?.skills?.[index])
       : ["useShare", "hitChance", ...seasonMinionFieldKeys(minion)].filter(key=>key!=="command" || owner<0 || index===owner);
+    // Passive summons do not participate in the active cast-time budget.
+    if (minion && index >= 5) return fields.filter(key=>key!=='useShare');
     if (build?.ss14Inputs?.dps?.skills?.[index]?.useShare > 0) fields.push('summonCastRate');
     return module && owner>=0 && index===owner ? [...fields,"command"] : fields;
   }
@@ -878,6 +883,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
   // The debuff belongs to the selected target. Apply it to all matching
   // damage pools once, not just the skill that inflicted it.
   const debuffs=new Set();
+  const infiltrations=new Map();
   let orbResistance=0,addedAffliction=0,shadowTaken=0,profane;
   const profaneSource=cardHelp(10000109);
   for(const component of report.components.filter(c=>c.category==='supports')){
@@ -885,6 +891,12 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       if(link.blockers.length)continue;
       const mechanics=link.mechanics??[];
       for(const m of mechanics){
+        if(m.kind.startsWith('infiltration-')){
+          const type=m.kind.slice('infiltration-'.length);
+          const previous=infiltrations.get(type);
+          if(previous&&previous.value!==m.value)blockers.push('같은 원소의 침투 효과가 서로 다른 시점에 적용되는 순서 미지원');
+          infiltrations.set(type,m);
+        }
         if(m.kind==='jet-taken'&&m.value)effects.push({...m,stat:'fire_damage_taken',operation:'more'});
         if(m.kind==='orb-resist'&&m.value){
           if(orbResistance)blockers.push('서로 다른 침식 오브의 저항 감소 중첩 기준 미확인');
@@ -921,6 +933,21 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         effects.push({...m,stat,value,operation:'more',unit:'percent',receipt:link.receipt});
       }
     }
+  }
+  // Infiltration is one target debuff per element. A Protocol or Hero buff
+  // may already have supplied its base; strengthen that entry in this copy.
+  for(const [type,source] of infiltrations){
+    const identity=type+'-infiltration';
+    const base=SS14_EXTENSION_NATIVE.infiltration[type]?.moreTaken;
+    const found=effects.filter(e=>e.buffIdentity===identity);
+    if(!finite(base)||found.length>1||found.some(e=>e.operation!=='more'||e.value!==base)||combat){
+      blockers.push('침투의 중첩 또는 시간별 갱신 계산 미지원');
+      continue;
+    }
+    const effect={...(found[0]??source),stat:type+'_damage_taken',operation:'more',unit:'percent',
+      buffIdentity:identity,value:base*(1+source.value/100)};
+    if(found.length)effects[effects.indexOf(found[0])]=effect;
+    else effects.push(effect);
   }
   const reapedTargets=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
     .filter(link=>!link.blockers.length).flatMap(link=>link.mechanics??[])
@@ -988,7 +1015,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const deployment=attached.find(m=>m.kind==='sentry-trigger');
     if(deployment&&deployment.deploymentDelta+1+(attached.some(m=>m.kind==='sentry-frequency')?1:0)<1)
       blockers.push('보초병 동시 설치 수가 1기 미만입니다.');
-    if(deployment&&deployment.value>1/3+1e-8)blockers.push('번개의 속박 기본 쿨타임을 넘는 발동은 미지원입니다.');
+    if(deployment&&deployment.value>1/3+1e-8)blockers.push(supportRateIssue('sentry',1/3));
     if(sentry.bindingChanged||!state||state.itemId!==sentry.itemId||state.sourcePageSha256!==sentry.receipt?.sourcePageSha256||![0,1].includes(state.thunderArea))
       blockers.push('번개의 속박 영역 버프 적용 여부를 선택하세요.');
     else if(state.thunderArea===1)thunderLucky=true;
@@ -1053,7 +1080,11 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(linkedMechanics.some(m=>m.kind==='spike-numbed')&&report.components.filter(c=>c.category==='supports')
       .flatMap(c=>c.calculations??[]).flatMap(c=>c.mechanics??[]).filter(m=>m.kind==='spike-numbed').length>1)
       reasons.push('동일한 크리티컬 마취 버프의 중복 적용 미지원');
-    const localTaken=linkedMechanics.find(m=>m.kind==='local-damage-taken')?.value??0;
+    const turmoil=linkedMechanics.find(m=>m.kind==='turmoil-taken');
+    const ablaze=linkedMechanics.find(m=>m.kind==='ablaze-other-fire')?.value??0;
+    const ablazeFactor=type=>type==='fire'?1+ablaze/100:1;
+    const localTaken=linkedMechanics.filter(m=>['local-damage-taken','turmoil-taken'].includes(m.kind))
+      .reduce((n,m)=>n*(1+m.value/100),1)*100-100;
     if(localTaken&&effects.some(e=>e.stat?.endsWith('damage_taken')&&e.operation==='add_percent'))
       reasons.push('받는 대미지 증가 효과를 다른 증가 효과와 합산하는 방식은 미지원입니다.');
     const activationBonus=linkedMechanics.find(m=>m.kind==='burst-activation-hit');
@@ -1115,7 +1146,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const phaseRoute=entry?.mechanics?.some(m=>m.field==='hitPhase');
     if(record?.sourceRecordKey==='Focused_Shot'&&b?.shotFervor>=10&&b.distantShot===0)
       reasons.push('최대 배율에 이르기 전의 거리별 전의 보너스는 미지원입니다.');
-    const channelGroup=linkedMechanics.some(m=>m.kind==='immolate-max'||m.kind==='ring-blade');
+    const channelGroup=linkedMechanics.some(m=>m.kind==='immolate-max'||m.kind==='ring-blade'||m.kind==='chilling-large');
     if(phaseRoute&&!channelGroup&&!blockedAtSupport&&b?.hitPhase===2)reasons.push('본타·후속타의 중복 적중과 감쇠 순서는 미지원입니다.');
     if(record?.sourceRecordKey==='Frost_Spike'&&b?.spikeContact===1)reasons.push('찌르기와 얼음 칼날의 중복 적중 순서는 미지원입니다.');
     if(phaseRoute&&b?.hitPhase===1&&direct.addedDamageSources?.length)
@@ -1135,8 +1166,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       const result = module
         ? calculateSeasonModule(build, report, { ...entry, rowIndex: direct.rowIndex, level: entry?.level ?? build.skills.active[direct.rowIndex].level }, module, effects, validValue, SEASON_DPS_ENEMY_FIELDS, syntheticTroopMapCap, sharedCommand)
         : calculateSeasonMinion(build, report, entry, minion, effects, validValue, SEASON_DPS_ENEMY_FIELDS, syntheticTroopMapCap, sharedCommand);
-      if (!validValue(SEASON_DPS_SKILL_FIELDS.useShare, b?.useShare)) result.blockers.push("소환 스킬 시전 시간 배분을 입력하세요.");
       if (direct.rowIndex < 5) {
+        if (!validValue(SEASON_DPS_SKILL_FIELDS.useShare, b?.useShare)) result.blockers.push("소환 스킬 시전 시간 배분을 입력하세요.");
         const cost = castCostVerified ? manualSkillCost(build, report, entry, direct.rowIndex, record?.tags ?? [], effects) : null;
         result.manaPerUse = round(cost?.mana);
         result.lifePerUse = round(cost?.life);
@@ -1244,8 +1275,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const hitPools = (basis?.pools ?? []).filter(p=>p.max>0);
     const dotPools = (basis?.dotPools ?? []).filter(p=>p.max>0);
     const types = new Set([...hitPools,...(dotDisabled?[]:dotPools),...(frostActive?frost.dotPools??[]:[])].map(p=>p.type));
-    if(linkedMechanics.some(m=>m.kind==='ailment-wilt'))types.add('erosion');
-    if(linkedMechanics.some(m=>m.kind==='ailment-ignite'))types.add('fire');
+    if(linkedMechanics.some(m=>m.kind==='ailment-wilt'||m.kind==='observed-base-wilt'))types.add('erosion');
+    if(linkedMechanics.some(m=>m.kind==='ailment-ignite'||m.kind==='observed-base-ignite'))types.add('fire');
     for (const key of [...(hasHit ? ["armor"] : []), ...[...types].filter(t => t !== "physical" && (t!=='erosion'||!finite(fixedErosion)))])
       if (!validValue(SEASON_DPS_ENEMY_FIELDS[key], input?.enemy?.[key])) reasons.push(`${SEASON_DPS_ENEMY_FIELDS[key]?.label ?? key} 미입력`);
     if (iceRing && !validValue(SEASON_DPS_SKILL_FIELDS.repeatHits, b?.repeatHits)) reasons.push("아이스링 처치 재발동의 대상 적중 횟수를 확인하세요. 단일 보스에서 재발동이 없으면 0입니다.");
@@ -1305,6 +1336,19 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       && !tags.some(t => ["Summon", "Sentry", "Channeled", "Channel", "Trigger", "Combo"].includes(t)) && !(entry?.values?.cooldown > 0);
     const possibleManualRate = basis?.rate * (b?.useShare / 100);
     let manualRate = possibleManualRate;
+    const refreshed=linkedMechanics.find(m=>m.kind==='frigid-rate');
+    if(refreshed){
+      const castTime=basis?.cadenceTrace?.find(e=>e.stat==='cast-time')?.actionTime;
+      const resets=linkedMechanics.find(m=>m.kind==='frigid-reset-limit')?.value;
+      if(!(castTime>0)||!(resets>0)||combat||automaticCycle||core
+        ||report.coupledSkills.rows.some(r=>r.rowIndex!==direct.rowIndex&&SS14_CARDS_EN.records[r.id]?.tags?.includes('Mobility')))
+        reasons.push('다른 이동 스킬과 공유하는 쿨타임 또는 복합 시전 순서 미지원');
+      else{
+        const limit=Math.min(1/castTime,basis.rate+resets)*b?.useShare/100;
+        if(refreshed.value>limit+1e-8)reasons.push(supportRateIssue('frigid',limit));
+        manualRate=refreshed.value;
+      }
+    }
     const rainfall=linkedMechanics.find(m=>m.kind==='rain-channel');
     if(rainfall)manualRate=rainfall.value*b?.useShare/100;
     const volleys=linkedMechanics.find(m=>m.kind==='split-volleys');
@@ -1411,7 +1455,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       const resistance=resistanceBreakdown(p.type);
       const resistanceMultiplier = resistance ? 1-resistance.effective/100 : 1;
       const typeTaken = effects.filter(e => isSeasonTargetDamageTaken(e.stat, p.type)).reduce((n, e) => n * (1 + e.value / 100),
-        profaneMult(p.type)*(p.type==='erosion'?1+shadowTaken/100:1));
+        profaneMult(p.type)*ablazeFactor(p.type)*(p.type==='erosion'?1+shadowTaken/100:1));
       const numbed = p.type === "lightning" ? 1 + (combatState.numbedEffect ?? 0) / 100 : 1;
       return { ...p, armorMultiplier, resistanceMultiplier, receivedMultiplier: typeTaken * numbed,
         ...(!report.beforeDefense&&{defense:{armor,armorReduction,armorPenetration,projectilePen,resistance}}),
@@ -1455,7 +1499,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       reasons.push('해당 스킬의 콤보 시작기와 피니시 계산 미지원');
     if(combo)manualRate*=3/combo.duration;
     const ordinaryRate = Math.max(0,manualRate-burstActivationRate);
-    const burstRate = burstActivationRate+burstExtraRate;
+    let burstRate = burstActivationRate+burstExtraRate;
     let waxWeaponShares;
     if (waxAndWane && burstActivationRate>0 && weaponHands?.length===2) {
       const [main,off] = weaponHands;
@@ -1525,6 +1569,32 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         if(ordinaryRate>0)reasons.push('자동 발동하는 번개의 주입은 직접 시전 시간 배분을 0%로 선택하세요.');
       }else if(!blockedAtSupport&&targetRate>0&&!(ordinaryRate>0))reasons.push('공격 횟수에 맞춰 시전 시간 배분을 선택하세요.');
     }
+    if(!blockedAtSupport)targetRate*=linkedContactWeight({record,links:linkedMechanics,hitChance,reasons,
+      compound:combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||sequence||strikes||heroMechanics.some(m=>m.kind==='nether-core-trigger'),
+      projectileBonus:direct.trace?.some(e=>/projectile/u.test(e.stat))});
+    const serpent=linkedMechanics.find(m=>m.kind==='serpent-burst');
+    if(serpent&&!blockedAtSupport){
+      // The initial finisher is already in the ordinary three-cast cycle.
+      // 1001020222 includes that cast in burst-only hit bonuses. Auto casts
+      // do not create more starters and consume no additional cast time.
+      const limit=Math.min(ordinaryRate/3,burstSpeed*burstMore/2);
+      const inherit=linkedMechanics.find(m=>m.kind==='serpent-inherit')?.value;
+      if(!(maxBurst>0))reasons.push('매직 버스트 최대 중첩이 있어야 피니시로 발동할 수 있습니다.');
+      else if(serpent.value>limit+1e-8)reasons.push(supportRateIssue('serpent',limit));
+      else if(record?.sourceRecordKey!=='Serpent_Beam'||!combo||![0,1].includes(inherit)
+        ||linkedMechanics.some(m=>m.kind==='finisher-recast'&&m.value>0)||activationBonus||waxAndWane||burstRate>0)
+        reasons.push('추가 콤보 피니시와 매직 버스트의 발동 순서 미지원');
+      else{
+        burstUsers++;
+        const recast=inherit?combo.finisher:combo.withoutPoints;
+        // Keep the cast counters separate from the damage-weighted rate.
+        // Move the activating finisher out of manual DPS exactly once.
+        burstActivationRate=serpent.value;
+        burstExtraRate=serpent.value*maxBurst;
+        targetRate-=burstActivationRate*combo.finisher;
+        burstRate=burstActivationRate*combo.finisher+burstExtraRate*recast;
+      }
+    }
     if(volley){
       if(combat||sequence||burstRate||heroRate||observedHits)reasons.push('후속 투사체와 복합 발동이 겹치는 순서는 미지원입니다.');
       targetRate*=groupDamage(b.overlappingShots,record.sourceRecordKey==='Chromatic_Shot'?80:60,hitChance,reasons);
@@ -1581,8 +1651,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       if(b?.gravelForm===1)targetRate*=.5;
     }else if(linkedMechanics.some(m=>m.kind==='split-proc-chance'))reasons.push('이 스킬의 분열 후 적중 계수 미지원');
     if(record?.sourceRecordKey==='Frigid_Transmission'&&b?.frigidContact===1)reasons.push('출발지와 도착지 중복 적중의 감쇠 미지원');
-    if(linkedMechanics.some(m=>m.kind==='turmoil-interval')&&(burstRate>0||maxBurst>0||combat))
-      reasons.push('매직 버스트 발동 대상과 간격 미지원');
+    if(linkedMechanics.some(m=>m.kind==='turmoil-interval')){
+      if(combat||heroRate>0)reasons.push('매직 버스트 약화의 복합 발동 시각 미지원');
+      if(turmoil?.value>0&&!(burstRate>0&&hitChance>0))reasons.push('약화 적용에는 매직 버스트 중첩과 대상 적중이 필요합니다.');
+    }
     if(record?.sourceRecordKey==='Hounds_Fangs'){
       const window=linkedMechanics.find(m=>m.kind==='fang-window');
       const elite=linkedMechanics.find(m=>m.kind==='fang-elite');
@@ -1590,9 +1662,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       const impale=linkedMechanics.find(m=>m.kind==='fang-impale');
       if(volley){
         if(b?.fangForm!==0)reasons.push('연속 발사 시 작은 송곳니를 선택하세요.');
-        if(volley.value>1)reasons.push('연속 송곳니가 한 적에게 여러 번 맞을 때의 감쇠 미지원');
         if(impale&&volley.value>1)reasons.push('연속 발사 중 중첩이 변하는 순서 미지원');
-        targetRate*=volley.value;
+        if(volley.value===0)targetRate=0;
       }
       if(impale)targetRate*=b?.fangForm===1?1+.10*impale.value:1.08**impale.value;
       if(window&&window.value!==b?.fangForm)reasons.push('충전 전환 시간과 송곳니 형태가 일치하지 않습니다.');
@@ -1637,10 +1708,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       if(medium.manual===undefined&&ordinaryRate>0)
         reasons.push('촉발체만 사용할 때 직접 시전 시간 배분을 0%로 선택하세요.');
       if(medium.autoUse&&medium.value>basis?.rate+1e-8)
-        reasons.push('자동 사용 횟수가 현재 공격·시전 속도를 초과합니다.');
+        reasons.push(supportRateIssue('auto',basis.rate));
       if(medium.burst){
         if(!eligibleBurst||maxBurst<=0)reasons.push('매직 버스트가 가능한 스킬과 최대 중첩이 필요합니다.');
-        if(medium.value>burstSpeed*burstMore/2+1e-8)reasons.push('실제 발동 횟수가 매직 버스트 완충 속도를 초과합니다.');
+        if(medium.value>burstSpeed*burstMore/2+1e-8)reasons.push(supportRateIssue('burst',burstSpeed*burstMore/2));
         if(medium.value>0)burstUsers++;
       }
       targetRate*=1+(medium.manual??0)/100;
@@ -1652,13 +1723,15 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     // Violent Blast triggers once per original crit against this target. The
     // triggered cast can crit for damage but cannot produce another trigger.
     let blastRepeats=0;
+    const converge=linkedMechanics.find(m=>m.kind==='converge-explosions')?.value??0;
+    if(converge&&!(direct.blastHitChance>0))reasons.push('추가 폭발을 계산하려면 자체 크리티컬 재발동 보조와 적중률을 확인하세요.');
     if(direct.blastHitChance!==undefined){
       const critical=offense?.values.effectiveCriticalChance;
       if(direct.id!=='skills-tlidb-com-cn-fire-burst'||combat||timed||burstRate>0||heroRate>0||autoNetherBurst
         ||shotgun.hits!==1||observedHits||heroMechanics.some(m=>m.kind==='nether-core-trigger'))
         reasons.push('폭열과 다른 발동의 적중 순서 계산 미지원');
       else if(!finite(critical))reasons.push('폭열의 크리티컬 확률을 확인하세요.');
-      else blastRepeats=ordinaryRate*(hitChance/100)*(critical/100)*(direct.blastHitChance/100);
+      else blastRepeats=ordinaryRate*(hitChance/100)*(critical/100)*(direct.blastHitChance/100)*(1+converge);
     }
     const repeatDps = landedHit * (iceRing ? b?.repeatHits + cascadeHits : blastRepeats)+triggeredDps;
     const heroDps = hit * shotgun.multiplier * heroRate * burstHitMore;
@@ -1696,7 +1769,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         const taken = effects.filter(e => isSeasonTargetDamageTaken(e.stat, p.type)).reduce((n,e) => n * (1 + e.value / 100), 1);
         const part=(p.min + p.max) / 2 * taken * (resistance?1-resistance.effective/100:1)
           * (p.type === "lightning" ? 1 + (combatState.numbedEffect ?? 0) / 100 : 1);
-        return part * offense?.values.attributeMultiplier * afflictionMultiplier * receivedMore * profaneMult(p.type)*dotCrit;
+        return part * offense?.values.attributeMultiplier * afflictionMultiplier * receivedMore * profaneMult(p.type)*ablazeFactor(p.type)*dotCrit;
       };
       const mitigatePools=pools=>pools.map(pool=>({type:pool.type,active:mitigateDot(pool)}));
       const total=pools=>pools.reduce((sum,pool)=>sum+pool.active,0);
@@ -1766,7 +1839,17 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       const charged=linkedMechanics.find(m=>m.kind==='charged-fissure-rate')?.value??0;
       const chargedMore=linkedMechanics.find(m=>m.kind==='charged-fissure')?.value??0;
       const max = Math.min(manualRate,1/interval)*pulses;
-      if(charged>Math.min(manualRate,1/interval)+1e-8)reasons.push('추가 균열 적중이 시전·파괴 충전 횟수를 초과합니다.');
+      const spread=linkedMechanics.find(m=>m.kind==='spreading-fissure');
+      let spreadingWeight=0;
+      if(spread){
+        const limit=Math.min(manualRate,1/interval);
+        const penalty=linkedMechanics.find(m=>m.kind==='spreading-more');
+        if(!penalty||timedFissure(build)||alternating||combat||automaticCycle)
+          reasons.push('확산 중인 균열과 복합 발동의 적중 시각 미지원');
+        else if(spread.value>limit+1e-8)reasons.push(supportRateIssue('spread',limit));
+        else spreadingWeight=spread.value*(1+penalty.value/100);
+      }
+      if(charged>Math.min(manualRate,1/interval)+1e-8)reasons.push(supportRateIssue('fissure',Math.min(manualRate,1/interval)));
       if((charged||pulses>1)&&timedFissure(build))reasons.push('추가 균열과 복합 발동의 시각 계산은 미지원입니다.');
       let times;
       if (timedFissure(build)) {
@@ -1785,7 +1868,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         reasons.push('자동 은총과 균열 후속 적중을 함께 계산하려면 티아 전투 조건에서 복합 발동을 선택하세요.');
       else if (!finite(interval) || interval<=0 || hits>max+1e-8)
         reasons.push(`${SEASON_DPS_SKILL_FIELDS.fissureHits.label} 입력값이 시전·파괴 충전 상한을 초과합니다.`);
-      fissureResult={interval,max,hits,hitMultiplier:fissure.hitMultiplier,...(times&&{times}),...(charged>0&&{charged,chargedMore})};
+      fissureResult={interval,max,hits,hitMultiplier:fissure.hitMultiplier,...(times&&{times}),...(charged>0&&{charged,chargedMore}),
+        ...(spread&&{spreading:spread.value,spreadingWeight})};
     }
     const fixedSwamp=linkedMechanics.some(m=>m.kind==='stationary-swamp');
     let splatterDps=0;
@@ -1803,6 +1887,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       }
     }
     const extraDps = splatterDps+(!fixedSwamp&&entry?.mechanics?.some(m => m.kind === "swamp-move") ? landedHit * b?.extraHits : 0)
+      + (fissureResult?.spreadingWeight?landedHit*fissureResult.spreadingWeight:0)
       + (fissureResult && !timedFissure(build) ? landedHit*fissureResult.hitMultiplier*
         (fissureResult.hits+(fissureResult.charged??0)*(1+(fissureResult.chargedMore??0)/100)) : 0);
     const nether=netherCorePlan(heroMechanics,{rowIndex:direct.rowIndex,tags,eligibleBurst,maxBurst,burstChargeSpeed:burstSpeed*burstMore,
@@ -1841,16 +1926,18 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     // resistance, critical multipliers, spell burst or the mark itself.
     const markDps=manualDps*(linkedMechanics.find(m=>m.kind==='rain-true')?.value??0)/100;
     if(markDps)addTypedDamage('true',markDps);
-    const status=b&&!blockedAtSupport&&statusDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,
+    const statuses=b&&!blockedAtSupport?statusDamageList({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,
+      irregular:!!(burstRate||repeatDps||heroRate||sequence||strikes||observedHits||shotgun.hits>1||targetRate!==manualRate),
       focuses:heroMechanics.filter(m=>m.kind==='focus-ailment'),
       supports:supportLinks.flatMap(link=>link.effects??[]),
       levelBonus:seasonAppliedOverlevelMultiplier(direct.trace)??1,
       tags,attribute:offense?.values.attributeMultiplier,localTaken,afflictionMultiplier,profane,
-      affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:targetRate});
-    const statusDps=status?.dps??0;
+      affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:targetRate}):[];
+    const status=statuses[0];
+    const statusDps=statuses.reduce((n,r)=>n+r.dps,0);
     const burnSecondary=status?.explosion?5*(report.beforeDefense?1:1-reduction*.6)*b.burnExplosions:0;
     const burnBlastDps=(status?.explosion??0)+burnSecondary;
-    if(statusDps)addTypedDamage(status.type,statusDps);
+    for(const applied of statuses)if(applied.dps)addTypedDamage(applied.type,applied.dps);
     if(burnBlastDps){
       if(!record.detail.includes('5-5 Secondary Fire Damage'))reasons.push('점화 폭발의 간접 화염 대미지 미확인');
       addTypedDamage('true',status.explosion);
@@ -1910,7 +1997,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const observedNumbedEffect = combatState.numbedEffect ?? 0;
     const observedNumbedShare = observedNumbedEffect>0 ? observedNumbedEffect/(100+observedNumbedEffect) : 0;
     return { id: direct.id, rowIndex: direct.rowIndex, supported: reasons.length === 0, blockers: [...new Set(reasons)], numbedOnHit,
-      ...(flame&&{flame}),...(status&&{statusDamage:status}),...(settled&&{settledDamage:settled}),
+      ...(flame&&{flame}),...(status&&{statusDamage:status,statuses}),...(settled&&{settledDamage:settled}),
       ...(direct.swampProjectile&&!reasons.length&&{swampProjectile:{...direct.swampProjectile,dps:round(splatterDps)}}),
       values: { dps: reasons.length ? null : round(dps+settledDps),
         ...(status&&{statusDps:reasons.length?null:round(statusDps),burnBlastDps:reasons.length?null:round(burnBlastDps)}),
@@ -1977,6 +2064,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         afflictionEffect,
         damagingAilmentChance:direct.damagingAilmentChance, igniteSupportEffects: direct.igniteSupportEffects, effects } : undefined };
   });
+  applyMagusHarvest(rows,combat,build.ss14Inputs?.theaCycle?.mode==='automatic');
   const manualResources=manualResourceBalance(rows,report.character?.survival?.manaScenarios??[],input?.skills);
   const reapingAllocationGroups=[...reapAllocations].filter(([,slots])=>slots.length>1).map(([id,slots])=>{
     const total=slots.reduce((sum,slot)=>sum+(slot.issue?0:slot.overlap),0);
@@ -2074,9 +2162,12 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     }
   }
   // Observed counts must describe retained ailments across all sources.
-  for(const [kind,id,label] of [['ignite',710,'점화'],['wilt',709,'몰락']]){
-    const count=rows.reduce((sum,r)=>sum+(r.supported&&r.statusDamage?.kind===kind?r.statusDamage.count:0),0);
-    if(count>cardHelp(id).limit+1e-8)blockers.push('여러 스킬의 '+label+' 유지량 합계가 대상별 중첩 한도를 초과합니다.');
+  for(const [kind,limit,label] of [['ignite',cardHelp(710).limit,'점화'],['wilt',cardHelp(709).limit,'몰락'],['trauma',1,'외상']]){
+    const active=rows.filter(r=>r.supported).flatMap(r=>r.statuses??[]).filter(s=>s.kind===kind);
+    const limits=new Set(active.map(s=>s.limit).filter(finite));
+    if(limits.size>1)blockers.push('같은 대상의 점화 중첩 상한을 일치시켜 주세요.');
+    const count=active.reduce((n,s)=>n+s.count,0);
+    if(count>([...limits][0]??limit)+1e-8)blockers.push('여러 스킬의 '+label+' 유지량 합계가 대상별 중첩 한도를 초과합니다.');
   }
   for (const id of new Set(rows.filter(r => Number.isInteger(r.minionMaximum)).map(r => r.id))) {
     const group = rows.filter(r => r.id === id && Number.isInteger(r.minionMaximum));

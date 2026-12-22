@@ -16,6 +16,40 @@ export function groupDamage(hits,falloff,hitChance,reasons,subsequent=1) {
   return 1+(hits-1)*(1-falloff/100)*subsequent;
 }
 
+// A count is per cast, not per second. Only contacts on the same damage
+// row can share the main hit. In particular, a jump is not a new projectile.
+export function linkedContactWeight({record,links,hitChance,reasons,compound,projectileBonus}) {
+  const get=kind=>links.find(m=>m.kind===kind)?.value;
+  const extra=get('merge-chains'),volley=get('split-volley'),jump=get('overload-repeat'),offshoot=get('offshoot-hits');
+  if(!extra&&!volley&&!jump&&!offshoot&&!(get('fang-volley')>1))return 1;
+  if(compound)reasons.push('연속 적중 중 별도 발동과 적중 순서를 함께 계산하는 조합은 미지원입니다.');
+  if(extra&&record?.sourceRecordKey==='Chain_Lightning'){
+    if(get('secondary-chain')>0)reasons.push('다른 적을 우선하는 추가 사슬과 합류의 대상 선택 순서 미지원');
+    return groupDamage(1+extra,get('merge-falloff'),hitChance,reasons);
+  }
+  if(volley&&record?.sourceRecordKey==='Split_Shot'){
+    // SS14 Split Shot: 1 base + 2 innate + 2 on Volley. Kill projectiles
+    // are separate and are guarded by secondaryKill at the call site.
+    const text=record.detail??'';
+    if(!text.includes('The skill fires 1 Projectile in its base state.')||!text.includes('Projectile Quantity of this skill +2')
+      ||!text.includes("The skill's Shotgun Effect falloff coefficient is 77%."))reasons.push('분열 사격 기본 투사체 수와 감쇠 계수 미지원');
+    if(volley>5)reasons.push('일제 사격 적중 수가 발사 수를 초과했습니다.');
+    return groupDamage(volley,77,hitChance,reasons);
+  }
+  // 564323 has equal coefficients for rows 381 and 382. This equivalence
+  // does not extend to an arrow-specific bonus or to simultaneous chains.
+  if(offshoot&&record?.sourceRecordKey==='Lightning_Shot'){
+    if(projectileBonus)reasons.push('화살 전용 보정과 독립 번개 사슬의 분리 계산 미지원');
+    if(hitChance!==100)reasons.push('독립 번개 사슬은 첫 타격 적중률을 100%로 선택하세요.');
+    return 1+offshoot;
+  }
+  // 531 is reused on each landing, 1321 on each sequential small fang.
+  if(jump&&record?.sourceRecordKey==='Thunderbolt_Overload')return 1+jump;
+  if(get('fang-volley')>1&&record?.sourceRecordKey==='Hounds_Fangs')return get('fang-volley');
+  reasons.push('보조의 반복 적중 대상 스킬 미지원');
+  return 1;
+}
+
 // https://tlidb.com/en/Combo — only uninterrupted cycles on one target.
 // A full cycle uses three casts, even if the finisher lands more than once.
 export function comboCycle(key,links,speed,reasons){
@@ -40,7 +74,8 @@ export function comboCycle(key,links,speed,reasons){
   const flash=mod('combo-extra')?Math.min(mod('combo-extra-cap'),Math.floor(Math.max(0,speed)/mod('combo-speed-step')))*mod('combo-extra'):0;
   const hits=crescent?(single?1:3+Math.min(4,points)+flash):1+mod('finisher-recast');
   const ratio=hits*amp*more*(1+single*Math.min(points,mod('finisher-max'))/100);
-  return {duration,weight:crescent?1+(6*83+100*ratio)/502:2+ratio};
+  return {duration,weight:crescent?1+(6*83+100*ratio)/502:2+ratio,
+    ...(key==='Serpent_Beam'&&{finisher:ratio,withoutPoints:hits*more})};
 }
 
 // Weight isolated volleys by the number of channel steps. Self-Destruct
@@ -48,7 +83,8 @@ export function comboCycle(key,links,speed,reasons){
 export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,unsupported}){
   const get=kind=>links.find(m=>m.kind===kind)?.value;
   const ice=get('ring-blade')!==undefined;
-  if(!ice&&get('immolate-stacks')===undefined)return null;
+  const large=get('chilling-large');
+  if(!ice&&!large&&get('immolate-stacks')===undefined)return null;
   if(!route?.primary||!route.secondary||route.maxStacks!==5||!Number.isInteger(phase)){
     reasons.push('광선의 본타·후속타 계수와 최대 중첩을 확인하세요.');
     return null;
@@ -56,6 +92,18 @@ export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,u
   const ratio=route.secondary/route.primary;
   if(phase===2&&(hitChance!==100||unsupported))
     reasons.push('동시 적중은 적중률 100%이고 별도 플랫 대미지·행운 보정이 없을 때만 계산합니다.');
+  if(large){
+    if(ice)reasons.push('추가 발사와 대형 고드름이 함께 닿는 순서 미지원');
+    if(phase===0)reasons.push('대형 고드름이 적중하는 타격 형태를 선택하세요.');
+    const small=get('chilling-small'),scale=get('chilling-coefficient')/100;
+    const first=get('chilling-first')===1?scale:1;
+    // 127219 has the same 35% retained fraction on both blade sizes.
+    // Only the first blade escapes falloff, including mixed volleys.
+    const total=small+large*scale;
+    if(large+small>1&&hitChance!==100)reasons.push('여러 고드름의 첫 적중은 적중률 100%에서만 계산합니다.');
+    const blades=casts/route.maxStacks*(first+(total-first)*.35);
+    return {blades,targetRate:phase===1?blades:casts+ratio*blades};
+  }
   if(ice){
     const n=get('ring-blade'),extra=get('ring-frozen');
     if(phase===0&&(n||extra)||phase===1&&extra||phase===2&&!(n||extra))

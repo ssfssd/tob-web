@@ -794,8 +794,9 @@ export function editSeasonWorkspace(document, edit) {
     if (remeasure) delete target.ss14Inputs.observedManaRecoveryBasis;
     target.ss14Inputs.ruleReceipts = seasonRulePins();
   } else if (edit.kind === "clear-skill-conditions") {
-    if(!Number.isInteger(edit.rowIndex)||edit.rowIndex<0||edit.rowIndex>=5||!target.skills.active[edit.rowIndex]?.skillId)
-      throw new Error('조건을 초기화할 액티브 스킬을 선택하세요.');
+    if(!Number.isInteger(edit.rowIndex)||edit.rowIndex<0||edit.rowIndex>=9||
+      ![...target.skills.active,...target.skills.passive][edit.rowIndex]?.skillId)
+      throw new Error('조건을 초기화할 스킬을 선택하세요.');
     clearSeasonSkillConditionOverrides(target.ss14Inputs.dps,edit.rowIndex);
   } else if (edit.kind === "clear-effect-conditions" || edit.kind === "clear-combat-conditions") {
     if (edit.kind === "clear-combat-conditions") clearSeasonDpsConditionOverrides(target.ss14Inputs.dps);

@@ -1,9 +1,56 @@
 import { mechanicPage, SEASON_HERO_COMBAT_FIELDS, validCombatValue } from "./seasonMechanicInputs.js";
 import { parseSeasonTheaMechanics } from "./seasonTheaMechanics.js";
 
+// A single Rock Magus, with the player's observed pre-cast Nourishment.
+// The two traits are parsed separately so an empty memory never enables
+// Full Bloom. Changes to the source clauses go through the regular parser.
+function rockBloomState(text,recordKey,build){
+  if(!recordKey?.startsWith('hero-trait:Growing_Breeze:'))return null;
+  const slots=[...(build.skills?.active??[]),...(build.skills?.passive??[])];
+  const magi=slots.filter(s=>s?.skillId?.endsWith('-magus'));
+  if(magi.length!==1||magi[0].skillId!=='skills-tlidb-com-cn-summon-rock-magus'
+    ||!magi[0].supports?.some(s=>s?.supportId==='supports-ss14-current-summon-rock-magus-forging-magnificent'))return null;
+  const result={effects:[],blockers:[],conditions:[],inactive:[],mechanics:[],heroControls:[]};
+  const lines=text.split('\n').map(s=>s.trim()).filter(Boolean);
+  if(recordKey==='hero-trait:Growing_Breeze:ui_iris022.webp#1'){
+    const nourishment=lines.find(line=>line.startsWith('Nourishment :'));
+    const linked=[
+      'When a Spirit Magus Skill is set as an Active Skill, casting the Active Skill is considered as casting the Trait Skill as well',
+      'Grants 4 stack(s) of Nourishment to all Spirit Magi when using Trait Skills. Cooldown: 5 s',
+      'Within 1 s of Spirit Magi gaining Nourishment , if there are no enemies within 5 m, +70 % Movement Speed',
+      'When a Spirit Magus casts a skill, +30 % chance for it to lose 1 stack of Nourishment',
+      'For every stack of Nourishment a Spirit Magus has, when it uses a skill, +8 % chance for it to lose a stack of Nourishment',
+      'Nourishment : When using a skill, +30 % additional damage dealt by this skill. Lasts 15 s and stacks up to 10 time(s).',
+      "100 % of your Empower Skill Effect bonus is also applied to Spirit Magi's Nourishment",
+      'Spirit Magus Skills can be equipped to Active Skill slots',
+    ];
+    if(!linked.every(line=>lines.includes(line)))return null;
+    for(const line of lines.filter(line=>!linked.includes(line))){
+      const match=line.match(/^\+([\d.]+) % additional Minion Damage$/u);
+      if(!match)return null;
+      result.effects.push({stat:'minion_damage',operation:'more',unit:'percent',value:+match[1],sourceText:line});
+    }
+    result.mechanics.push({kind:'iris-nourishment',value:30,sourceText:nourishment});
+    return result;
+  }
+  if(recordKey==='hero-trait:Growing_Breeze:ui_iris034.webp#1'&&lines.length===4
+    &&lines.includes('The chance for Spirit Magi to use an Enhanced Skill is fixed at 0 %')
+    &&lines.includes('Spirit Magi do not lose Nourishment when casting non-Ultimates but do not gain Nourishment bonuses')
+    &&lines.includes('After gaining a total of 10 stacks of Nourishment , Spirit Magi enter Full Bloom for 12 s')){
+    const cdr=lines.map(line=>line.match(/^When a Spirit Magus casts the Ultimate while having Full Bloom , \+([\d.]+) % additional Ultimate Cooldown Recovery Speed for every stack of Nourishment$/u)).find(Boolean);
+    if(cdr){
+      result.mechanics.push({kind:'iris-bloom',value:+cdr[1],sourceText:cdr[0]});
+      return result;
+    }
+  }
+  return null;
+}
+
 // Resource recovery and free activations are not multiplied into an already
 // observed activation rate. This is a fixed-state model, not an AI scheduler.
 export function parseSeasonHeroMechanics(text, { build, recordKey, parseLines }) {
+  const rock=rockBloomState(text,recordKey,build);
+  if(rock)return rock;
   if (recordKey?.startsWith("hero-trait:The_Ultimate_One:")) {
     const result = { effects: [], blockers: [], conditions: [], inactive: [], mechanics: [], heroControls: [] };
     for (const line of text.split("\n").filter(Boolean)) {

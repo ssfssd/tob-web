@@ -29,6 +29,7 @@ import { itemGearKind } from './seasonItemCraft.js';
 import { activeSkillExtension, nativeElixirOptions, nativeModuleForItem } from './seasonNativeExtensions.js';
 import { compareSeasonDamageBreakdown, compareSeasonResourceCosts, compareSeasonSkillLevels, compareSavedGear, previewSlotEdit } from './seasonGearPicker.js';
 import { observedManaInputState } from './seasonWorkspaceView.js';
+import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { createDefaultBuild, normalizeBuild } from './engine.js';
 import { seasonTalentNodes } from './seasonNativeSelections.js';
@@ -71,6 +72,17 @@ export function readSeasonPlannerEdit(input) {
       : String(input.value).trim() === "" ? "" : Number(input.value) };
 }
 const editKey = e => JSON.stringify([e.kind, e.rowIndex, e.supportIndex, e.slotIndex, e.key]);
+// Some numeric choices (rays, hit count, stacks) reveal another field or
+// change its range. Leave ordinary numeric edits in place while typing.
+function supportLayout(controls = []) {
+  return JSON.stringify(controls.map(({key,label,min,max,integer,choices,automatic,value}) =>
+    [key,label,min,max,integer,choices,automatic,automatic ? value : null]));
+}
+function equippedSupportLayout(report, field) {
+  if (field.seasonEdit !== 'support-condition' && field.seasonEdit !== 'support-roll') return;
+  const entry = seasonSkillSlotCalculation(report,Number(field.row),Number(field.support));
+  return supportLayout(entry?.conditionControls);
+}
 const import91SectionLabels=new Map(Object.entries({
   character:'캐릭터 레벨',hero:'히어로·특성·추억',skills:'스킬·보조',gear:'장비',talents:'재능',
   divinity:'신격 석판',pactspirits:'정령·숙명',pact:'정령·숙명',combat:'전투 조건',conditions:'전투 조건',
@@ -362,15 +374,41 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     paintSkillCandidate(id,status,!valid||Boolean(status&&!pending));
     return valid;
   }
+  function refreshSupportChoices(id,changedKey,controls){
+    const values=state.picker.supportConditions?.[id];
+    const index=controls.findIndex(c=>c.key===changedKey);
+    if(index<0||!values||!controls.slice(index+1).some(c=>Object.hasOwn(values,c.key))){
+      selectSkillCandidate(id);
+      return;
+    }
+    // A draft can contain answers to questions that a changed parent now
+    // hides. Replay the draft in field order, keeping only active answers.
+    // Never relax validation on the underlying saved workspace.
+    const draft=Object.fromEntries(controls.slice(0,index+1).filter(c=>Object.hasOwn(values,c.key))
+      .map(c=>[c.key,values[c.key]]));
+    state.picker.supportConditions[id]=draft;
+    selectSkillCandidate(id);
+    for(const {key} of controls.slice(index+1)){
+      if(!Object.hasOwn(values,key))continue;
+      const field=state.picker.preview.skill.entry.conditionControls.find(c=>c.key===key&&!c.automatic);
+      if(!field)continue;
+      const value=values[key];
+      if(value!==''&&(value<field.min||value>field.max))continue;
+      draft[key]=value;
+      selectSkillCandidate(id);
+    }
+  }
   function refreshCandidateSupportInput(input,pending=false){
     const roll=captureCandidateSupportInput(input);
     if(!roll)return false;
     let status=roll.valid?(pending?'계산 중…':''):'보조 옵션 수치의 허용 범위를 확인하세요.';
     if(roll.valid&&!pending){
       try{
-        const oldKeys=state.picker.preview.skill.entry.conditionControls?.map(({key})=>key).join();
-        selectSkillCandidate(roll.id);state.error='';
-        if(oldKeys!==state.picker.preview.skill.entry.conditionControls?.map(({key})=>key).join()){
+        const controls=state.picker.preview.skill.entry.conditionControls??[];
+        const oldLayout=supportLayout(controls);
+        refreshSupportChoices(roll.id,input.dataset.candidateSupportCondition,controls);
+        state.error='';
+        if(oldLayout!==supportLayout(state.picker.preview.skill.entry.conditionControls)){
           state.focusRole=input.dataset.role;
           api.render();
           return true;
@@ -1857,6 +1895,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       // Number/text fields commit on blur without removing the button that the
       // user is clicking. Selects rebuild their dependent option controls.
       if (event.target.tagName === "INPUT" || input.dataset.seasonEdit==='custom-options') {
+        const layout=equippedSupportLayout(state.report,input.dataset);
         try { api.flush(); state.error = ""; }
         catch (error) { state.error = error.message; }
         if(!state.error && input.dataset.seasonEdit==='custom-options'){
@@ -1923,7 +1962,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             ? `gear.slots.${state.gearIndex}` : `skills.rows.${state.skillIndex}${Number.isInteger(state.supportIndex) ? `.supports.${state.supportIndex}` : ""}`)}`;
         }
         if (!state.error && (event.target.dataset.seasonEdit === "support-count"
-          || event.target.dataset.seasonEdit === 'support-condition' && event.target.dataset.key === 'sameTargetHits')) api.render();
+          || layout!==equippedSupportLayout(state.report,input.dataset))) api.render();
         return;
       }
       api.run(() => {
