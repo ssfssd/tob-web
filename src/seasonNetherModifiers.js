@@ -43,14 +43,14 @@ export function projectFixedNumbed(rows,build,gearEffect) {
   if(!Number.isInteger(stacks)||stacks<0||stacks>FIXED_NUMBED_FIELD.max)return null;
   const baseOwner=rows.find(row=>row.effects.some(isNumbedBaseOverride));
   const basePerStack=baseOwner?.effects.find(isNumbedBaseOverride)?.value ?? SS14_THEA_COMBAT.numbed.morePerStack;
-  const bonus=basePerStack*stacks*
-    (1+(netherSum(sources.flatMap(row=>row.effects),'numbed_effect')+gearEffect)/100);
+  const perStack=basePerStack*(1+(netherSum(sources.flatMap(row=>row.effects),'numbed_effect')+gearEffect)/100);
+  const bonus=perStack*stacks;
   const owner=baseOwner??sources[0];
   const receipt=netherRule('Numbed');
   const effect=owner?null:{stat:'lightning_damage_taken',value:bonus,operation:'more',unit:'percent',
     path:'dps.enemy.numbedStacks',group:'combat',receipt,sourceText:FIXED_NUMBED_FIELD.label};
   if(owner)push(owner,'lightning_damage_taken',bonus,'more');
-  return {stacks,bonus,sourceKey,receipt,effect};
+  return {stacks,bonus,sourceKey,receipt,effect,perStack};
 }
 const resolveBuff=(slot,card)=>resolveSeasonSkillLevel({id:slot.skillId,categoryId:'skills',tlidbText:{en:{...card,sourcePageVersion:'SS14',sourceFieldStatus:{detail:'exact'}}}},slot.level??20);
 const warcryDamage = /^\+?([\d.]+) % additional (damage|Ailment Damage) dealt by (Slash-Strike|Demolisher) skills (?:for each|per) enemy affected, stacking up to 8 times$/u;
@@ -293,8 +293,12 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
   // not silently drop damaging ailments just because the main hit is cold.
   for(const row of rows.filter(r=>r.effects.some(e=>['base_ailment_damage_min','damaging_ailment_chance','deterioration_damage'].includes(e.stat)))) {
     if(row.effects.some(e=>e.stat==='deterioration_damage')) {
-      const chance=netherCondition(row,build,'deterioration-chance','적중 시 악화 부여 확률 (%)',100);
-      if(chance){row.mechanics??=[];row.mechanics.push({kind:'nether-deterioration',chance});if(!theaCombatEnabled(build))fail(row,'악화가 발생하면 전투 조건에서 복합 발동 계산을 켜세요.');}
+      const prism=rows.some(r=>r.effects.some(e=>e.prismModifier==='1214300471'));
+      const chance=netherCondition(row,build,'deterioration-chance',prism?'프리즘 제외 악화 부여 확률 (%)':'적중 시 악화 부여 확률 (%)',100);
+      if(chance){
+        row.mechanics??=[];row.mechanics.push({kind:'nether-deterioration',chance});
+        if(!prism&&!theaCombatEnabled(build))fail(row,'악화가 발생하면 전투 조건에서 복합 발동 계산을 켜세요.');
+      }
       continue;
     }
     const enabled=netherCondition(row,build,'damaging-ailments','대미지형 상태 이상을 유발하는 전투');

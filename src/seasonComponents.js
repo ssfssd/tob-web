@@ -1,3 +1,4 @@
+import { bindPrismModes } from './seasonPrismEffects.js';
 import { findItemById } from "./catalog.js";
 import { SS14_COMPONENTS } from "./data/ss14Components.generated.js";
 import "./seasonCurrentDatabase.js";
@@ -293,6 +294,7 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
     row.status = "partial";
     row.blockers.push({ reason: issue.reason });
   }
+  bindPrismModes(rows,build);
   const add = (group, path, item, page, record, text, koText, multiplier = 1, reason = "", control = null, replacement = null, inactiveReason = '') => {
     const invalid = allocation.issues.filter((row) => path === row.path || path.startsWith(`${row.path}.`));
     const nether = netherTalent(record?.match(/^data-(?:talent-)?id:(\d+):/u)?.[1]);
@@ -380,9 +382,14 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
       const entry = stableEntry(item, en); const koEntry = stableEntry(item, ko);
       const belongs = board.treeSlug && data.pages[`https://tlidb.com/en/${board.treeSlug}`]?.parsed.entries?.some((row) => row.id === entry?.id);
       const replacement = revelationReplacement(build, index, board.treeSlug, entry?.id);
+      // A rare additive prism addresses a talent type, not the text it replaces.
+      // Only a pinned pair on the same panel retaining that type can share it.
+      const sameType=prism&&!inverse&&replacement&&entry?.name==='Legendary Medium Talent'
+        &&data.pages[`https://tlidb.com/en/${board.treeSlug}`]?.parsed.entries
+          ?.some(r=>r.id===replacement.targetId&&r.name===entry.name);
       add("talents", `talents.boards.${index}.${id}`, item, replacement ? revelationPage() : en, replacement ? `data-id:${replacement.targetId}:regular` : item?.tlidbText?.en?.sourceRecordKey,
         replacement?.detail ?? entry?.detail, replacement ? { name: replacement.name, detail: replacement.koDetail } : koEntry, points,
-        transformed && ((!prism&&!inverse) || replacement) ? "프리즘·역상의 배치 또는 계시 재능과의 결합을 확인하세요." : !belongs ? "선택 재능과 SS14 패널 소속을 확인하지 못했습니다." : "", null, replacement);
+        transformed && ((!prism&&!inverse) || replacement&&!sameType) ? "프리즘·역상의 배치 또는 계시 재능과의 결합을 확인하세요." : !belongs ? "선택 재능과 SS14 패널 소속을 확인하지 못했습니다." : "", null, replacement);
       if (replacement) rows.at(-1).revelation = { sourceId: replacement.sourceId, targetId: replacement.targetId, receipt: theaRulePin() };
     }
     for(const choice of inverse?.selections??[]){

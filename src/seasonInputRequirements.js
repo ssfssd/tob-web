@@ -152,6 +152,10 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
     }
     return links;
   }
+  for(const c of report?.componentProjection?.rows?.find(r=>r.path==='talents.placedPrism')?.conditionControls??[]){
+    if(c.options&&c.value===''&&reason.includes(c.label))
+      add('combat',c.label,'component-condition',c.key,{tab:'conditions'});
+  }
   if(reason.includes('장비 효과의 적용 조건을 선택하세요')) {
     const rows=report?.componentProjection?.rows??[];
     const legacyNumbed=rows.some(r=>r.conditionControls.some(c=>c.conditionGroup==='nether-numbed-stacks'));

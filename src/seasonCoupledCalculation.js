@@ -1,3 +1,5 @@
+import { prismValue } from './seasonPrismEffects.js';
+import {chargeRecovery,regularCharge} from './seasonImpactGroups.js';
 import { findItemById } from "./catalog.js";
 import { parseSeasonSkillMechanics, VOLTAIC_RIPPLE_ID } from "./seasonSkillMechanics.js";
 import { evaluateTlidbSkillDamage } from "./tlidbSkillDamageRuntime.js";
@@ -259,6 +261,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       reasons.push("수확 회복 속도에 적용할 부식 광선 수를 확인할 수 없습니다.");
     let evaluation = null;
     let swampProjectile;
+    let leapCharge;
     let weaponHands = null;
     const addedDamageSources=[];
     let moonStrike = null;
@@ -267,7 +270,23 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       const parsed = parseSeasonSkillMechanics({ id: row.id, categoryId: "skills", tlidbText: { en: {
         ...record, sourcePageVersion: "SS14", sourceFieldStatus: { detail: "exact" },
       } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics,
-        steepStrikeBonus:supportEffects.filter(e=>e.stat==='supported-skill-steep-strike-chance'&&e.operation==='add'&&!e.condition&&!e.per).reduce((sum,e)=>sum+e.value,0) });
+        steepStrikeBonus:prismValue(componentProjection.effects,'steep_strike_chance')
+          +supportEffects.filter(e=>e.stat==='supported-skill-steep-strike-chance'&&e.operation==='add'&&!e.condition&&!e.per).reduce((sum,e)=>sum+e.value,0) });
+      if(parsed.mechanics.some(m=>m.field==='leapRate')){
+        // Measure the final cadence at this distance. Buff damage is additive,
+        // so feed the weighted stack count into the normal increase pool.
+        const b=build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
+        if(b?.leapRate>0){
+          const recovery=chargeRecovery([...componentProjection.effects,...gear.flatMap(g=>g.rawEffects??[])]);
+          const rate=b.leapRate*b.useShare/100;
+          leapCharge=regularCharge(record,b,rate,recovery,linkedMechanics,reasons);
+          const fraction=b.leapBuffHits*leapCharge.share;
+          if(leapCharge.automatic&&fraction>1+1e-8)reasons.push('버프를 받은 점프 횟수가 실제 점프 횟수를 초과합니다.');
+          const stacks=leapCharge.automatic?b.leapGain*fraction:b.leapStacks;
+          if(stacks>0&&stacks<=20+1e-8)parsed.effects.push({stat:'skill-damage',operation:'add',unit:'percent',
+            value:20*stacks,sourceText:'+20 % damage to the skill per bonus gained'});
+        }
+      }
       moonStrike = parsed.mechanics.find(m=>m.kind==='moon-strike-forms');
       if (moonStrike && waxAndWane) moonStrike={...moonStrike,waxAndWane};
       if (moonStrike && moonStrike.manaBonus===null) reasons.push('문 스트라이크의 최대 MP를 확인하세요.');
@@ -499,6 +518,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         .map(e => e.operation === 'add' && e.unit === 'percent' ? { ...e, operation: 'add_percent' } : e),
       damageStages: supported && !weaponHands ? evaluation.damageStages : null,
       ...(swampProjectile&&{swampProjectile}),
+      ...(leapCharge&&{leapCharge}),
       addedDamageSources: supported ? addedDamageSources : [],
       offenseBasis: supported ? { hitDps: alternatingHitDps??evaluation.hit.dps, dotDps: evaluation.dot.dps, weaponHands, moonStrike,
         cadence:evaluation.cadence,

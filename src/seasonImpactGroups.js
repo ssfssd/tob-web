@@ -125,12 +125,36 @@ export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,u
   return {explosions,targetRate,self:{rate:explosions,baseRemoval:self.cost,increasePerStack:self.selfIncrease}};
 }
 
-export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo,critical,critDamage,increaseFactor,burstChargeSpeed}){
+export const chargeModeField={label:'파괴 에너지 사용',defaultValue:0,min:0,max:1,integer:true,
+  choices:[[0,'입력한 소모·적중값'],[1,'자연 회복 상한까지 소모·적중']]};
+export const chargeFields=['leapStacks','fissureHits','demolishCharge','chargedFinish','pummelCharged'];
+export function chargeSkill(record){
+  return record?.tags?.includes('Demolisher')&&['Leap_Attack','Groundshaker','Savage_Charge','Charged_Pummel','Hammer_of_Ash','Frost_Impact'].includes(record.sourceRecordKey);
+}
+
+// A sustained ceiling, never an estimate of the initial charge or of resets.
+// The SS14 cards pin 4 s for Leap Attack and 3 s for the other routes.
+export const chargeRecovery=effects=>effects.reduce((n,e)=>e.stat==='demolisher_charge_recovery_speed'
+  &&e.operation==='add_percent'?n+e.value:n,0);
+export function regularCharge(record,b,casts,recovery,links,reasons){
+  if(!chargeSkill(record)||record.sourceRecordKey==='Groundshaker'||!b)return;
+  const interval=(record.sourceRecordKey==='Leap_Attack'?4:3)/(1+recovery/100);
+  const rate=record.sourceRecordKey==='Savage_Charge'?b.finishRate:record.sourceRecordKey==='Charged_Pummel'?b.pummelRate:casts;
+  const max=Math.min(rate,1/interval);
+  if(!(interval>0&&Number.isFinite(interval)))reasons.push('파괴 에너지 회복 속도를 확인하세요.');
+  const automatic=b.chargeMode===1;
+  if(automatic&&links.some(m=>m.kind==='demolish-reset'))
+    reasons.push('최대 중첩에서 충전을 초기화할 때는 마지막 타격의 실제 소모 여부를 선택하세요.');
+  return {interval,max,automatic,...(automatic&&{share:rate>0?max/rate:0})};
+}
+
+export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo,critical,critDamage,increaseFactor,burstChargeSpeed,shadowMultiplier=1,charge,shadowNumbed}){
   if(!b)return rate;
   const mod=kind=>links.find(m=>m.kind===kind)?.value;
   const shotgun=(n,falloff,more)=>groupDamage(n,falloff,hitChance,reasons,more);
+  if(key==='Leap_Attack')return casts;
   if(key==='Wilt_Spike'){
-    const wave=n=>shotgun(n,cardHelp(136).falloff);
+    const wave=n=>shadowMultiplier*shotgun(n,cardHelp(136).falloff);
     return casts*(1+wave(b.wiltShadows))+(mod('wilt-shadow-rate')??0)*wave(mod('wilt-extra-shadows')??0);
   }
   if(key==='Corrosion_Focus'){
@@ -221,22 +245,41 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     return rate*(1+(mod('focus-repeat')??0));
   }
   if(key==='Thunder_Spike'){
-    if(b.shadowContacts>0)reasons.push('그림자와 본체의 동시 적중 배율·마취 부여 순서 미지원');
-    return casts;
+    if(!b.shadowContacts)return casts;
+    if(!Number.isFinite(shadowNumbed)){
+      reasons.push('환영 적중 직전의 마취 중첩을 입력하세요.');
+      return casts;
+    }
+    return casts*(1+shadowMultiplier*shadowNumbed*shotgun(b.shadowContacts,cardHelp(136).falloff));
   }
   if(key==='Frost_Impact'){
-    if(b.spikeWaves>1+3*b.demolishCharge+(mod('spike-waves')??0))reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
-    if(!mod('flat-waves')&&(b.demolishCharge||b.spikeWaves>1))reasons.push('웨이브별 추가 대미지의 첫 적용 순서 미지원');
-    return casts*b.spikeWaves*(1+(mod('spike-wave-more')??0)/100);
+    const available=1+(mod('spike-waves')??0);
+    const charged=charge?.automatic||b.demolishCharge;
+    if(b.spikeWaves>available+3*(charged?1:0))reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
+    const base=Math.min(available,b.spikeWaves);
+    let waves=b.spikeWaves;
+    if(!mod('flat-waves')&&charged){
+      // The two SS14 graph routes both contain 30%. Their first application
+      // is not ordered by the card, so only use an observed consecutive series.
+      if(![0,1].includes(b.spikeFirst))reasons.push('충전을 소모한 얼음 가시의 웨이브 증폭 시작 지점을 선택하세요.');
+      else waves=Array.from({length:b.spikeWaves},(_,i)=>1.3**(i+b.spikeFirst)).reduce((sum,x)=>sum+x,0);
+    }
+    if(charge?.automatic)waves=base+(waves-base)*charge.share;
+    return casts*waves*(1+(mod('spike-wave-more')??0)/100);
   }
   if(key==='Hammer_of_Ash'){
-    if(b.hammerExplosions>3*(1+(mod('hammer-extra')??0))||b.hammerExplosions&&!b.demolishCharge)
+    if(b.hammerExplosions>3*(1+(mod('hammer-extra')??0))||b.hammerExplosions&&!b.demolishCharge&&!charge?.automatic)
       reasons.push('파괴 충전 소모 여부와 폭발 횟수를 확인하세요.');
     if(b.hammerShots>0&&b.hammerExplosions>0)reasons.push('투사체 직접 적중과 폭발의 적용 순서 미지원');
     const extra=1+(mod('hammer-more')??0)/100;
     const count=b.hammerExplosions+b.hammerShots;
     const total=shotgun(count+b.hammerHits,70);
-    return casts*(b.hammerHits+(total-b.hammerHits)*(b.hammerExplosions?extra:1))*(b.demolishCharge?3.15:1);
+    const charged=b.hammerHits+(total-b.hammerHits)*(b.hammerExplosions?extra:1);
+    if(charge?.automatic){
+      const normal=shotgun(b.hammerHits+b.hammerShots,70);
+      return casts*(normal*(1-charge.share)+charged*3.15*charge.share);
+    }
+    return casts*charged*(b.demolishCharge?3.15:1);
   }
   if(combo){
     if(b.comboChain!==1||hitChance!==100)reasons.push('콤보 전 타격이 같은 적에 적중하는 조건만 지원합니다.');
@@ -273,16 +316,17 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   }
   if(key==='Savage_Charge'){
     if(b.finishRate>0&&mod('demolish-reset')&&!b.chargedFinish)reasons.push('최대 중첩에서 파괴 충전을 소모한 마지막 타격만 계산합니다.');
-    return rate+b.finishRate*570/57*(b.chargedFinish?1.9:1);
+    return rate+b.finishRate*570/57*(1+.9*(charge?.share??b.chargedFinish));
   }
   if(key==='Charged_Pummel'){
-    const n=b.pummelCharged?b.pummelStacks:0;
+    const share=charge?.share??b.pummelCharged;
+    const n=b.pummelStacks;
     const transfer=mod('field-transfer');
-    if(b.fieldContacts&&(!b.pummelCharged||b.fieldContacts>1+Math.floor((2+.2*n)/.3+1e-8)))
+    if(b.fieldContacts&&(!b.pummelCharged&&!charge?.automatic||b.fieldContacts>1+Math.floor((2+.2*n)/.3+1e-8)))
       reasons.push('전기장 생성 조건과 지속 시간에 맞는 적중 횟수를 선택하세요.');
-    const slam=transfer?1:1+.7*n;
+    const bonus=transfer?0:.7*n;
     const field=22/438*(1+(transfer??0)*n/100);
-    return rate*(slam+b.fieldContacts*field);
+    return rate*(1+share*(bonus+b.fieldContacts*field));
   }
   if(['Icy_Blade','Focused_Slash','Berserking_Blade','Flame_Slash','Whirlwind'].includes(key)){
     let share=b.slashShare/100;

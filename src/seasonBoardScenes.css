@@ -354,11 +354,12 @@
   .season-native .talent-drawer .points-stepper button {width:28%}
 }
 .season-native .talent-drawer .prism-actions>small {font-size:14px;color:#ffdb95}
-.season-native .talent-drawer .placement-result {color:#9de5c7;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.season-native .talent-drawer .placement-result {color:#9de5c7;font-size:14px;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere}
 .season-native .talent-drawer .placement-result.is-held {color:#ffcf90}
 .season-native .talent-drawer .prism-workbench details {margin:0;padding:0;min-width:0}
 .season-native .talent-drawer .prism-workbench summary {cursor:pointer;padding:6px 0}
-.season-native .talent-drawer .prism-workbench > label {margin:0}
+.season-native .talent-drawer .prism-workbench > label {display:grid;gap:4px;margin:0;word-break:keep-all}
+.season-native .talent-drawer .prism-workbench > label input {width:100%;min-width:0;box-sizing:border-box}
 @media (min-width:940px) {
   .season-native .talent-drawer .prism-workbench {grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:7px 16px}
   .season-native .talent-drawer .prism-workbench > :is(header,details[open],.placement-result) {grid-column:1/-1}

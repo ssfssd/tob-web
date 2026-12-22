@@ -1,8 +1,10 @@
+import { prismLabels } from './seasonPrismEffects.js';
 import { effectSourceLabel } from "./seasonEffectSources.js";
 import { checkSeasonSupportHost } from "./seasonSupport.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 
 export const SEASON_STAT_LABELS = {
+  ...prismLabels,
   damage: "대미지", hit_damage: "적중 대미지", spell_damage: "주술 대미지", attack_damage: "공격 대미지",
   physical_damage: "물리 대미지", cold_damage: "냉기 대미지", fire_damage: "화염 대미지", lightning_damage: "번개 대미지",
   erosion_damage: "부식 대미지", elemental_damage: "원소 대미지", area_damage: "범위 대미지", projectile_damage: "투사체 대미지",

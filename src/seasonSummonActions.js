@@ -1,3 +1,4 @@
+import { selectedPrismStat } from './seasonPrismEffects.js';
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
 import { cardHelp } from './seasonLinkedHelp.js';
 import { groupDamage } from './seasonImpactGroups.js';
@@ -11,7 +12,7 @@ export function seasonObservedCommandSlot(build) {
   const army = slots.findIndex(slot=>synthetic(slot) && slot.supports?.some(s=>s?.supportId===MANIACAL_ARMY_ID||
     s?.supportId==='supports-ss14-current-synthetic-troop-force-field-magnificent'));
   const darkGate = hasObservedDarkGate(build);
-  if (army<0 && !darkGate) return -1;
+  if (army<0 && !darkGate && (!slots.some(synthetic)||!selectedPrismStat(build,'command_per_second')))return -1;
   const guard = slots.findIndex(slot=>seasonMinionProfile(slot?.skillId)?.kind==="synthetic-troop");
   return guard >= 0 ? guard : army >= 0 ? army : slots.findIndex(synthetic);
 }

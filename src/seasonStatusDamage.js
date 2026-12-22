@@ -159,14 +159,15 @@ export function statusDamage({key,b,links,combat,timed,effects,supports,tags,att
     ...(ignite&&observed&&get('observed-ignite-limit')!==undefined&&{limit})};
 }
 
-export function settledDamage({key,b,links,erosionHits,rate,finisherRate,combat,timed,reasons,profane}){
+export function settledDamage({key,b,links,erosionHits,rate,finisherRate,combat,timed,reasons,profane,prismChance=0,effects=[]}){
   const get=kind=>links.find(m=>m.kind===kind)?.value;
   const count=key==='Wilt_Spike'?b.settledPerHit:get('deterioration-count');
-  if(count===undefined)return null;
+  const calculated=prismChance>0&&erosionHits>0&&!combat&&!timed;
+  if(count===undefined&&!calculated)return null;
   const source=cardHelp(764);
   if(links.some(m=>m.kind==='deterioration-count'&&m.value!==count))
     reasons.push('악화 부여 수가 서로 다릅니다.');
-  const applied=count+(get('deterioration-extra')??0);
+  const applied=(count??0)+(get('deterioration-extra')??0)+(calculated?prismChance/100:0);
   const duration=source.seconds*(1+(get('deterioration-time')??0)/100)*(profane?1+cardHelp(10000109).duration/100:1);
   const more=links.filter(m=>m.kind==='deterioration-more').reduce((n,m)=>n*(1+m.value/100),
     1+(get('wilt-replace')??0)*(b.wiltBuff??0)/100);
@@ -178,6 +179,8 @@ export function settledDamage({key,b,links,erosionHits,rate,finisherRate,combat,
   // Only still-unsettled stacks can be consumed. Never apply this support's
   // or this skill's bonus to another source, or settle per starter hit.
   const outside=other?other*get('other-deterioration-base')*finisherRate*source.ratio/100:0;
-  return {count:applied,duration,more,...(other&&{other,finisherRate,outside}),
-    dps:(erosionHits??0)*source.ratio/100*more*applied+outside};
+  const increase=calculated?(1+netherSum(effects,'deterioration_damage')/100)*netherMore(effects,'deterioration_damage'):1;
+  return {count:applied,duration,more:more*increase,...(other&&{other,finisherRate,outside}),
+    ...(calculated&&{chance:prismChance,fromChance:count===undefined}),
+    dps:(erosionHits??0)*source.ratio/100*more*increase*applied+outside};
 }

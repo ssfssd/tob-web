@@ -1,3 +1,4 @@
+import { prismResources } from './seasonPrismEffects.js';
 import { findItemById } from "./catalog.js";
 import { SS14_CURRENT_IDENTITIES } from "./seasonCurrentDatabase.js";
 import { normalizeBuild } from "./engine.js";
@@ -219,6 +220,9 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
   }
   const inputs = inspectSeasonBuildInputs(build);
   const sourceInputs = sourceBuild === build ? inputs : inspectSeasonBuildInputs(sourceBuild);
+  const original=build;
+  const resources=prismResources(original,projectSeasonComponents);
+  build=resources.build;
   const selectedCards = {skills:skills.records,supports:supports.records,gear:gear.records};
   const slots = [...inputs.normalized.skills.active, ...inputs.normalized.skills.passive];
   const calculateSupport = (support, rowIndex, supportIndex) => {
@@ -352,6 +356,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     gearSealCompensation: netherSum(gearEffects, "sealed_mana_compensation"), gearLevelEffects: gearEffects,
     gearNumbedEffect:gearNumbedEffect+(spikeNumbed.length===1?spikeNumbed[0].value:0),
   });
+  if(resources.changes)componentProjection.prismResources=resources.changes;
   for(const component of components.filter(c=>c.category==='skills')) {
     const buffs=componentProjection.rows.filter(r=>r.itemId===component.id&&Number.isInteger(r.buffSkill));
     if(!buffs.length)continue;
@@ -413,9 +418,9 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     limitation: "개별 카드 해석 성공은 전체 빌드 계산 지원이 아닙니다. 구성과 설정은 모두 보존하며, 연결되지 않은 효과를 0으로 합산하지 않습니다." };
   const calculateState=input=>projectSeasonBuild(input,{skills,gear,supports,sourceBuild,
     includeAverage:false,includeElixirUptime:false,beforeDefense});
-  if (includeAverage) report.elixirAverage = calculateElixirAverage(build, componentProjection, calculateState);
+  if (includeAverage) report.elixirAverage = calculateElixirAverage(original, componentProjection, calculateState);
   report.fullDps = calculateSeasonDps(build, report);
-  if(includeElixirUptime)applyObservedElixirUptime(build,report,calculateState);
+  if(includeElixirUptime)applyObservedElixirUptime(original,report,calculateState);
   report.numericStats = calculateSeasonNumericStats(report);
   report.fullDpsSupported = report.fullDps.supported;
   report.summary.dps = report.fullDps.dps;

@@ -1,3 +1,4 @@
+import { applyPrismEffect } from './seasonPrismEffects.js';
 import { SS14_EXTENSIONS } from "./data/ss14Extensions.generated.js";
 import { SS14_ELIXIR_LEVELS } from './data/ss14ElixirLevels.generated.js';
 import { SS14_CRAFT } from "./data/ss14Craft.generated.js";
@@ -312,7 +313,7 @@ export function seasonExtensionRows(build, { parseLines, data = SS14_EXTENSIONS,
       if (plan.coordinates) row.placementPreview = plan;
       if (!plan.supported) row.blockers.push({ reason: plan.reason });
       else {
-        apply(row, plan.effectText, plan.multiplier);
+        if (!applyPrismEffect(row, item, plan)) apply(row, plan.effectText, plan.multiplier);
         if (!row.blockers.length) row.talentTransform = plan;
         if (row.blockers.length || !plan.affected.length) row.effects = [];
       }

@@ -575,7 +575,7 @@ export function createTheaCombatTimeline(build, report, getReport, { seconds, wa
         gearNumbedUntil=time+2;
       }
     }
-    const deterioration=mechanics.find(m=>m.kind==='nether-deterioration');
+    const deterioration=row.combat.prismChance?{chance:row.combat.prismChance}:mechanics.find(m=>m.kind==='nether-deterioration');
     const erosion=row.pools.filter(p=>p.type==='erosion');
     if(deterioration&&erosion.length&&random()<deterioration.chance/100&&deteriorations.length<99) {
       if(erosion.filter(p=>p.min!==p.max).length>1)blockers.add('한 번의 적중에 포함된 여러 침식 대미지 범위의 굴림 방식은 미확인입니다.');

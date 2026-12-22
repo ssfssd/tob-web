@@ -178,14 +178,14 @@ function effectConditionFields(s, hasEffectOverrides) {
     const grouped = sources.length > 1;
     const attributes = `data-season-edit="${kind}" data-key="${esc(control.key)}" ${attrs} aria-label="${esc(grouped ? label : owner + ' · ' + label)}"${aliases.length?` data-field-aliases="${esc(JSON.stringify(aliases))}"`:''}`;
     const boolean = control.kind === 'boolean';
-    const options = [['','미입력'],[0,'미충족'],[1,'충족']];
+    const options = control.options ? [['','미선택'],...control.options.map((t,i)=>[i,t])] : [['','미입력'],[0,'미충족'],[1,'충족']];
     const text = boolean ? options.find(([v]) => v === value)?.[1] : value;
     const heading = grouped
       ? `<details><summary>${esc(label)}</summary><ul>${sources.map(({owner,path,group})=>`<li>${esc(effectSourceLabel(path,group))} · ${esc(owner)}</li>`).join('')}</ul></details>`
       : `<strong>${esc(owner)}</strong>${description ? `<details><summary>${esc(label)}</summary><p>${esc(description)}</p></details>` : `<small>${esc(label)}</small>`}`;
     (automatic ? automaticFields : fields).push(`<div class="dock-effect-condition"><div>${heading}</div>
       ${automatic ? `<output>${control.timedNumbed?(control.numbedMinimum>1?`마취 ${control.numbedMinimum}중첩 이상에서 적용`:'마취 중 적용'):control.observedNumbed!==undefined?`마취 ${control.observedNumbed}중첩 · ${esc(text)}`:'자동 · '+esc(text === '' || text == null ? '미입력' : text)}</output>`
-        : boolean ? `<select ${attributes}>${options.map(([v,t])=>`<option value="${v}"${v === value ? ' selected' : ''}>${t}</option>`).join('')}</select>`
+        : boolean ? `<select ${attributes}>${options.map(([v,t])=>`<option value="${v}"${v === value ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
         : `<input type="number" ${attributes} min="${control.allowZero ? 0 : control.min ?? 0}" max="${control.max}" step="${control.integer === false ? 'any' : 1}" value="${esc(value)}" placeholder="미입력">`}</div>`);
   }
   for (const row of s.report.componentProjection.rows) {
