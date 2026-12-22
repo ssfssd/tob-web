@@ -127,6 +127,8 @@ export function calculateSeasonCharacter(build, components, projection, { data =
     const blocked=row.blockers.length>0;
     return {rowIndex:row.buffSkill??row.reservationSlot,name:row.name,base:reservation?.base,blocked,
       active:active===1?true:active===0?false:null,
+      ...(reservation?.conversion&&{lifeApplied:blocked?null:reservation.lifePercent,
+        lifeSupportIndex:reservation.conversion.supportIndex,additionalCompensation:reservation.conversion.value}),
       applied:blocked ? null : round(row.effects.find(e=>e.stat==='sealed_mana_percent')?.value)};
   });
   const lunar=components.find(component=>component.category==='supports'&&component.id===LUNAR_ECLIPSE_ID);
@@ -140,10 +142,17 @@ export function calculateSeasonCharacter(build, components, projection, { data =
   const reservedManaPercent=reservationPending?null:supportReservations.reduce((sum,row)=>sum+row.applied,
     effects.filter(e=>e.stat==='sealed_mana_percent').reduce((n,e)=>n+e.value,0));
   if(reservedManaPercent>100)blockers.push('선택한 스킬의 MP 봉인 합이 100%를 초과합니다.');
+  const lifeRows=manaReservations.filter(row=>Number.isInteger(row.lifeSupportIndex));
+  const reservedLifePercent=lifeRows.some(row=>!finite(row.lifeApplied))?null:
+    lifeRows.reduce((sum,row)=>sum+row.lifeApplied,0);
+  const canReserve=finite(life)&&finite(reservedLifePercent)&&reservedLifePercent<=100;
+  if(reservedLifePercent>100)blockers.push('선택한 스킬의 HP 봉인 합이 100%를 초과합니다.');
   return { scope: "source-bound-resource-defense-projection", fullBuildSupported: false,
     values: { ...Object.fromEntries(Object.entries(stats).map(([k, v]) => [k, safe ? round(v) : null])),
       life: round(life), mana: round(mana), shield: round(shield), armor: round(armor), evasion: round(evasion),
       sealedManaCompensation: round(netherSum(effects, "sealed_mana_compensation")),
+      reservedLifePercent:round(reservedLifePercent),sealedLife:canReserve?round(life*reservedLifePercent/100):null,
+      unreservedLife:canReserve?round(life*(1-reservedLifePercent/100)):null,
       reservedManaPercent:round(reservedManaPercent),sealedMana:finite(mana)&&finite(reservedManaPercent)&&reservedManaPercent<=100?round(mana*reservedManaPercent/100):null,
       unreservedMana:finite(mana)&&finite(reservedManaPercent)&&reservedManaPercent<=100?round(mana*(1-reservedManaPercent/100)):null,
       armorReduction: round(armorReduction), nonPhysicalArmorReduction: round(armorReduction === null ? null : armorReduction * .6),

@@ -2,6 +2,7 @@ import {buildTraitSlots, EMPTY_TRAIT_MEMORY, seasonHeroOptions, seasonHeroTraitO
 import {getSeasonPickerOptions,getSeasonSelectionRecord} from './seasonSelections.js';
 import {seasonSupportOptions,seasonSupportRequiredSlot,seasonSupportItem,supportFitsSocket,CLOCKWORK_CORE_ID} from './seasonSupport.js';
 import {seasonEffectSources} from './seasonEffectSources.js';
+import {seasonIssueCause} from './seasonCalculationIssues.js';
 import {presentGameText} from './gameTextPresentation.js';
 import {SS14_CARDS} from './data/ss14Cards.generated.js';
 import {SS14_SUPPORTS} from './data/ss14Supports.generated.js';
@@ -85,7 +86,7 @@ export function seasonSupportMatrix(build, report, category, {selectedOnly=false
         status.labels=['장착 미지원'];
         status.reasons=['SS14 원문의 스킬 종류와 보조 칸을 모두 만족하는 스킬이 없습니다.'];
       } else if(blocked) {
-        status.labels=['계산 미지원'];
+        status.labels=[seasonIssueCause(blocked.unsupportedReason)==='input'?'입력 필요':'계산 미지원'];
         status.reasons=unique([blocked.unsupportedReason,...status.reasons]);
       }
     }

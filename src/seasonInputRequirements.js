@@ -221,6 +221,13 @@ export function inputDestinations(report,reason,dps=report?.fullDps) {
   }
   if(reason.startsWith('스킬 에너지 한도 초과'))
     return [{section:'skills',role:'skill-catalog-toggle',label:'스킬 연결판에서 보조 칸 조정'}];
+  if(/시전 HP 부족|HP 봉인 합이 100%를 초과|HP 전부가 봉인/u.test(reason)){
+    for(const row of dps?.manaReservations??report?.character?.manaReservations??[]){
+      if(Number.isInteger(row.lifeSupportIndex)&&row.lifeApplied>0)
+        add('skills',row.name+' 봉인 전환 편집',undefined,undefined,{index:row.rowIndex,supportIndex:row.lifeSupportIndex});
+    }
+    if(links.length)return links;
+  }
   if(/시전 MP 부족|MP 봉인 합이 100%를 초과/u.test(reason)) {
     for(const row of report?.componentProjection?.rows??[])if(row.isAura&&row.effects.some(e=>e.stat==='sealed_mana_percent'&&e.value>0))
       for(const control of row.conditionControls.filter(c=>c.key.endsWith(`:nether-buff-${row.buffSkill}`)&&c.value===1))

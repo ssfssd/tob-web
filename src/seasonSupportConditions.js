@@ -21,6 +21,7 @@ const named = {
   [damage]:'추가 대미지', [hit]:'추가 적중 대미지', [minion]:'소환체 추가 대미지',
   [aura]:'오라 효과', [crit]:'크리티컬 수치','supported-skill-warcry-effect':'함성 효과',
   'supported-skill-critical-strike-damage':'크리티컬 대미지',
+  'supported-skill-attack-speed':'추가 공격 속도',
   'supported-skill-lightning-damage':'추가 번개 대미지',
   'supported-skill-elemental-damage':'추가 원소 대미지',
 };
@@ -983,11 +984,18 @@ rule("Ghost_Blade_Einherjar_Heroes_Noble", [
 
 rule("Ghost_Blade_Einherjar_Unbroken_Magnificent", [
   "+# Projectile Quantity for every # % Multistrike chance of the Sentry deployed by @",
-], ({mechanic,flag,block},[gain,step])=>{
+], ({mechanic,flag,block,input,build,rowIndex},[gain,step])=>{
   mechanic('ghost-continuous',step,'추가 투사체당 연속 공격 확률');
   mechanic('ghost-quantity',gain,'연속 공격 확률 '+step+'%당 추가 수량','개');
-  if(flag('추가 유령 칼날이 같은 대상에 중복 적중')===1)
-    block(UNVERIFIED_SUPPORT+'유령 칼날 추가 투사체의 중복 적중 근거 미확인');
+  if(flag('추가 유령 칼날이 같은 대상에 중복 적중')===1){
+    // Projectile quantity is a ceiling, never a guaranteed number of hits.
+    const chance=build?.ss14Inputs?.dps?.skills?.[rowIndex]?.ghostChance;
+    if(!Number.isFinite(chance))return block('보초병의 연속 공격 확률을 먼저 입력하세요.');
+    const cap=Math.floor(chance/step)*gain;
+    const contacts=input('한 번 던질 때 실제 중복 적중한 추가 유령 칼날 수',cap);
+    if(!(contacts>0))return block('중복 적중한 추가 유령 칼날 수를 생성 수 안에서 선택하세요.',1);
+    mechanic('ghost-contacts',contacts,'추가 유령 칼날 적중','회');
+  }
 });
 
 rule("Ghost_Blade_Einherjar_Prestige_Magnificent", [
@@ -1248,13 +1256,21 @@ rule("Homing_Frost_Bolt_Deep_Chill_Noble",[
   "There is a # % chance for @ to release a nova of secondary Icy Blades centered around the target that always Penetrate upon defeating Frost-Sealed enemies or hitting Frost-Sealed Elites",
   "Secondary Icy Blades cannot return or be Recalled",
   "@ deals +# % additional damage to Frozen enemies",
-], ({effect,flag,state,block,fact},[rating,chance,rate])=>{
+], ({effect,flag,state,mechanic,percent,input,block,fact},[rating,chance,rate])=>{
   const frozen=flag('현재 동결된 적');
   const nova=state('냉동 상태의 적 처치 또는 냉동 상태의 강적 적중',['조건 미충족','발생했지만 후속 공격 미적중','후속 공격이 대상에 적중']);
   effect(rating*frozen,crit,'add','flat');
   effect(rate*frozen);
   fact('조건 충족 시 후속 공격 발생 확률',chance);
-  if(nova===2)block(UNVERIFIED_SUPPORT+'보조가 발사하는 추가 고드름의 SS14 대미지 계수 미확인');
+  if(nova===2){
+    const triggers=percent('대상에 적중한 추가 고드름 발동 횟수 (초당 실측)',1000);
+    const count=input('발동 한 번에 대상에 닿은 추가 고드름 수',100);
+    const shared=flag('첫 추가 고드름도 본타와 같은 산탄 묶음에 포함');
+    if(!triggers||!count)block('추가 고드름이 적중했다면 발동 횟수와 적중 수를 입력하세요.',!triggers?2:3);
+    mechanic('nova-rate',triggers,'추가 고드름 발동','회/초');
+    mechanic('nova-contacts',count,'발동당 추가 고드름','회');
+    mechanic('nova-shared',shared,'본타와 산탄 묶음 공유','');
+  }
 });
 
 rule("Marked_Rain_of_Arrows_Hyper_Blast_Noble",[
@@ -1264,7 +1280,20 @@ rule("Marked_Rain_of_Arrows_Hyper_Blast_Noble",[
   const mode=state('포커스 중 크리티컬 표식 폭파',['해당 없음','1초씩 겹치지 않는 구간','구간 중복']);
   const share=percent('전체 적중 대미지 중 폭파 직전 1초 구간에 들어간 비율 (%)',100);
   if(!text||+text[2]!==seconds)block('표식 폭파의 기준 시간과 배율 미확인');
-  else if(mode===2)block(UNVERIFIED_SUPPORT+'표식 폭파 구간의 중복 대미지 정산 순서 미확인',0);
+  else if(mode===2){
+    // The one-second damage collector does not expose a refresh rule.
+    // Require actual settlements, not a guess based on critical chance.
+    const repeat=state('겹친 구간의 같은 적중이 실제로 정산된 방식',['한 번만 정산','여러 번 정산','확인하지 못함']);
+    if(repeat===2)return block(UNVERIFIED_SUPPORT+'표식 폭파 구간의 중복 정산 횟수 미확인',2);
+    if(!(share>0))return block('폭파 직전 적중 대미지 비율을 입력하세요.',1);
+    if(repeat===0)mechanic('rain-true',share*Number(text[1])/100,'적중 대미지 대비 표식 폭파 트루 대미지');
+    if(repeat===1){
+      const overlap=percent('전체 적중 대미지 중 실제 중복 정산된 부분 (%)',share);
+      const times=percent('중복 부분의 평균 정산 횟수 (첫 정산 포함)',1000);
+      if(!(overlap>0&&times>1))block('중복 정산된 비율과 1회를 넘는 정산 횟수를 입력하세요.',!overlap?3:4);
+      mechanic('rain-true',(share+overlap*(times-1))*Number(text[1])/100,'중복 정산 포함 표식 폭파 트루 대미지');
+    }
+  }
   else if(mode===0&&share>0)block('표식 폭파가 없으면 폭파 직전 적중 대미지 비율을 0%로 입력하세요.',1);
   else mechanic('rain-true',share*Number(text[1])/100,'적중 대미지 대비 표식 폭파 트루 대미지');
 });
@@ -1284,8 +1313,14 @@ rule("Marked_Rain_of_Arrows_Chain_Reaction_Magnificent",[
 ], ({input,mechanic,state,block},[max])=>{
   const extra=input('포커스 중 이 대상에 닿는 추가 표식 화살 수',max);
   const mode=state('추가 표식 화살을 발사할 때',['이 대상에는 추가 적중 없음','원래 화살은 다른 적에게 적중','두 화살비가 겹치지 않고 차례로 적중','동시에 적중']);
-  if(extra>1||extra&&mode===3)block(UNVERIFIED_SUPPORT+'여러 표식 화살이 같은 대상에 겹칠 때의 폭발 순서 미확인',extra>1?0:1);
-  else if(extra&&mode===0||mode>0&&extra===0)block('추가 표식 화살 수와 적중 조건을 함께 확인하세요.',extra?1:0);
+  if(extra&&mode===0||mode>0&&extra===0)block('추가 표식 화살 수와 적중 조건을 함께 확인하세요.',extra?1:0);
+  else if(extra>1||extra&&mode===3){
+    // 2600071 is a target ceiling. Two marked enemies are not proof of two
+    // hits on this target. Only use hits observed on this enemy.
+    const first=input('이 대상의 폭발 화살 중 산탄 감쇠 전 첫 적중 수 (실측)',extra+(mode===1?0:1));
+    if(!(first>0))block('폭발 화살의 첫 적중 수를 확인하세요.',2);
+    else mechanic('rain-first',first,'폭발 화살 중 첫 적중','회');
+  }
   mechanic('rain-extra',extra,'추가 표식 화살 적중','개');
   mechanic('rain-original',mode===1?0:1,'원래 표식 화살 적중','개');
 });
@@ -1294,7 +1329,15 @@ rule("Crescent_Slash_Vile_Magnificent",[
   "Immediately settles the Deterioration Damage on enemies after the Combo Finisher of @ deals damage",
 ], ({mechanic,percent,flag,block})=>{
   mechanic('deterioration-count',percent('이 스킬의 적중당 평균 악화 부여 수',99),'즉시 정산할 평균 악화','회');
-  if(flag('다른 출처의 미정산 악화도 남아 있음')===1)block(UNVERIFIED_SUPPORT+'다른 출처의 악화 중첩을 먼저 정산하는 순서 미지원');
+  if(flag('다른 출처의 미정산 악화도 남아 있음')===1){
+    const count=percent('피니시 직전 남은 다른 출처의 평균 악화 중첩 (이미 정산한 중첩 제외)',99);
+    const base=percent('해당 중첩을 부여한 적중의 평균 부식 대미지 (중첩당)');
+    const modified=flag('다른 출처에 별도 악화 대미지 보정이 있음');
+    if(modified===1)return block(UNVERIFIED_SUPPORT+'다른 출처의 별도 악화 보정은 해당 스킬에서 확인해야 합니다.',4);
+    if(!(count>0&&base>0))block('다른 출처의 미정산 중첩과 부식 적중 대미지를 입력하세요.',!count?2:3);
+    mechanic('other-deterioration-count',count,'외부 미정산 악화','중첩');
+    mechanic('other-deterioration-base',base,'외부 중첩당 부식 적중 대미지','');
+  }
 });
 rule("Wilt_Spike_Mirage_Noble",[
   "Triggers @ every #s. Skills triggered by this effect can only generate Shadows that attack enemies. The number of Shadows generated is equal to the Shadow Quantity of this skill.",
@@ -1328,8 +1371,12 @@ rule("Icebound_Beam_Ring_Blade_Noble",[
   mechanic('ring-blade',input('최대 중첩마다 대상에 닿은 고드름 수 (기본 2개와 보조 1개)',3),'최대 중첩 적중 수','개');
   const n=percent('동결된 적에게 별도 발사한 고드름 적중 횟수 (초당)',quantity/cooldown);
   mechanic('ring-frozen',n,'동결 시 추가 적중','회/초');
-  if(flag('동결로 추가한 고드름이 최대 중첩 투사체와 동시에 적중')&&n>0)
-    block(UNVERIFIED_SUPPORT+'두 경로로 발사한 고드름의 동시 적중 감쇠 미확인');
+  if(flag('동결로 추가한 고드름이 최대 중첩 투사체와 같은 산탄 묶음에 적중')===1){
+    if(!(n>0))return block('동시 적중을 선택하려면 동결 시 추가 적중 횟수를 입력하세요.',1);
+    const shared=percent('동결 시 추가 적중 중 같은 산탄 묶음에 닿은 횟수 (초당)',n);
+    if(!(shared>0))block('동시 적중한 고드름 횟수를 추가 적중 횟수 안에서 입력하세요.',3);
+    mechanic('ring-shared',shared,'같은 묶음의 후속 적중','회/초');
+  }
 });
 rule("Sparkle_Magnetic_Field_Magnificent",[
   "@'s Projectiles release # Chain Lightning every # s, hitting the farthest enemy within # m and knocking them back by a certain distance toward the Projectile. The area range is affected by Skill Area",
@@ -1339,8 +1386,14 @@ rule("Sparkle_Magnetic_Field_Magnificent",[
   if(!pool)return block('추가 번개 사슬의 기본 대미지 미확인');
   mechanic('spark-chain-base',(+pool[1]+ +pool[2])/2,'번개 사슬의 평균 기본 대미지','');
   mechanic('spark-chain-rate',amount/interval,'초당 번개 사슬','회');
-  mechanic('spark-chain',input('투사체 1개당 '+distance+'m 안의 대상에 닿는 번개 사슬 수',100),'번개 사슬 적중 수','회');
-  if(flag('후속 투사체도 같은 대상에 적중'))block(UNVERIFIED_SUPPORT+'후속 투사체의 기본 감쇠와 계수 -'+loss+'% 적용 순서 미확인');
+  mechanic('spark-chain',input('첫 투사체에서 '+distance+'m 안의 대상에 닿는 번개 사슬 수',100),'번개 사슬 적중 수','회');
+  if(flag('후속 투사체도 같은 대상에 적중')===1){
+    const extra=input('시전당 같은 대상에 적중한 후속 투사체 수',100);
+    if(!(extra>0))block('같은 대상에 적중한 후속 투사체 수를 입력하세요.',2);
+    mechanic('spark-follow',extra,'후속 투사체 수','개');
+    mechanic('spark-loss',loss,'후속 투사체의 기본 계수 감소','%p');
+    if(extra>0)mechanic('spark-extra-chain',input('후속 투사체에서 따로 적중한 번개 사슬 수 (합계)',100*extra),'추가 번개 사슬 적중','회');
+  }
 });
 
 rule("Flame_Focus_Flint_Magnificent",[
@@ -1802,9 +1855,15 @@ rule("Summon_Spider_Tank_Spider_Egg_Noble", [
 ], ({mechanic,fact,percent,flag,block,state,record},[qty,penalty])=>{
   fact('기본 분열 수',qty,'개');
   mechanic('destruct-rate',percent('한 마리당 최초 자폭이 대상에 닿는 횟수 (초당)',1000),'초당 자폭','회');
-  mechanic('landing-rate',percent('한 마리당 분열 착지가 대상에 닿는 횟수 (초당)',1000),'초당 착지','회');
+  const landed=percent('한 마리당 분열 착지 적중 합계 (동시 적중 포함, 초당)',1000);
+  mechanic('landing-rate',landed,'초당 착지','회');
   mechanic('landing-more',-penalty,'분열 후 추가 대미지');
-  if(flag('같은 자폭의 분열탄 여러 발이 대상에 동시 적중')===1)block(UNVERIFIED_SUPPORT+'분열 후 여러 착지의 동시 적중 감쇠 미확인');
+  if(flag('같은 자폭의 분열탄 여러 발이 대상에 동시 적중')===1){
+    // Both explosions reference 90030. The landing node in 392519 has
+    // no further shotgun field. The observation already sums all impacts.
+    if(!(landed>0))block('동시 적중 시 분열 착지 적중 합계를 입력하세요.',1);
+    else fact('분열 착지 1회당 기본 배율',100-penalty);
+  }
   const speed=record.detail.match(/\+([\d.]+) % additional Attack and Cast Speed for Minions summoned by the supported skill/u);
   if(!speed)block('블레이드 샷 공격 속도 원문 미확인');
   else mechanic('tank-egg-speed',Number(speed[1])*speedBasis(state,'블레이드 샷 공격'),'공격 횟수에 적용할 추가 속도');
@@ -1812,10 +1871,10 @@ rule("Summon_Spider_Tank_Spider_Egg_Noble", [
 
 rule("Thunder_Slash_Blade_Cluster_Magnificent", [
   "Generates # additional Steep Strikes when @ launches a Steep Strike",
-], ({input,mechanic,block},[n])=>{
+], ({input,mechanic},[n])=>{
   mechanic('slash-extra',n,'슬래시 발동당 추가 횟수','회');
   const landed=input('한 번의 슬래시에서 같은 적에 닿는 횟수 (본타 포함)',1+n);
-  if(landed>1)block(UNVERIFIED_SUPPORT+'추가 슬래시가 같은 적에 적중할 때의 감쇠 미확인');
+  // 352391: normal, extra1 and extra2 all use row 821 without shotgun.
   mechanic('slash-contacts',landed,'대상에 닿은 슬래시','회');
 });
 
@@ -1960,11 +2019,24 @@ rule("Shadow_Swamp_Gushing_Spring_Magnificent", [
 
 rule("Shadow_Swamp_Splatter_Magnificent", [
   "Every #s, the Swamp Terra generated by @ fires a massive amount of Shadow Shots at the # nearest targets. Shadow Shots generated by this effect additionally deal -#% damage and Ailment Damage",
-], ({input,fact,flag,block},[seconds,cap,penalty])=>{
-  fact('초당 공격 대상 수',Math.min(cap,input('주변 적 수'))/seconds,'명');
+], ({input,fact,flag,block,mechanic,percent},[seconds,cap,penalty])=>{
+  const nearby=input('주변 적 수');
+  fact('발사 1회당 대상 상한 (스킬 설명)',Math.min(cap,nearby),'명');
   fact('추가 대미지·상태 이상 대미지',-penalty);
-  if(flag('습지 지면에서 발사한 어둠의 탄환이 대상에 적중'))
-    block(UNVERIFIED_SUPPORT+'습지에서 생성된 탄환의 기본 대미지와 적용 레벨 미확인');
+  if(flag('습지 지면에서 발사한 어둠의 탄환이 대상에 적중')===1){
+    if(!nearby)return block('어둠의 탄환이 적중한 대상이 주변에 있어야 합니다.',0);
+    const hits=percent('이 대상에 닿은 어둠의 탄환 수 (늪 이동 폭발 제외, 초당 실측)',1/seconds);
+    if(!(hits>0))return block('어둠의 탄환 적중 수를 발사 간격 안에서 입력하세요.',2);
+    const critical=percent('그중 크리티컬 적중 수 (초당)',hits);
+    if(critical>0){
+      const damage=percent('어둠의 탄환의 크리티컬 대미지 (%)');
+      if(!(damage>0))block('어둠의 탄환에 적용된 크리티컬 대미지를 입력하세요.',4);
+      mechanic('swamp-crit-damage',damage,'탄환 크리티컬 대미지');
+    }
+    mechanic('swamp-critical',critical,'탄환 크리티컬 적중','회/초');
+    mechanic('swamp-projectile',hits,'어둠의 탄환 적중','회/초');
+    mechanic('swamp-interval',seconds,'발사 간격','초');
+  }
 });
 
 rule("Icebound_Beam_Chilling_Spike_Noble", [
@@ -1978,11 +2050,10 @@ rule("Icebound_Beam_Chilling_Spike_Noble", [
 rule("Spectral_Slash_Synchrony_Noble", [
   "The Combo Finisher of @ is changed to generate # Clone(s) around you. These Clones slam the ground in place and create a series of # Explosions forward.",
   "+# % additional Hit Damage for the Combo Finisher of @",
-], ({mechanic,input,block},[clones,count,rate])=>{
+], ({mechanic,input},[clones,count,rate])=>{
   mechanic('spectral-replace',clones,'피니시 분신 수','기');
   mechanic('finisher-hit-more',rate,'피니시 추가 적중 대미지');
-  if(input('대상에 닿은 분신의 전방 폭발 수 (강타 제외)',clones*count)>0)
-    block(UNVERIFIED_SUPPORT+'분신의 전방 폭발 계수와 강타 중복 순서 미확인');
+  mechanic('spectral-forward',input('강타를 제외하고 전방 폭발로 실제 적중한 횟수',clones*count),'전방 폭발 적중','회');
 });
 
 rule("Frost_Spike_Glaciate_Noble", [
@@ -1999,10 +2070,14 @@ rule("Flame_Jet_Scorched_Earth_Magnificent", [
   "Projectiles from @ cannot Split",
   "-# % Eruption Interval for @",
   "+# % additional Fire Damage taken for enemies standing in @'s Burning Terra",
-], ({flag,mechanic,block},[duration,interval,rate])=>{
+], ({flag,mechanic,block,percent},[duration,interval,rate])=>{
   mechanic('jet-taken',rate*flag('대상이 이 스킬의 화염 지면 위에 있음'),'적이 받는 추가 화염 대미지');
   mechanic('bomb-interval',-interval,'추가 분출 간격');
-  if(flag('작은 연소 지면도 대상에 닿음 ('+duration+'초)')===1)block(UNVERIFIED_SUPPORT+'작은 연소 지면의 초당 기본 대미지 미확인');
+  if(flag('작은 연소 지면도 대상에 닿음 ('+duration+'초)')===1){
+    const uptime=percent('작은 연소 지면의 지속 대미지가 실제로 적용되는 비율 (%)',100);
+    if(!(uptime>0))block('작은 연소 지면의 지속 대미지 적용 비율을 입력하세요.',2);
+    mechanic('jet-small-uptime',uptime,'작은 연소 지면 유지율');
+  }
 });
 
 rule("Path_of_Flames_Spontaneous_Combustion_Magnificent", [
@@ -2066,11 +2141,13 @@ rule("Acuteness_Focus_Dull_Pain_Noble", [
   "+# Max Focus Pts for @",
   "+# Focus Pts required to trigger @",
   "@ no longer casts Acute Strike. Instead it casts Acute Smash on up to # enemy. +# % additional Hit Damage dealt by Smash.",
-], ({fact,block},[cap,cost,targets,rate])=>{
+], ({fact,effect},[cap,cost,targets,rate])=>{
   fact('최대 주입 수치 증가',cap,'');
   fact('발동 소모량 증가',cost,'');
-  fact('예리한 스매시 추가 적중 대미지',rate);
-  block(UNVERIFIED_SUPPORT+'예리한 스매시의 SS14 기본 계수가 확인되지 않았습니다.');
+  fact('예리한 스매시 대상 수',targets,'명');
+  // SS14 graph 704651 uses damage row 601 for both attacks. 6101347
+  // identifies only the replacement. Frequency stays an observed input.
+  effect(rate,hit);
 });
 
 rule("Summon_Spider_Tank_Steamroll_Magnificent", [
@@ -2187,6 +2264,31 @@ rule("Double_Thrusts_Cutthroat_Noble", [
   "Reaps # s of Damage Over Time when @ hits. Only Reaps Trauma Damage dealt by @",
 ], ({mechanic},[seconds])=>{
   mechanic('thrust-reap',seconds,'적중당 외상 수확 시간','초');
+});
+
+rule("Double_Thrusts_Restless_Magnificent",[
+  "+# % additional Attack Speed, up to +# % , for @ for every enemy with Trauma nearby",
+],({input,effect,fact},[rate,cap])=>{
+  const speed=Math.min(cap,input('주변의 외상 상태인 적 수')*rate);
+  effect(speed,'supported-skill-attack-speed');
+  fact('추가 공격 속도 상한',cap);
+});
+rule("Double_Thrusts_Recourse_Noble",[
+  "Inflicts # stack of debuff when @ hits. +# % additional hit damage for this hit and removes all debuff stacks when @'s Shadows hit an enemy with # or more stacks of debuffs",
+],({build,rowIndex,percent,mechanic,fact},[stacks,rate,threshold])=>{
+  fact('적중당 디버프 중첩',stacks,'회');
+  fact('그림자 강화 적중 · '+threshold+'중첩 소모',rate);
+  // An observed weighted share, after falloff but before the debuff multiplier.
+  // The source does not guarantee one proc for every 33 hits.
+  const shadows=build?.ss14Inputs?.dps?.skills?.[rowIndex]?.thrustShadow;
+  const share=shadows===1?percent('강화 전 그림자 적중 대미지 중 '+threshold+'중첩 이상에서 소모한 비율 (%)',100):0;
+  mechanic('thrust-shadow-more',rate*share/100,'그림자 평균 추가 적중 대미지');
+});
+rule("Synthetic_Troop_Force_Field_Magnificent",[
+  "+# % Max Life as Energy Shield for Minions summoned by @ when having at least # Command",
+],({mechanic},[rate,threshold])=>{
+  mechanic('force-field-command',threshold,'보호막에 필요한 통솔','');
+  mechanic('force-field-rate',rate,'통솔 충족 시 최대 HP 대비 보호막');
 });
 
 rule("Passivation", [
@@ -2314,10 +2416,18 @@ rule("Corrosive_Shot_Swift_Action_Magnificent", [
 
 rule("Corrosive_Shot_Degeneration_Noble", [
   "Each Terra generated by @ gives this skill a +# % chance to inflict # additional stack(s) when inflicting Wilt on enemies",
-], ({input,mechanic,block},[rate,qty])=>{
+], ({input,mechanic,percent,fact,build,rowIndex},[rate,qty])=>{
   const n=input('생성된 영역 수');
-  if(n*rate>100)block(UNVERIFIED_SUPPORT+'100%를 넘는 추가 몰락 부여 순서는 미지원입니다.');
-  mechanic('corrosion-extra-wilt',n*rate*qty,'추가 몰락 확률');
+  if(n*rate<=100)mechanic('corrosion-extra-wilt',n*rate*qty,'추가 몰락 확률');
+  else if(Number.isFinite(n)){
+    fact('영역별 추가 몰락 확률의 합계',n*rate);
+    // 351 provides the probability and layer count separately. It does not
+    // specify whether excess probability rolls over. Use observed layers.
+    const base=build?.ss14Inputs?.dps?.skills?.[rowIndex]?.wiltStacks;
+    const actual=base===0?0:percent('이 보조로 늘어난 평균 몰락 중첩 (기본 중첩 제외, 실측)',30);
+    mechanic('corrosion-observed-wilt',actual,'실측한 추가 몰락','중첩');
+    mechanic('corrosion-limit-wilt',n*qty,'부여 한 번당 추가 몰락 상한','중첩');
+  }
 });
 
 rule("Summon_Erosion_Magus_Wicked_Magnificent", [
@@ -2491,11 +2601,16 @@ rule("Resilient", [
 
 rule("Spectral_Slash_Detonation_Magnificent", [
   "When @'s Clones defeat an enemy, there is a # % chance to cause an Explosion, dealing # % Hit Damage",
-], ({flag,fact,block},[chance,rate])=>{
+], ({flag,fact,mechanic,input,block},[chance,rate])=>{
   fact('분신 처치 시 폭발 확률',chance);
   fact('폭발 적중 대미지 비율',rate);
-  if(flag('다른 적을 처치한 분신의 폭발도 대상에 닿음')===1)
-    block(UNVERIFIED_SUPPORT+'분신 처치 시 폭발의 기준 적중과 중복 감쇠가 확인되지 않았습니다.');
+  if(flag('다른 적을 처치한 분신의 폭발도 대상에 닿음')===1){
+    const count=input('피니시 한 번에 대상에 닿은 처치 폭발 수 (발동 후 실측)',1000);
+    const groups=count>1?input('그중 산탄 감쇠를 받지 않은 첫 적중 수',count):count;
+    if(!(count>0&&groups>0))block('처치 폭발 수와 그중 첫 적중 수를 확인하세요.',!count?1:2);
+    mechanic('spectral-bombs',count,'처치 폭발 적중','회');
+    mechanic('spectral-groups',groups,'처치 폭발 첫 적중','회');
+  }
 });
 
 rule("Spectral_Slash_Legion_Noble", [
@@ -2586,12 +2701,14 @@ rule("Summon_Grim_Phantom_Shriek_Noble", [
   "When casting Dark Gate , Minions summoned by @ gain a buff for # s",
   "While the buff is active, +# base damage coefficient for subsequent effects of Shotgun Effect for High Energy Beam of Minions summoned by @",
   "While the buff is active, +# additional damage for Minions summoned by @",
-], ({flag,fact,block},[seconds,coeff,damageValue])=>{
+], ({flag,input,effect,mechanic},[seconds,coeff,damageValue])=>{
   const active=flag('어둠의 문 시전 후 '+seconds+'초 이내');
-  fact('후속 산탄 기본 계수 증가',coeff*active,'');
   if(active===1){
-    fact('추가 대미지 원문 수치',damageValue,'');
-    block(UNVERIFIED_SUPPORT+'일제 사격의 추가 대미지 단위와 중복 적중 수가 확인되지 않았습니다.');
+    // Buff 11120: 5719 is additional damage. 2006262 changes only the
+    // retained shotgun percentage, not the first hit or the light cannon.
+    effect(damageValue,minion);
+    mechanic('phantom-volley',coeff,'후속 산탄 기본 계수 증가','%p');
+    mechanic('phantom-rays',input('일제 사격 한 번에 같은 대상에 닿는 광선 수',100),'일제 사격 적중 수','회');
   }
 });
 

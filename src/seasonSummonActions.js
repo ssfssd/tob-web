@@ -1,6 +1,43 @@
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
 import { cardHelp } from './seasonLinkedHelp.js';
 import { groupDamage } from './seasonImpactGroups.js';
+import { hasObservedDarkGate } from './seasonMindInfusion.js';
+
+// The same owner supplies Command to support previews and the minion calculation.
+export const MANIACAL_ARMY_ID = "supports-tlidb-com-cn-maniacal-army";
+export function seasonObservedCommandSlot(build) {
+  const slots = [...(build?.skills?.active ?? []), ...(build?.skills?.passive ?? [])];
+  const synthetic = slot => SS14_CARDS_EN.records[slot?.skillId]?.tags?.includes("Synthetic Troop");
+  const army = slots.findIndex(slot=>synthetic(slot) && slot.supports?.some(s=>s?.supportId===MANIACAL_ARMY_ID||
+    s?.supportId==='supports-ss14-current-synthetic-troop-force-field-magnificent'));
+  const darkGate = hasObservedDarkGate(build);
+  if (army<0 && !darkGate) return -1;
+  const guard = slots.findIndex(slot=>seasonMinionProfile(slot?.skillId)?.kind==="synthetic-troop");
+  return guard >= 0 ? guard : army >= 0 ? army : slots.findIndex(synthetic);
+}
+
+export function seasonMinionProfile(id, cards = SS14_CARDS_EN) {
+  const card = cards.records[id];
+  if (card?.season !== "SS14" || card.status !== "collected-preview") return null;
+  const detail = card.detail.split("Details\n")[1];
+  const actions=summonActionProfile(card);
+  if(actions)return actions;
+  const basic={
+    Summon_Rock_Magus:['Shattered_Stone','physical','Attack','Shattered Stone'],
+    Summon_Thunder_Magus:['Lightning_Star','physical','Attack','Lightning Star.'],
+    Summon_Fire_Magus:['Blazing_Dance','fire','Spell','Blazing Dance.'],
+  }[card.sourceRecordKey];
+  if(basic&&detail?.split('\n').includes('Base Skill: '+basic[3])
+    &&(basic[0]!=='Lightning_Star'||detail.includes("Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.")))
+    return {card,kind:'spirit-magus',basicOnly:true,type:basic[1],damageForm:basic[2],
+      skills:[{slug:basic[0],field:'minionBasicRate'}]};
+  if (card.sourceRecordKey === "Summon_Frost_Magus" && detail === "Summon Frost Magus:\nSummons 1 Frost Magus\nThis skill summons up to 1 Minions\n+1 Max Frostbite Rating for the Minions summoned by this skill for every +1 Max Frostbite Rating\nSpirit Magi become undefeatable\nWhen Spirit Magi become undefeatable, they gain Reconjuring\nOrigin of Spirit Magus :\nGains Origin of Ice, restoring 3.825 % of Max Life and Max Energy Shield per second to the summoner\nFrost Magus:\nBase Skill: Glacier Ripples.\nEmpower Skill: Frost Release.\nEnhanced Skill: Permafrost Cast.\nUltimate: Ice Earthshaker.") return {
+    card, kind: "spirit-magus", type: "cold", damageForm: "Spell", skills: [{ slug: "Glacier_Ripples", field: "minionBasicRate" },
+      { slug: "Permafrost_Cast", field: "minionEnhancedRate" }, { slug: "Frost_Release", field: "minionEmpowerRate" }, { slug: "Ice_Earthshaker", field: "minionUltimateRate" }] };
+  if (card.sourceRecordKey !== "Summon_Machine_Guard") return null;
+  if (detail !== "Summon Machine Guard:\nSummons 1 Machine Guard\nThis skill summons up to 4 Minions\n0.5 % Skill Area for Minions summoned by this skill for every 1 Command") return null;
+  return { card, kind: "synthetic-troop", type: "physical", damageForm: "Attack", skills: [{ slug: "Overpower", field: "minionBasicRate" }, { slug: "Onslaught_Punch", field: "minionSpecialRate" }] };
+}
 
 const count=(label,min,max)=>({label,min,max,integer:true});
 const rate=label=>({label,min:0,max:1000});
@@ -95,7 +132,11 @@ export function summonActions(profile,b,command,links,base,blockers,receipts,bui
     const bonus=1+.05*Math.floor(cmd/20);
     const every=get('phantom-nth');
     const cycle=every?1+Math.min(cmd,get('phantom-cap'))*get('phantom-rate')/100*get('phantom-share')/100:1;
-    hit('High_Energy_Beam',beam,b.minionBasicRate,bonus*cycle*groupDamage(b.beamContacts,falloff,b.hitChance,blockers));
+    // 410950 and 506259 share damage row 880 and the same 30% retention.
+    const volley=get('phantom-volley');
+    const rays=volley?get('phantom-rays'):b.beamContacts;
+    hit(volley?'Volley':'High_Energy_Beam',beam,b.minionBasicRate,
+      bonus*cycle*groupDamage(rays,falloff-(volley??0),b.hitChance,blockers));
     const cannonBonus=bonus*(1+per*b.cannonBeams/100)*(cmd>=get('phantom-threshold')?1+get('phantom-more')/100:1);
     const cannonRate=b.cannonRate*(cmd>=get('phantom-speed-threshold')?1+get('phantom-speed')/100:1);
     hit('Destructive_Light_Cannon',cannon,cannonRate,cannonBonus);

@@ -167,7 +167,7 @@ export function calculateEditorSeasonBuild(build, options = {}) {
   const {next, defaults, skillUptimes} = buildUptimeScenario(build,report);
   const scenario = calculateSeasonBuild(next, {...options, sourceBuild:options.sourceBuild ?? build, beforeDefense:true, includeAverage:false});
   const estimate = scenario.fullDps;
-  const {mana, reservedManaPercent, sealedManaCompensation, unreservedMana} = scenario.character.values;
+  const {mana, reservedManaPercent, sealedManaCompensation, unreservedMana,reservedLifePercent,unreservedLife} = scenario.character.values;
   const uptimeInputs=Object.fromEntries(Object.entries(next.ss14Inputs.dps.skills).map(([index,binding])=>[index,
     Object.fromEntries(SEASON_UPTIME_INPUTS.filter(key=>Number.isFinite(binding[key])).map(key=>[key,binding[key]]))]));
   const heroCombatInputs=Object.fromEntries(scenario.componentProjection.rows.flatMap(row=>(row.heroControls??[])
@@ -178,7 +178,8 @@ export function calculateEditorSeasonBuild(build, options = {}) {
     dotWindowGroups:estimate.dotWindowGroups,
     dotUptimeOverflow:estimate.dotUptimeOverflow, dotUptimeFields:estimate.dotUptimeFields,
     dotExclusiveUnconfirmed:estimate.dotExclusiveUnconfirmed, reapingOverlapOverflow:estimate.reapingOverlapOverflow,
-    manaReservation:{mana,reservedManaPercent,sealedManaCompensation,unreservedMana},
+    manaReservation:{mana,reservedManaPercent,sealedManaCompensation,unreservedMana,
+      ...(reservedLifePercent>0&&{reservedLifePercent,unreservedLife})},
     manaReservations:scenario.character.manaReservations,
     manualResources:estimate.manualResources,
     measuredResources:scenario.theaAverage?.supported===true,

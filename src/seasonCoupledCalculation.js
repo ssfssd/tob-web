@@ -257,6 +257,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     if (!beamCount && supportEffects.some(e=>e.perWiltingBeam))
       reasons.push("수확 회복 속도에 적용할 부식 광선 수를 확인할 수 없습니다.");
     let evaluation = null;
+    let swampProjectile;
     let weaponHands = null;
     const addedDamageSources=[];
     let moonStrike = null;
@@ -319,6 +320,20 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         && !(effect.stat === "skill-attack-speed" && !tags.has("attack")) && !(effect.stat === "skill-cast-speed" && !tags.has("spell")))
         .map(effect=>moonStrike&&effect.stat==='skill-spell-damage'?{...effect,stat:'skill-damage'}:effect);
       const applicable=applicableEffects(tags,{observedReaping,core,moonStrike});
+      const splatter=linkedMechanics.find(m=>m.kind==='swamp-interval');
+      if(splatter&&record.sourceRecordKey==='Shadow_Swamp'){
+        // 344920192 triggers stone 1201 at Lv.1. Its own rows 93 and 94
+        // already contain the reduction relative to rows 91 and 92. Do not
+        // apply -90% twice, or copy the parent Terra's level or links.
+        const shotTags=new Set(['active','spell','triggerable','erosion','area','hit','projectile','horizontal','intelligence']);
+        const shot=evaluateTlidbSkillDamage({level:1,includeDamagePools:true,
+          effects:[...['min','max'].map(end=>({stat:'spell-erosion-damage-'+end,value:1,operation:'set',unit:'flat'})),
+            ...applicableEffects(shotTags)],
+          context:{castTime:splatter.value,damageTags:[...shotTags],target:'self',damageConversion:'ss14'}});
+        if(!shot.complete||shot.hit.pools.length!==1||shot.hit.pools[0].type!=='erosion'||!Number.isFinite(shot.hit.average))
+          reasons.push('어둠의 탄환에 적용할 별도 주술 대미지 보정 미지원');
+        else swampProjectile={level:1,base:1,average:shot.hit.average};
+      }
       const threshold=linkedMechanics.find(m=>m.kind==='chain-dex');
       if(threshold){
         const bonus=linkedMechanics.find(m=>m.kind==='chain-more');
@@ -482,6 +497,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         'supported-skill-elemental-damage', 'supported-skill-ailment-damage', 'supported-skill-damage-over-time'].includes(e.stat))
         .map(e => e.operation === 'add' && e.unit === 'percent' ? { ...e, operation: 'add_percent' } : e),
       damageStages: supported && !weaponHands ? evaluation.damageStages : null,
+      ...(swampProjectile&&{swampProjectile}),
       addedDamageSources: supported ? addedDamageSources : [],
       offenseBasis: supported ? { hitDps: alternatingHitDps??evaluation.hit.dps, dotDps: evaluation.dot.dps, weaponHands, moonStrike,
         cadence:evaluation.cadence,

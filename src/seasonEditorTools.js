@@ -136,9 +136,11 @@ export function renderResourceChanges(p,esc,{board=false,skill=false,action=boar
       const name=beforeId&&afterId&&beforeId!==afterId?`${skillName(beforeId)} → ${skillName(afterId)}`:skillName(afterId??beforeId);
       return `<tr><th scope="row">${esc(`${slotName(index)} · ${name} · ${resource}/초`)}</th><td>${resourceValue(a,'',!beforeId)}</td><td>${resourceValue(b,'',!afterId)}</td></tr>`;
     }).join('')}</tbody></table></details>`:'';
-  const sealValue=row=>!row?'미장착':row.blocked?'확인 필요':row.active===false?'꺼짐':resourceValue(row.applied,'%');
+  const includesLife=p.manaReservationChanges?.some(({a,b})=>a?.lifeApplied>0||b?.lifeApplied>0);
+  const sealValue=row=>!row?'미장착':row.blocked?'확인 필요':row.active===false?'꺼짐':
+    Number.isInteger(row.lifeSupportIndex)?'HP '+resourceValue(row.lifeApplied,'%'):(includesLife?'MP ':'')+resourceValue(row.applied,'%');
   const sealName=row=>row.name&&/[가-힣]/u.test(row.name)&&!/\p{Script=Han}/u.test(row.name)?row.name:'한국어 이름 미제공';
-  const reservations=p.manaReservationChanges?.length?`<details data-role="slot-mana-reservation-changes"><summary>오라·보조별 MP 봉인 변화</summary>
+  const reservations=p.manaReservationChanges?.length?`<details data-role="slot-mana-reservation-changes"><summary>오라·보조별 ${includesLife?'HP·MP':'MP'} 봉인 변화</summary>
     <table class="slot-dps-table"><thead><tr><th scope="col">오라·보조</th><th scope="col">${p.previous?'직전':'변경 전'}</th><th scope="col">변경 후</th></tr></thead>
     <tbody>${p.manaReservationChanges.map(({a,b})=>{
       const {rowIndex,supportIndex}=b??a;
@@ -153,8 +155,11 @@ export function renderResourceChanges(p,esc,{board=false,skill=false,action=boar
   const basisNote=board&&p.dpsBasis==='assumedDps'?'<p>관측 MP 회복·수지는 입력한 전투 조건 기준입니다. 나머지 수치는 방어 전 DPS와 같은 조건으로 계산합니다.</p>':'';
   const summary=castCosts.length?castCosts.map(resourceText).join(' · '):`${p.previous?'직전 변경 · ':''}${board?'MP·HP 변화 · ':''}${resourceText(first)}`;
   const detailRows=castCosts.length?[...(first?[first]:[]),...rest]:rest;
+  // A seal conversion frees MP by reserving HP. Show both sides before
+  // the user accepts the change, even when the DPS itself stays the same.
+  const showLife=includesLife||detailRows.some(row=>row.label==='HP 봉인'||row.label==='사용 가능 HP');
   return detailRows.length||manaNote||basisNote||perSkill||reservations||elixirMana
-    ? `<details data-role="slot-resource-preview"><summary>${esc(summary)}</summary>${detailRows.length?`<ul>${detailRows.map(row=>`<li>${esc(resourceText(row))}</li>`).join('')}</ul>`:''}${basisNote}${manaNote}${elixirMana}${perSkill}${reservations}</details>`
+    ? `<details data-role="slot-resource-preview"${showLife?' open':''}><summary>${esc(summary)}</summary>${detailRows.length?`<ul>${detailRows.map(row=>`<li>${esc(resourceText(row))}</li>`).join('')}</ul>`:''}${basisNote}${manaNote}${elixirMana}${perSkill}${reservations}</details>`
     : `<p data-role="slot-resource-preview">${esc(summary)}</p>`;
 }
 

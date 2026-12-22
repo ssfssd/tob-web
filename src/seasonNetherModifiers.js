@@ -108,7 +108,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
       continue;
     }
     const active=reserveOnly?1:aura?auraState:netherCondition(row,build,`buff-${index}`,`${row.name} 효과 적용 중 여부`);
-    const supports=[],originBonuses=[],focusBonuses=[];
+    const supports=[],originBonuses=[],focusBonuses=[],conversions=[];
     for(const [supportIndex,support] of (slot.supports??[]).entries()) {
       if(!support?.supportId)continue;
       const linked=inspectSeasonSupport({...support,level:support.level+levelBonus(null,index,true)},{rowIndex:index,supportIndex,isTarget:true,binding:build.ss14Inputs?.supports?.[`${index}:${supportIndex}`],build});
@@ -118,6 +118,7 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
           row.mechanics.push(m);
       }
       if(focus)focusBonuses.push(...(linked.mechanics??[]).filter(m=>m.kind==='focus-buff'||m.kind==='focus-speed'||m.kind==='focus-consumption'||m.kind==='ice-focus-dot'));
+      conversions.push(...(linked.mechanics??[]).filter(m=>m.kind==='seal-as-life'));
       const deferredEffect=row.inactiveAura&&(linked.levelUnavailable||linked.sealConversionUnresolved)&&supportIndex<slot.unlockedSupportCount
         &&supportFitsSocket(support.supportId,card,index,supportIndex);
       if(!deferredEffect)for(const reason of linked.blockers)fail(row,reason);
@@ -215,9 +216,17 @@ export function applyNetherModifiers(rows,build,parseLines,gearSealCompensation,
     if((aura||reserveOnly)&&Number.isFinite(sealed)&&netherRule('Sealed_Mana_Compensation').body.includes('Initial Sealed Mana/(1+ Sealed Mana Compensation)')) {
       const compensation=gearSealCompensation+amount('sealed_mana_compensation')+supportAmount('supported-skill-sealed-mana-compensation');
       const cost=supports.filter(e=>e.stat==='mana-cost-multiplier').reduce((n,e)=>n*(fixedSupportMultiplier ?? e.value)/100,1);
-      if(compensation<=-100||cost<0)fail(row,'봉인 MP 보상·소모 배율 범위를 확인하세요.');
-      else push(row,'sealed_mana_percent',sealed*cost/(1+compensation/100),'add');
-      row.mechanics.push({kind:'nether-reservation',base:sealed,compensation,cost,receipt:netherRule('Sealed_Mana_Compensation'),supports:supports.map(e=>e.receipt)});
+      // SS14 attribute 1304 has a factor of 1. Ordinary compensation
+      // modifies it additively (mod 3), 707327 multiplicatively (mod 4).
+      // 1001000622 converts the resulting percentage, not an MP amount.
+      const conversion=conversions[0];
+      const efficiency=(1+compensation/100)*(1+(conversion?.value??0)/100);
+      const reserved=sealed*cost/efficiency;
+      if(conversions.length>1)fail(row,'같은 스킬에 봉인 전환을 중복 장착할 수 없습니다.');
+      else if(!(efficiency>0&&Number.isFinite(reserved))||cost<0)fail(row,'봉인 MP 보상·소모 배율 범위를 확인하세요.');
+      else push(row,'sealed_mana_percent',conversion?0:reserved,'add');
+      row.mechanics.push({kind:'nether-reservation',base:sealed,compensation,cost,receipt:netherRule('Sealed_Mana_Compensation'),
+        ...(conversion&&{lifePercent:reserved,conversion}),supports:supports.map(e=>e.receipt)});
     }else if(aura||reserveOnly)fail(row,'이 패시브의 봉인 MP 형식·계산 근거 미확인');
     row.status=row.blockers.length?'partial':'mapped';
   }

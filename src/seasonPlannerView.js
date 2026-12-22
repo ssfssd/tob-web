@@ -206,7 +206,7 @@ export function renderEffectSources(s, path = null) {
 function renderBuildSlotPreview(s, preview, options) {
   return renderSlotPreview(preview,esc,{...options,partialConfirmation:s.pending?.size?null:s.partialDpsConfirmation});
 }
-function drawerDps(s, comparison, action, {status='',assumedComparison,energyChange,traitChange,partialComparison,skillSpeedChanges,afterLabel='현재 DPS · 전투 조건 변경'}={}) {
+function drawerDps(s, comparison, action, {status='',assumedComparison,energyChange,traitChange,partialComparison,skillSpeedChanges,resourceChanges,afterLabel='현재 DPS · 전투 조건 변경'}={}) {
   const format=n=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:2}):'미확정';
   const current=s.report.fullDps.supported?s.report.fullDps.dps:null;
   const estimate=s.report.assumedDps?.supported?s.report.assumedDps.dps:null;
@@ -239,7 +239,14 @@ function drawerDps(s, comparison, action, {status='',assumedComparison,energyCha
   const energy=energyChange?`<small data-role="candidate-energy">에너지 ${energyChange.before.used}/${energyChange.before.maximum} → ${energyChange.after.used}/${energyChange.after.maximum}</small>`:'';
   const trait=traitChange?`<small data-role="memory-trait-preview">${esc(traitChange)}</small>`:'';
   const fixedRate=unchanged&&skillSpeedChanges?.some(row=>Number.isFinite(row.fixedManualRate));
-  return `<div class="drawer-dps" aria-label="${partial?'부분':compareAssumed||showEstimate?'방어 전':'전체'} DPS와 적용"><div aria-live="polite"><small>${label} ${delta?'<b>'+delta+'</b>':''}</small><strong>${status||values}</strong>${energy}${trait}${fixedRate?'<small>전투 조건의 사용 횟수 유지</small>':''}</div>${action}</div>`;
+  const hpChange=resourceChanges?.find(r=>r.label==='HP 봉인');
+  const balance=!status&&hpChange?['사용 가능 HP','사용 가능 MP'].map(name=>{
+    const r=resourceChanges.find(v=>v.label===name);
+    if(!r)return '';
+    const value=name==='사용 가능 HP'&&hpChange.b>100?'봉인 초과':format(r.b);
+    return `<small data-role="seal-balance">${name} ${format(r.a)} → ${value}</small>`;
+  }).join(''):'';
+  return `<div class="drawer-dps" aria-label="${partial?'부분':compareAssumed||showEstimate?'방어 전':'전체'} DPS와 적용"><div aria-live="polite"><small>${label} ${delta?'<b>'+delta+'</b>':''}</small><strong>${status||values}</strong>${balance}${energy}${trait}${fixedRate?'<small>전투 조건의 사용 횟수 유지</small>':''}</div>${action}</div>`;
 }
 export function renderSkillPickerFooter(s, id=s.picker?.candidate, status='', disabled=false) {
   const support=Number.isInteger(s.supportIndex);
@@ -249,7 +256,7 @@ export function renderSkillPickerFooter(s, id=s.picker?.candidate, status='', di
   const action=id?button(label,'equip-item',`${attrs}${disabled?' disabled':''}`):button('후보 선택','equip-item','disabled');
   const preview=status?null:s.picker?.preview;
   return drawerDps(s,preview?.comparison,action,{status,assumedComparison:preview?.assumedComparison,
-    energyChange:preview?.skill?.energyChange,partialComparison:preview?.partialComparison});
+    energyChange:preview?.skill?.energyChange,partialComparison:preview?.partialComparison,resourceChanges:preview?.resourceChanges});
 }
 function renderSkillSwapPreview(swap){
   const {rowIndex,value}=swap.edit;
@@ -337,7 +344,9 @@ export function renderSkillCandidateResult(s) {
 }
 function renderSupportFacts(entry) {
   const rows=entry?.supportFacts??[];
-  return (entry?.unsupportedReason?`<p data-role="support-unsupported">${esc(entry.unsupportedReason)}</p>`:'')
+  const socket=entry?.receipt?.socket;
+  return (socket?`<small data-role="support-native-slot">게임 장착 칸 · 액티브 ${socket.column}번째 (원문은 패시브로 표기)</small>`:'')
+    +(entry?.unsupportedReason?`<p data-role="support-unsupported">${esc(entry.unsupportedReason)}</p>`:'')
     +(rows.length?`<div class="support-facts" aria-label="보조 조건별 수치">${rows.map(({label,value,unit})=>
       `<div><span>${esc(label)}</span><strong>${esc(Number(value.toFixed(5)).toLocaleString('ko-KR',{maximumFractionDigits:5}))}${esc(unit)}</strong></div>`).join('')}</div>`:'');
 }
@@ -669,7 +678,9 @@ function equippedSkillResourceCost(report,index) {
   if (reservations.length) {
     const known=reservations.every(r=>!r.blocked&&(r.active===false||Number.isFinite(r.applied)));
     const percent=known?reservations.reduce((sum,r)=>sum+(r.active===false?0:r.applied),0):null;
-    values.push(['이 스킬의 봉인 MP',known?`${number(percent)}%`:'확인 필요']);
+    const converted=reservations.find(row=>Number.isInteger(row.lifeSupportIndex));
+    if(converted)values.push(['이 스킬의 봉인 HP',known?`${number(converted.lifeApplied)}%`:'확인 필요']);
+    if(!converted||percent>0)values.push(['이 스킬의 봉인 MP',known?`${number(percent)}%`:'확인 필요']);
   }
   return values.length?`<dl class="native-stat-list" data-role="equipped-skill-resource-cost" aria-label="보조와 장비가 반영된 자원 소모">${values.map(([label,value])=>
     `<div class="native-stat-cell"><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`:'';
@@ -784,7 +795,8 @@ function skillLinkBoard(s,skills) {
 }
 export function skillSealSummary(mana) {
   const fmt=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:2});
-  return 'MP 봉인 '+(Number.isFinite(mana.reservedManaPercent)?fmt(mana.reservedManaPercent)+'%':'미확인')+(Number.isFinite(mana.unreservedMana)?' · 사용 가능 MP '+fmt(mana.unreservedMana):'');
+  return 'MP 봉인 '+(Number.isFinite(mana.reservedManaPercent)?fmt(mana.reservedManaPercent)+'%':'미확인')+(Number.isFinite(mana.unreservedMana)?' · 사용 가능 MP '+fmt(mana.unreservedMana):'')+
+    (mana.reservedLifePercent>0?' · HP 봉인 '+fmt(mana.reservedLifePercent)+'%':'');
 }
 function combatPanel(s) {
   const recovery=s.report.fullDps.burstRecovery;

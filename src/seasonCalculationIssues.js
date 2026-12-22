@@ -4,6 +4,10 @@ export const UNVERIFIED_SUPPORT = '계산 미지원 · ';
 // These checks depend on both the main skill and a support. They run after
 // binding, so the support's own condition controls cannot mark them invalid.
 export const supportInputIssues = new Map([
+  ['동시 적중 횟수가 최대 중첩과 동결 고드름의 적중 횟수를 초과했습니다.', ['Icebound_Beam_Ring_Blade_Noble','snapshot-2003']],
+  ['번개 사슬 적중 횟수가 투사체별 지속 시간을 초과했습니다.', ['Sparkle_Magnetic_Field_Magnificent','snapshot-1003']],
+  ['본타와 함께 적중한 추가 고드름 발동 횟수가 본타 적중 수를 초과했습니다.', ['Homing_Frost_Bolt_Deep_Chill_Noble','snapshot-2002']],
+  ['실측 추가 몰락이 영역 수와 기본 중첩으로 가능한 범위 또는 최대 중첩을 초과했습니다.', ['Corrosive_Shot_Degeneration_Noble','snapshot-2001']],
   ['실제 생성되는 침식 오브 수를 초과했습니다.', ['Corrosion_Focus_Splash_Noble', 'snapshot-1000']],
   ['현재 전체 소환체 수가 입력한 소환체의 합보다 적습니다.', ['Summon_Erosion_Magus_Wicked_Magnificent', 'snapshot-1000']],
   ['눈보라의 증가 횟수와 적중 웨이브 수를 확인하세요.', ['Carpet_Bombardment', 'snapshot-1000']],
@@ -23,6 +27,8 @@ export function seasonIssueCause(value) {
   const reason = typeof value === 'string' ? value : value?.reason ?? value?.inactiveReason ?? '';
   if (reason.includes(UNVERIFIED_SUPPORT)) return 'source';
   if (supportInputIssues.has(reason)) return 'input';
+  // These describe observed overlap. The word 중복 here is not a duplicate item.
+  if (/중복 적중한 추가 유령 칼날 수를 생성 수 안에서 선택하세요|중복 정산된 비율과 1회를 넘는 정산 횟수를 입력하세요/u.test(reason)) return 'input';
   if (/사용자 옵션 \d+: SS14에서 해석할 수 없는 옵션/u.test(reason)) return 'parsing';
   if (/^(?:tlidb-effect-(?:stat|operation)-unmapped|tlidb-condition-input-unmapped|conditional-input-mapping-unavailable|tlidb-per-unit-input-unavailable)$/u.test(reason)) return 'integration';
   if (/^(?:conditional|per-unit|capped)-effect-pattern-unsupported$|^unsupported-numeric-tooltip-clause$|^calculation-mechanic-without-structured-value$/u.test(reason)) return 'parsing';

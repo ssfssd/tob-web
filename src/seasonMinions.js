@@ -2,17 +2,17 @@ import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { netherMore } from './seasonNetherRemaining.js';
 import { mechanicPage } from "./seasonMechanicInputs.js";
-import { checkSeasonSupportHost, MANIACAL_ARMY_ID } from "./seasonSupport.js";
+import { checkSeasonSupportHost } from "./seasonSupport.js";
 import { readSkillMainStats } from "./seasonOffense.js";
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { SS14_THEA_EFFECTS } from "./data/ss14TheaEffects.generated.js";
 import { SEASON_GEAR_LEVEL_STATS, fixedSeasonErosionResistance, isSeasonTargetDamageTaken, seasonMinionDamageConversion } from './seasonGearEffects.js';
 import { evaluateTlidbSkillDamage } from './tlidbSkillDamageRuntime.js';
 import { resolveSeasonSkillLevel, seasonOverlevelDamageMultiplier } from './seasonSkillLevels.js';
-import { hasObservedDarkGate } from './seasonMindInfusion.js';
 import { theaState } from './seasonTheaState.js';
 
-import { summonActionProfile, summonActions, summonFields } from './seasonSummonActions.js';
+import { summonActions, summonFields } from './seasonSummonActions.js';
+export { seasonMinionProfile, seasonObservedCommandSlot } from './seasonSummonActions.js';
 
 export const SEASON_MINION_FIELDS = {
   ...summonFields,
@@ -37,38 +37,7 @@ const common = ["minionCount", "minionUptime", "minionBaseMin", "minionBaseMax",
 export const seasonMinionFieldKeys = profile => [...common, ...(profile.fields ?? (profile.kind === "synthetic-troop" ? ["command", "minionSpecialRate"]
   : profile.basicOnly ? ['growth','magusOtherSkills']
   : ["minionEnhancedRate", "minionEmpowerRate", "minionUltimateRate", "growth", "enemyFrostbite", "frostEmpowerActive", ...Array.from({ length: 5 }, (_, i) => `frostEmpower${i + 1}`)]))];
-export function seasonObservedCommandSlot(build) {
-  const slots = [...(build?.skills?.active ?? []), ...(build?.skills?.passive ?? [])];
-  const synthetic = slot => SS14_CARDS_EN.records[slot?.skillId]?.tags?.includes("Synthetic Troop");
-  const army = slots.findIndex(slot=>synthetic(slot) && slot.supports?.some(s=>s?.supportId===MANIACAL_ARMY_ID));
-  const darkGate = hasObservedDarkGate(build);
-  if (army<0 && !darkGate) return -1;
-  const guard = slots.findIndex(slot=>seasonMinionProfile(slot?.skillId)?.kind==="synthetic-troop");
-  return guard >= 0 ? guard : army >= 0 ? army : slots.findIndex(synthetic);
-}
 export const seasonCommandDamageMultiplier = command => 1 + Math.max(0, command) * .03;
-export function seasonMinionProfile(id, cards = SS14_CARDS_EN) {
-  const card = cards.records[id];
-  if (card?.season !== "SS14" || card.status !== "collected-preview") return null;
-  const detail = card.detail.split("Details\n")[1];
-  const actions=summonActionProfile(card);
-  if(actions)return actions;
-  const basic={
-    Summon_Rock_Magus:['Shattered_Stone','physical','Attack','Shattered Stone'],
-    Summon_Thunder_Magus:['Lightning_Star','physical','Attack','Lightning Star.'],
-    Summon_Fire_Magus:['Blazing_Dance','fire','Spell','Blazing Dance.'],
-  }[card.sourceRecordKey];
-  if(basic&&detail?.split('\n').includes('Base Skill: '+basic[3])
-    &&(basic[0]!=='Lightning_Star'||detail.includes("Converts 100% of Spirit Magi's Physical Damage to Lightning Damage.")))
-    return {card,kind:'spirit-magus',basicOnly:true,type:basic[1],damageForm:basic[2],
-      skills:[{slug:basic[0],field:'minionBasicRate'}]};
-  if (card.sourceRecordKey === "Summon_Frost_Magus" && detail === "Summon Frost Magus:\nSummons 1 Frost Magus\nThis skill summons up to 1 Minions\n+1 Max Frostbite Rating for the Minions summoned by this skill for every +1 Max Frostbite Rating\nSpirit Magi become undefeatable\nWhen Spirit Magi become undefeatable, they gain Reconjuring\nOrigin of Spirit Magus :\nGains Origin of Ice, restoring 3.825 % of Max Life and Max Energy Shield per second to the summoner\nFrost Magus:\nBase Skill: Glacier Ripples.\nEmpower Skill: Frost Release.\nEnhanced Skill: Permafrost Cast.\nUltimate: Ice Earthshaker.") return {
-    card, kind: "spirit-magus", type: "cold", damageForm: "Spell", skills: [{ slug: "Glacier_Ripples", field: "minionBasicRate" },
-      { slug: "Permafrost_Cast", field: "minionEnhancedRate" }, { slug: "Frost_Release", field: "minionEmpowerRate" }, { slug: "Ice_Earthshaker", field: "minionUltimateRate" }] };
-  if (card.sourceRecordKey !== "Summon_Machine_Guard") return null;
-  if (detail !== "Summon Machine Guard:\nSummons 1 Machine Guard\nThis skill summons up to 4 Minions\n0.5 % Skill Area for Minions summoned by this skill for every 1 Command") return null;
-  return { card, kind: "synthetic-troop", type: "physical", damageForm: "Attack", skills: [{ slug: "Overpower", field: "minionBasicRate" }, { slug: "Onslaught_Punch", field: "minionSpecialRate" }] };
-}
 export function inspectSeasonMinionLevel(profile, level) {
   const {card} = profile;
   const item = { id:card.itemId, categoryId:'skills', tlidbText:{en:{...card,sourcePageVersion:'SS14'}} };
@@ -230,6 +199,12 @@ export function calculateSeasonMinion(build, report, entry, profile, effects, va
     if (link.rowIndex !== rowIndex) continue;
     if(link.unsupportedReason?.startsWith(UNVERIFIED_SUPPORT)){
       blockers.push(link.unsupportedReason);
+      continue;
+    }
+    if(link.blockers?.length&&link.conditionControls?.length){
+      // An incomplete support must not leave the unmodified summon DPS on
+      // the skill row while the combined calculation is waiting for input.
+      blockers.push(...link.blockers);
       continue;
     }
     for(const m of link.mechanics??[])if(m.kind==='minion-flat-crit')supportRating+=m.value;

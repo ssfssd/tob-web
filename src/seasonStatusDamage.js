@@ -30,6 +30,12 @@ export function statusDamage({key,b,links,combat,timed,effects,supports,tags,att
     base=b.corrosionWiltBase;count=b.wiltStacks;
     bonus*=1.3*(b.corrosionOnTerra?1+.26*b.terraCharges:1)*(b.corrosionSplit?.5:1);
     extra=get('corrosion-extra-wilt')??0;
+    const added=get('corrosion-observed-wilt');
+    if(added!==undefined){
+      if(count+added>ailment.limit||added>count*get('corrosion-limit-wilt'))
+        reasons.push('실측 추가 몰락이 영역 수와 기본 중첩으로 가능한 범위 또는 최대 중첩을 초과했습니다.');
+      count+=added;
+    }
   }else if(melting){
     base=0;
     count=b.flameIgnited/100;
@@ -91,7 +97,7 @@ export function statusDamage({key,b,links,combat,timed,effects,supports,tags,att
   return {type,kind:wilt?'wilt':'ignite',base,count,seconds,active,dps,explosion};
 }
 
-export function settledDamage({key,b,links,erosionHits,rate,combat,timed,reasons,profane}){
+export function settledDamage({key,b,links,erosionHits,rate,finisherRate,combat,timed,reasons,profane}){
   const get=kind=>links.find(m=>m.kind===kind)?.value;
   const count=key==='Wilt_Spike'?b.settledPerHit:get('deterioration-count');
   if(count===undefined)return null;
@@ -103,6 +109,13 @@ export function settledDamage({key,b,links,erosionHits,rate,combat,timed,reasons
   const more=links.filter(m=>m.kind==='deterioration-more').reduce((n,m)=>n*(1+m.value/100),
     1+(get('wilt-replace')??0)*(b.wiltBuff??0)/100);
   if(applied&&(!erosionHits||combat||timed))reasons.push('악화를 정산할 부식 적중과 독립적인 적용 구간을 확인하세요.');
-  if(applied*duration*rate>source.limit||applied>source.limit)reasons.push('악화 99중첩을 넘는 정산 순서는 미지원입니다.');
-  return {count:applied,duration,more,dps:(erosionHits??0)*source.ratio/100*more*applied};
+  const other=get('other-deterioration-count')??0;
+  if(other&&(!(finisherRate>0)||combat||timed))
+    reasons.push('다른 출처의 미정산 악화는 독립적인 콤보 피니시 구간에서만 지원합니다.');
+  if(applied*duration*rate+other>source.limit||applied+other>source.limit)reasons.push('악화 99중첩을 넘는 정산 순서는 미지원입니다.');
+  // Only still-unsettled stacks can be consumed. Never apply this support's
+  // or this skill's bonus to another source, or settle per starter hit.
+  const outside=other?other*get('other-deterioration-base')*finisherRate*source.ratio/100:0;
+  return {count:applied,duration,more,...(other&&{other,finisherRate,outside}),
+    dps:(erosionHits??0)*source.ratio/100*more*applied+outside};
 }

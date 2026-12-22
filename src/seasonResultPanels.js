@@ -918,7 +918,9 @@ function renderUtilitySkillCalculation(report,{index,entry,utility,buff}) {
   if(reservations.length) {
     const known=reservations.every(r=>!r.blocked&&(r.active===false||Number.isFinite(r.applied)));
     const total=known?reservations.reduce((sum,r)=>sum+(r.active===false?0:r.applied),0):null;
-    values.push(['봉인 MP',known?number(total)+'%':'확인 필요']);
+    const converted=reservations.find(row=>Number.isInteger(row.lifeSupportIndex));
+    if(converted)values.push(['봉인 HP',known?number(converted.lifeApplied)+'%':'확인 필요']);
+    if(!converted||total>0)values.push(['봉인 MP',known?number(total)+'%':'확인 필요']);
   }
   return `<div data-role="utility-skill-calculation">${calcRows(values)}</div>`;
 }

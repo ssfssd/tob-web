@@ -395,6 +395,9 @@ label[data-elixir-input][hidden] { display: none !important; }
   .board-option-diff {max-height:20dvh}
 }
 .drawer-dps {display:none}
+.drawer-dps [data-role="seal-balance"] {display:inline-block;margin-right:10px;max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.drawer-dps:has([data-role="seal-balance"]) > div {min-width:0}
+.drawer-dps:has([data-role="seal-balance"]) > button {flex-shrink:0}
 :is(.board-drawer,.extension-workspace,.hero-workspace,.season-native-modal:has(.shelf-toolbar)) > .drawer-dps {display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;background:#182129;border-top:1px solid #8c7753}
 :is(.board-drawer,.extension-workspace,.hero-workspace,.season-native-modal:has(.shelf-toolbar)) > .drawer-dps strong {display:block;font-variant-numeric:tabular-nums}
 :is(.board-drawer,.extension-workspace,.hero-workspace,.season-native-modal:has(.shelf-toolbar)) > .drawer-dps button {min-height:44px;flex:none}

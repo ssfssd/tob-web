@@ -61,7 +61,11 @@ export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,u
     if(phase===0&&(n||extra)||phase===1&&extra||phase===2&&!(n||extra))
       reasons.push('선택한 광선·고드름 적중 형태와 입력한 횟수가 다릅니다.');
     if(extra>casts*hitChance/100)reasons.push('동결 대상에 추가 발사한 횟수가 광선 적중 횟수를 초과했습니다.');
-    const blades=casts/route.maxStacks*groupDamage(n,65,hitChance,reasons)+extra;
+    const shared=get('ring-shared')??0;
+    if(shared>0&&(!n||shared>casts/route.maxStacks+1e-8||shared>extra))
+      reasons.push('동시 적중 횟수가 최대 중첩과 동결 고드름의 적중 횟수를 초과했습니다.');
+    // Each shared projectile adds one subsequent hit, not another first hit.
+    const blades=casts/route.maxStacks*groupDamage(n,65,hitChance,reasons)+extra-shared*.65;
     return {blades,targetRate:phase===1?blades:casts+ratio*blades};
   }
   const explosions=casts*get('immolate-explosions')/get('immolate-stacks');
@@ -126,7 +130,11 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     if(channel&&extra)reasons.push('채널링으로 변경되면 표식 화살을 발사하지 않습니다.');
     const initial=channel?0:b.markedBefore?marked:1;
     const groups=(mod('rain-original')??1)+extra;
-    return casts*groups*(initial+162/35*arrows*marked)*(1+(mod('rain-speed')??0)/100);
+    const first=mod('rain-first')??groups;
+    // 284905: only explosive arrows (damage index 1) use 30% retention.
+    // Count each marked arrow once. The critical count is already averaged.
+    const blasts=groups*arrows-(b.rainContacts>0?(groups-first)*.7:0);
+    return casts*(groups*initial+162/35*blasts*marked)*(1+(mod('rain-speed')??0)/100);
   }
   if(key==='Arrow_Einherjar'){
     const limit=5+(mod('arrow-cap')??0);
@@ -152,7 +160,10 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     const extra=b.ghostChance/100;
     const full=1+extra-max;
     const other=max+increment*max*(max-1)/2;
-    return rate*((other*(1-p)+finish*(max*p+full))/(1+extra));
+    // The blade in 623651 has no shotgun coefficient. Count confirmed
+    // damaging contacts, never the number of projectiles made available.
+    const hits=noBlast?1+(mod('ghost-contacts')??0):1;
+    return hits*rate*((other*(1-p)+finish*(max*p+full))/(1+extra));
   }
   if(key==='Thunder_Focus'){
     const cost=100+links.filter(m=>m.kind==='focus-threshold').reduce((n,m)=>n+m.value,0);
@@ -190,7 +201,12 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
       const mark=cardHelp(392);
       // Starter 1 applies the mark after hitting. It is removed at the end.
       const after=1+(b.spectralMark?mark.damageTaken:0)/100;
-      return casts*(1+after*(1+combo.finisher*((replaced?0:1)+shotgun(b.spectralContacts,70))))/3;
+      // The repeated attack in 358900 has no shotgun record. Its kill
+      // explosion, like that in 626480, uses the second damage row (983).
+      const impacts=replaced?b.spectralContacts+(mod('spectral-forward')??0):1+shotgun(b.spectralContacts,70);
+      const bombs=mod('spectral-bombs')??0,first=mod('spectral-groups')??0;
+      const detonations=(first+(bombs-first)*.30)*101/127;
+      return casts*(1+after*(1+combo.finisher*(impacts+detonations)))/3;
     }
     return casts*combo.weight/3;
   }
@@ -254,9 +270,18 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
       reasons.push('투사체 지속 시간과 적중 간격으로 가능한 횟수를 초과합니다.');
     const chain=mod('spark-chain');
     if(chain!==undefined){
-      if(chain>Math.floor(duration*mod('spark-chain-rate')+1e-8))reasons.push('번개 사슬 횟수가 투사체 지속 시간을 초과합니다.');
+      const perProjectile=Math.floor(duration*mod('spark-chain-rate')+1e-8);
+      if(chain>perProjectile)reasons.push('번개 사슬 횟수가 투사체 지속 시간을 초과합니다.');
       if(chain&&(secondaryUnsupported||mod('spark-chance')>0))reasons.push('추가 투사체와 번개 사슬의 보정·중복 적중 미지원');
-      return casts*(b.sparkHits+chain*mod('spark-chain-base')/((43+810)/2));
+      // The 36% field belongs to each projectile volley. The loss changes
+      // that field in percentage points. Lightning has a separate damage row.
+      const follow=mod('spark-follow')??0;
+      const projectiles=shotgun(1+follow,64+(mod('spark-loss')??0));
+      const followedChains=mod('spark-extra-chain')??0;
+      const lightning=chain+followedChains;
+      if(followedChains>perProjectile*follow)
+        reasons.push('번개 사슬 적중 횟수가 투사체별 지속 시간을 초과했습니다.');
+      return casts*(b.sparkHits*projectiles+lightning*mod('spark-chain-base')/((43+810)/2));
     }
     // The newly generated projectile cannot generate a third projectile.
     return casts*(b.sparkHits+repeats*(mod('spark-chance')??0)/100);

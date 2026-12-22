@@ -340,13 +340,19 @@ export function compareSeasonResourceCosts(report,after,basis,{allActive=false,r
   const resourceChanges = [
     {label:'사용 가능 MP',a:beforeMana.unreservedMana,b:afterMana.unreservedMana},
     {label:'MP 봉인',a:beforeMana.reservedManaPercent,b:afterMana.reservedManaPercent,unit:'%'},
+    ...((beforeMana.reservedLifePercent>0||afterMana.reservedLifePercent>0)?[
+      {label:'사용 가능 HP',a:beforeMana.reservedLifePercent>0?beforeMana.unreservedLife:report.character.values.life,
+        b:afterMana.reservedLifePercent>0?afterMana.unreservedLife:after.character.values.life},
+      {label:'HP 봉인',a:beforeMana.reservedLifePercent??0,b:afterMana.reservedLifePercent??0,unit:'%'},
+    ]:[]),
   ];
   const reservations=(snapshot,dps)=>new Map((dps.manaReservations??snapshot.character.manaReservations??[])
     .map(row=>[`${row.rowIndex}:${row.supportIndex??''}`,row]));
   const oldReservations=reservations(report,beforeDps), newReservations=reservations(after,afterDps);
   const manaReservationChanges=[...new Set([...oldReservations.keys(),...newReservations.keys()])].flatMap(key=>{
     const a=oldReservations.get(key), b=newReservations.get(key);
-    if(a?.name===b?.name&&a?.active===b?.active&&a?.blocked===b?.blocked&&!changed({a:a?.applied,b:b?.applied}))return [];
+    if(a?.name===b?.name&&a?.active===b?.active&&a?.blocked===b?.blocked&&!changed({a:a?.applied,b:b?.applied})
+      &&!changed({a:a?.lifeApplied,b:b?.lifeApplied}))return [];
     return [{a,b}];
   }).sort(({a,b},{a:left,b:right})=>(b??a).rowIndex-(right??left).rowIndex
     ||((b??a).supportIndex??-1)-((right??left).supportIndex??-1));
