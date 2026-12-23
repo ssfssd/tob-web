@@ -51,7 +51,6 @@ import {describeSeasonPrism} from './seasonPrismPlacement.js';
 import {isOfflineEdition} from './offlinePresentation.js';
 import {screenshotGroups,seasonScreenshotTargets} from './seasonScreenshotImport.js';
 import { RUNTIME_POLICY, LOCAL_LOG_ONLY_MESSAGE } from "./runtimePolicy.js";
-import { canLookUpIngameBuild } from './seasonIngameBuildCode.js';
 import { renderFarmView } from './seasonFarmView.js';
 import { presentGameText, seasonKoreanCardDetail } from './gameTextPresentation.js';
 import { MOON_LUNAR_RING_ID } from './seasonSupportRolls.js';
@@ -1723,25 +1722,29 @@ function overlay(s) {
         +`<small id="slate-page-export-note">${esc(exportIssue)} TOB JSON으로 저장하세요.</small>`
       : button(s.overlay.exporting91?'91TOB 확인 중…':'91TOB 파일로 저장','download-91-file',s.overlay.exporting91?'disabled':'');
     const filePicker=export91+(!board&&!isOfflineEdition()?button('스크린샷 가져오기','open-screenshot-import'):'')
-      +(!board&&canLookUpIngameBuild()?button('인게임 빌드코드 조회','open-ingame-code'):'')+'<label>빌드 JSON 열기 <small>TOB · 91TOB</small><input type="file" accept=".json,application/json" aria-label="빌드 JSON 열기" data-build-file></label>';
+      +(!board?button('게임 빌드 불러오기','open-ingame-code'):'')+'<label>빌드 JSON 열기 <small>TOB · 91TOB</small><input type="file" accept=".json,application/json" aria-label="빌드 JSON 열기" data-build-file></label>';
     content = pending?`<section aria-label="석판 변경 확인"><h3>미적용 석판 변경</h3><p>${esc(pending.targetBuild.name)} 빌드를 열기 전에 현재 변경을 선택하세요.</p><div class="board-import-actions">${button('석판 변경 보존 후 열기','board-import-apply')}${button('석판 변경 버리고 열기','board-import-discard')}${button('석판 편집으로','close')}</div></section>`
     : `${board?'':`${button("사본 저장", "copy")}${RUNTIME_POLICY.allowGameLogs ? button("게임 로그 가져오기", "local-log") : `<details><summary>게임 로그 가져오기 안내</summary><p>${esc(LOCAL_LOG_ONLY_MESSAGE)}</p></details>`}`}${button("TOB JSON으로 저장","download-build")}${filePicker}<details><summary>JSON 텍스트로 옮기기</summary><label>TOB SS14 빌드 내보내기<textarea readonly aria-label="TOB SS14 빌드 내보내기">${esc(exportSeasonWorkspace(doc))}</textarea></label><label>TOB SS14 빌드 가져오기<textarea id="native-import" aria-label="TOB SS14 빌드 가져오기"></textarea></label>${button("가져오기", "import")}</details>${board?button('석판 편집으로','close'):'<details><summary>이전 시즌 보관함</summary><button type="button" data-action="open-preserved-build">이전 시즌 빌드 열기</button></details>'}`;
   }
   else if (type === "share") content = `${s.overlay.savedList?`<p><strong>${esc(s.overlay.sourceName)}</strong> 저장본</p>`:''}<div class="build-share-panel"><label>공유 링크<input type="text" id="share-link" aria-label="공유 링크" readonly value="${esc(s.overlay.link)}" /></label>${button("공유 링크 복사","copy-link",s.overlay.link?"":"disabled")}<p id="share-status" role="status">${esc(s.overlay.message)}</p></div>
     ${s.overlay.savedList?'':`<details data-role="share-code-tools"><summary>빌드 코드로 공유하거나 가져오기</summary><label>내 빌드 코드<textarea id="share-code" readonly spellcheck="false" aria-label="내 빌드 코드">${esc(s.overlay.code)}</textarea></label>${button("코드 복사","copy-code",s.overlay.code?"":"disabled")}<label>받은 빌드 코드<textarea id="share-paste" spellcheck="false" placeholder="TOB14-1.…" aria-label="받은 빌드 코드">${esc(s.overlay.paste)}</textarea></label>${button("새 사본으로 열기","import-code")}</details>`}`;
   else if (type === 'ingame-code') {
-    const {code,result,preview,busy,shared}=s.overlay;
+    const {code,result,preview,busy,shared,matches,selected}=s.overlay;
+    const warnings=preview?.rows.filter(row=>row.reason).length??0;
+    const choose=matches?.length>1?matches.map((doc,i)=>button(esc(doc.targetBuild.name),'choose-ingame-copy',
+      `data-id="${i}" aria-pressed="${selected===i}"`)).join(''):'';
     const linked=s.document.targetBuild.ss14Inputs.characterCode;
     const rows=preview?.rows.map(row=>`<li>${esc(row.label)} · ${row.reason?esc(row.reason):`${esc(row.name)}${row.level?` Lv.${row.level}`:''}${(row.supports??[]).map(s=>` · ${esc(s.name)} Lv.${s.level}`).join('')}${row.rollCount?` · 옵션 수치 ${row.rollCount}개`:''}`}</li>`).join('');
     content=`<div class="code-import">
-      <label>빌드 코드 또는 링크<textarea id="ingame-build-code" data-role="ingame-code-input" maxlength="2700000" autocomplete="off" spellcheck="false" placeholder="인게임 번호 · TOB · 미니토치" ${busy?'disabled':''}>${esc(code)}</textarea></label>
-      <small>${canLookUpIngameBuild()?'인게임 번호를 조회할 때만 번호를 미니토치에 보냅니다.':'오프라인 · 인게임 번호는 연결만 가능합니다.'}</small>
-      <div>${button(busy?'확인 중…':canLookUpIngameBuild()?'확인·조회':'코드 확인','look-up-ingame-code',busy?'disabled':'')}
+      <label>빌드 코드 또는 링크<textarea id="ingame-build-code" data-role="ingame-code-input" maxlength="2700000" autocomplete="off" spellcheck="false" placeholder="인게임 번호 · 게임 조회 결과 JSON · TOB · TLP" ${busy?'disabled':''}>${esc(code)}</textarea></label>
+      <small>게임 번호로 이 브라우저에 저장한 빌드를 찾습니다. 게임 서버 직접 조회는 지원하지 않습니다.</small>
+      <div><label class="reference-file">게임 JSON 열기<input type="file" accept=".json,application/json" data-reference-file="character" ${busy?'disabled':''}></label>
+      ${button(busy?'확인 중…':'코드 확인','look-up-ingame-code',busy?'disabled':'')}
       ${button('번호만 연결','link-ingame-code',busy?'disabled':'')}${button('파밍 코드 열기','open-farm-code')}</div>
       ${linked?`<div><small>연결된 번호 · ${esc(linked)}</small>${button('번호 연결 해제','unlink-ingame-code',busy?'disabled':'')}</div>`:''}
       ${result?`<section aria-label="조회 결과" data-role="code-result" tabindex="-1" data-code-preview><strong>${esc(result.title||'인게임 빌드')}</strong><p>${[result.season||'시즌 확인 필요',result.main].filter(Boolean).map(esc).join(' · ')}</p>
-        ${preview?.reason?`<p>${esc(preview.reason)}</p>`:''}${rows?`<ul>${rows}</ul>`:''}
-        ${preview?.document?(shared?button('새 사본으로 열기','apply-ingame-build'):`<p>캐릭터 레벨과 전투 조건은 사본에서 확인하세요.</p>${button('확인된 항목을 새 사본으로 열기','apply-ingame-build')}`):''}</section>`:''}</div>`;
+        ${choose}${warnings?`<p class="reference-warning" role="status">확인이 필요한 항목 ${warnings}개</p>`:''}${preview?.reason?`<p>${esc(preview.reason)}</p>`:''}${rows?`<ul>${rows}</ul>`:''}
+        ${preview?.document?button(shared||matches?'새 사본으로 열기':preview.seasonKnown===false?'SS14 사본으로 열기':'확인된 항목을 새 사본으로 열기','apply-ingame-build'):''}</section>`:''}</div>`;
   }
   else if (type === "local-log") content = localLogPanel(s);
   else if (type==='screenshot') content=screenshotPanel(s);
@@ -1918,7 +1921,7 @@ export function renderSeasonPlanner(s) {
     : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
   return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button('코드','open-ingame-code','data-role="open-code" aria-label="빌드 코드"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
     <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">${button(s.navCollapsed?'☰':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}${tabs.filter(([id])=>id!=='support-matrix').map(([id, label]) => button(label, "section", `data-section="${id}" aria-pressed="${scene.section === id}"`)).join("")}</nav>
-    <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
+    <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files','ingame-code'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
     ${scene.section==='farming'?'':renderNativeDps(s)}</div>
     ${overlay(s)}</div>`;
 }

@@ -1,4 +1,5 @@
 import {assertFarming, emptyFarming, farmItem, farmPetByGameId, farmPoint, validGameNumber} from './seasonFarming.js';
+import {readReferenceJSON} from './seasonReferenceInput.js';
 
 const prefix='TOB14-F1.';
 const miniOrigin='https://tools.winterer.dev';
@@ -138,10 +139,11 @@ function gameDrops(build){
 // Optional local-only copy of a game response. Keep only validated layout
 // fields. Account info, raw messages, unrelated strategies and logs never
 // become part of a document, even if pasted with the response.
-function gameLayout(raw,current){
-  const build=raw?.bdContent?.bdData;
+export function referenceFarmLayout(reference,current=emptyFarming()){
+  if(reference.kind!=='farm')invalid();
+  const {build,code,seasonKnown}=reference;
   const tree=build?.spTalentTree;
-  const strategy=(raw?.strategy??raw?.bdStrategy)?.content?.strategyDetails;
+  const strategy=reference.strategy?.content?.strategyDetails;
   if(!Array.isArray(tree?.talentTree)||tree.talentTree.length>200)invalid();
   const f=emptyFarming();
   const seen=new Set();
@@ -164,15 +166,16 @@ function gameLayout(raw,current){
   const drops=gameDrops(build);
   f.pets=drops??structuredClone(current.pets);
   f.target=current.target;
-  if(validGameNumber(raw.bdId))f.gameCode=raw.bdId;
+  if(code)f.gameCode=code;
   if(tree.seasonTalentTree!=null&&(!Array.isArray(tree.seasonTalentTree)||tree.seasonTalentTree.length))
     throw Error('별도 시즌 재능이 들어 있어 기존 배치를 유지했습니다.');
   const note=['이계 재능',gear.length?'나침반':'',drops?'드롭 정령':''].filter(Boolean).join('·')+' 적용';
   const keep=[gear.length?'':'나침반',drops?'':'드롭 정령'].filter(Boolean).join('·');
-  return {value:assertFarming(f),label:'게임 파밍 데이터',note:note+(keep?' · '+keep+' 기존 선택 유지':'')};
+  return {value:assertFarming(f),label:'게임 파밍 데이터',copyOnly:true,seasonKnown,
+    note:note+(keep?' · '+keep+' 기존 선택 유지':'')};
 }
 export function parseFarmInput(raw,current=emptyFarming()){
-  if(typeof raw!=='string'||raw.length>512000)invalid();
+  if(typeof raw!=='string'||raw.length>2000000)invalid();
   let code=raw.trim();
   if(validGameNumber(code))return {value:{...current,gameCode:code},label:'인게임 파밍 코드',reference:true,
     note:'게임 조회용 번호만 연결합니다. 재능·나침반·정령은 그대로 유지됩니다.'};
@@ -181,7 +184,10 @@ export function parseFarmInput(raw,current=emptyFarming()){
     let value;
     try{value=JSON.parse(code);}catch{invalid();}
     if(value?.ok===true&&typeof value?.item?.code==='string')code=value.item.code;
-    else return gameLayout(value,current);
+    else return referenceFarmLayout(readReferenceJSON(code,{kind:'farm'}),current);
+  }
+  if(code.startsWith('[')){
+    return referenceFarmLayout(readReferenceJSON(code,{kind:'farm'}),current);
   }
   if(code.startsWith('https://')){
     const u=URL.parse(code);

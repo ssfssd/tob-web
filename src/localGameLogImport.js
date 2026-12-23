@@ -14,7 +14,7 @@ const gearSlots = { 1: 2, 2: 0, 3: 1, 4: 3, 5: 4, 6: 7, 7: 8, 8: 6, 9: 5, 10: 9 
 // ItemMgr copies Item.Level into SkillData.Level; SkillEquipMgr sends that
 // level to FSkillItemData. SkillItemLevel is not the equipped skill level.
 const levelOf = item => item.Level;
-function skillSlot(index) {
+export function skillSlot(index) {
   if (index >= 1 && index <= 5) return { rowIndex: index - 1, supportIndex: null };
   if (index >= 101 && index <= 505 && index % 100 >= 1 && index % 100 <= 5)
     return { rowIndex: Math.floor(index / 100) - 1, supportIndex: index % 100 - 1 };
@@ -179,6 +179,16 @@ export function applyLocalGameLog(document, preview, options) {
   copy = editSeasonWorkspace(copy, { kind: "name", value: `${document.targetBuild.name.slice(0, 138)} · 로그 사본` });
   const apply = edit => { copy = editSeasonWorkspace(copy, edit); };
   if (preview.characterLevel !== null && preview.characterLevel !== undefined) apply({kind:'hero-level',value:preview.characterLevel});
+  copy = applyEquippedRows(copy, rows, preview.rows);
+  if (slates) apply({ kind: "slate-log", value: slates });
+  apply({ kind: "log-review-reset", value: slates ? 1 : 0 });
+  return copy;
+}
+
+// Both a login snapshot and a build reference use the same equipment schema.
+// Callers supply only validated rows and decide how to isolate a new document.
+export function applyEquippedRows(copy, rows, allRows = rows) {
+  const apply = edit => { copy = editSeasonWorkspace(copy, edit); };
   for (const row of [...rows.filter(r => r.category !== "supports"), ...rows.filter(r => r.category === "supports")]) {
     if (row.removed) {
       if (row.category === "gear") apply({ kind: "gear-selection", slotIndex: row.index, value: "" });
@@ -205,7 +215,7 @@ export function applyLocalGameLog(document, preview, options) {
       const normalized = normalizeBuild(copy.targetBuild);
       const slot = [...normalized.skills.active, ...normalized.skills.passive][row.index];
       if (!slot?.skillId) throw new Error(`${row.label}의 메인 스킬을 먼저 선택하세요.`);
-      const expectedMain = preview.rows.find(r => r.category === "skills" && r.index === row.index);
+      const expectedMain = allRows.find(r => r.category === "skills" && r.index === row.index);
       if (expectedMain && (expectedMain.removed || slot.skillId !== expectedMain.itemId))
         throw new Error(`${row.label}과 함께 로그의 메인 스킬도 선택하세요.`);
       if (slot.unlockedSupportCount <= row.supportIndex) apply({ kind: "support-count", rowIndex: row.index, value: row.supportIndex + 1 });
@@ -213,7 +223,5 @@ export function applyLocalGameLog(document, preview, options) {
       apply({ kind: "support-level", rowIndex: row.index, supportIndex: row.supportIndex, value: row.level });
     }
   }
-  if (slates) apply({ kind: "slate-log", value: slates });
-  apply({ kind: "log-review-reset", value: slates ? 1 : 0 });
   return copy;
 }

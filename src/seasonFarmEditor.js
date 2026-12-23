@@ -9,8 +9,9 @@ export const farmSlotType=slot=>slot==='probe'?'probe':slot==='seasonCompass'?'s
 export const farmSlotValue=(f,slot)=>typeof slot==='number'?f.compasses[slot]:f[slot];
 export const farmingOf=s=>s.document.targetBuild.ss14Inputs.farming??emptyFarming();
 export function openFarmCode(s,text,{preview=false}={}){
-  const paste=text||s.farmUi?.paste||'';
-  const parsed=preview?parseFarmInput(paste,farmingOf(s)):null;
+  let paste=text??s.farmUi?.paste??'';
+  const parsed=preview===true?parseFarmInput(paste,farmingOf(s)):preview||null;
+  if(parsed?.copyOnly)paste=parsed.value?.gameCode??'';
   s.overlay=null;s.fromOverview=false;s.section='farming';
   s.farmUi={tab:'codes',paste,preview:parsed};
   s.focusRole=parsed?'farm-preview':'farm-paste';
@@ -35,6 +36,23 @@ function selectTarget(target,key,value){
 }
 function clearCandidate(ui){
   Object.assign(ui,{gear:null,pet:null,rank:null,point:null,moveFrom:null,clear:false,query:'',filter:'all',preview:null});
+}
+export function previewFarmCode(api,text,current){
+  const parsed=parseFarmInput(text,current);
+  if(!parsed.reference)return parsed;
+  const matches=api.findGameReferences(parsed.value.gameCode,'farm');
+  if(!matches.length)return {...parsed,note:'이 브라우저에 저장된 배치가 없습니다. 게임 조회 결과 JSON을 열거나 번호만 연결하세요.'};
+  const seen=new Set(),options=[];
+  for(const doc of matches){
+    const value=doc.targetBuild.ss14Inputs.farming;
+    const key=JSON.stringify(value);
+    if(seen.has(key))continue;
+    seen.add(key);
+    options.push({name:doc.targetBuild.name,value});
+  }
+  const label='저장된 파밍 배치';
+  if(options.length>1)return {label,options,note:'이 번호에 연결한 배치를 선택하세요.'};
+  return {label,value:options[0].value,copyOnly:true,note:options[0].name};
 }
 export function farmAction(s,api,action,d={}){
   const {f,cluster,slot,petSlot,gear,gearId,pet,petId,rank,target}=farmScreen(s);
@@ -139,11 +157,24 @@ export function farmAction(s,api,action,d={}){
       break;
     }
     case 'farm-preview':
-      ui.preview=null;
-      ui.preview=parseFarmInput(ui.paste??'',f);focus('preview');break;
+      ui.preview=null;ui.fileRequest=null;
+      ui.preview=previewFarmCode(api,ui.paste??'',f);
+      if(ui.preview.copyOnly)ui.paste=ui.preview.value.gameCode;
+      focus('preview');break;
+    case 'farm-choose-saved':{
+      const option=ui.preview?.options?.[id];
+      if(!option)throw Error('파밍 번호를 다시 확인하세요.');
+      ui.preview={...ui.preview,value:option.value,note:option.name,copyOnly:true};
+      focus('preview');break;
+    }
     case 'farm-unlink':apply({type:'code',code:''});ui.preview=null;ui.notice='파밍 번호 연결을 해제했습니다.';break;
     case 'farm-import':
       if(!ui.preview?.value)throw Error('먼저 파밍 코드를 확인하세요.');
+      if(ui.preview.copyOnly){
+        if(ui.preview.value.gameCode!==ui.paste.trim())throw Error('변경한 번호를 다시 확인하세요.');
+        api.openFarmCopy(ui.preview.value);
+        break;
+      }
       // Re-check against current slots in case the user has undone an edit.
       set(parseFarmInput(ui.paste,f).value);
       ui.cluster=null;ui.slot=0;ui.petSlot=0;ui.paste='';
@@ -167,7 +198,7 @@ export function handleFarmAction(s,api,action,d){
 export function farmInput(s,root,input){
   const ui=s.farmUi??={};
   if(input.dataset.farmInput==='paste'){
-    ui.paste=input.value;ui.preview=null;ui.error='';ui.notice='';
+    ui.paste=input.value;ui.preview=null;ui.error='';ui.notice='';ui.fileRequest=null;
     root?.querySelector?.('[data-role="farm-preview"]')?.remove();
     root?.querySelector?.('[data-role="farm-error"]')?.remove();
     root?.querySelector?.('[data-role="farm-notice"]')?.remove();

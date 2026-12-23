@@ -226,13 +226,16 @@ function codeView({f,ui},v){
   const link=miniChartLink(f);
   return `<div class="farm-columns farm-codes">
     <section class="farm-inspector"><h2>불러오기</h2>
-      <label>파밍 코드 또는 배치 링크<textarea data-role="farm-paste" data-farm-input="paste" spellcheck="false" maxlength="512000" placeholder="인게임 번호 · TOB 파밍 코드 · 미니토치 배치 링크">${esc(ui.paste??'')}</textarea></label>
-      <small>인게임 번호만 연결하면 현재 배치가 유지됩니다.</small>
-      ${action('코드 확인','preview')}
+      <label>파밍 코드 또는 배치 링크<textarea data-role="farm-paste" data-farm-input="paste" autocomplete="off" spellcheck="false" maxlength="2000000" placeholder="인게임 번호 · 게임 조회 결과 JSON · TOB 파밍 코드 · 배치 링크">${esc(ui.paste??'')}</textarea></label>
+      <small>게임 번호로 이 브라우저에 저장한 배치를 찾습니다. 게임 서버 직접 조회는 지원하지 않습니다.</small>
+      <div class="reference-actions"><label class="reference-file">파밍 JSON 열기<input type="file" accept=".json,application/json" data-reference-file="farm"></label>
+      ${action('코드 확인','preview')}</div>
       ${p?`<section data-role="farm-preview" tabindex="-1"><h3>${esc(p.label)}</h3>
         ${p.note?`<p>${esc(p.note)}</p>`:''}
         ${p.link?`<a class="farm-ref" target="_blank" rel="noreferrer noopener" href="${esc(p.link)}">공유 글 열기 ↗</a>`:''}
-        ${p.value?layoutSummary(p.value,v,true)+action(p.reference?'번호만 연결':'이 배치 적용','import','class="farm-primary"'):''}</section>`:''}
+        ${p.options?.map((item,i)=>action(esc(item.name),'choose-saved',`data-id="${i}" aria-pressed="${item.value===p.value}"`)).join('')??''}
+        ${p.seasonKnown===false?'<small>시즌 표기 없음 · SS14 기준으로 확인합니다.</small>':''}
+        ${p.value?(p.reference?'':layoutSummary(p.value,v,true))+action(p.reference?'번호만 연결':p.copyOnly?'새 사본에 배치 적용':'이 배치 적용','import','class="farm-primary"'):''}</section>`:''}
       ${ui.notice?`<p role="status" data-role="farm-notice">${esc(ui.notice)}</p>`:''}
     </section>
     <section class="farm-inspector" data-role="farm-export" tabindex="-1"><h2>현재 파밍 빌드</h2>

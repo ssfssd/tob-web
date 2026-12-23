@@ -82,12 +82,52 @@ export function importIngameTalents(copy,payload,rows){
     rows.push({label:'재능',reason:'네 칸을 초과하는 재능 보드 순서를 확인할 수 없습니다.'});
     return copy;
   }
+  return applyBoards(copy,rows,{arranged,nodes,cores,blocked});
+}
+
+// ViewPlayerMgr preserves the index of each career, including empty slots.
+// An activated core is a separate bonusGeniusInfo entry, never an inferred point.
+export function importReferenceTalents(copy,info,rows) {
+  if (info===undefined) return copy;
+  if (!Array.isArray(info)||info.length>4) throw Error('재능 보드 목록을 확인하세요.');
+  const arranged=[],nodes=new Map(),cores=[],blocked=new Set();
+  for (const tree of info) {
+    const id=tree?.geniusCareerId;
+    if (id===0) {arranged.push(null);continue;}
+    if (!Number.isSafeInteger(id)||id<10||id>99||arranged.includes(String(id)))
+      throw Error('재능 보드의 종류가 겹치거나 올바르지 않습니다.');
+    const code=String(id), board=boardCatalog().get(code), points=new Map();
+    arranged.push(code);
+    nodes.set(code,points);
+    const entries=tree.geniusList??[], bonuses=tree.bonusGeniusInfo??[];
+    if (!Array.isArray(entries)||entries.length>200||!Array.isArray(bonuses)||bonuses.length>10)
+      throw Error('재능 포인트와 핵심 재능을 확인하세요.');
+    if (tree.prismInfo?.item || tree.Modifiers?.length) blocked.add(code);
+    for (const item of entries) {
+      const key=String(item?.geniusId);
+      if (!Number.isSafeInteger(item?.geniusId)||!key.startsWith(code)||!Number.isSafeInteger(item.point)||
+          item.point<0||points.has(key)||item.inPrismArea||item.extAffix?.length||item.disable&&item.point) blocked.add(code);
+      points.set(key,item?.point);
+    }
+    for (const bonus of bonuses) {
+      const coreId=bonus?.value?.geniusId;
+      if (coreId===0) continue;
+      const matches=board?.nodes.filter(n=>n.core && n.sourceId===String(coreId))??[];
+      if (!Number.isSafeInteger(coreId)||matches.length!==1) blocked.add(code);
+      else cores.push({code,node:matches[0]});
+    }
+  }
+  return applyBoards(copy,rows,{arranged,nodes,cores,blocked});
+}
+
+function applyBoards(copy,rows,{arranged,nodes,cores,blocked}){
+  const boards=boardCatalog();
   for(const [slotIndex,code] of arranged.entries()){
     if(!code)continue;
     const label=`재능 보드 ${slotIndex+1}`,board=boards.get(code);
     try {
       if(!board)throw new Error('SS14에서 확인되지 않은 재능 보드입니다.');
-      if(blocked.has(code))throw new Error(`${board.name}의 프리즘·역상 또는 중복 노드 정보를 확인해야 합니다.`);
+      if(blocked.has(code))throw new Error(`${board.name}의 프리즘·역상 또는 중복 노드와 포인트를 확인해야 합니다.`);
       const revelation=slotIndex===3&&hasRevelation(copy.targetBuild);
       if(slotIndex===3&&!revelation&&buildTraitSlots(copy.targetBuild,60).some(id=>id.includes('ui_yuenv062')))
         throw new Error('계시의 예언을 적용할 추억의 특성 단계를 확인해야 합니다.');

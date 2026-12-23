@@ -1,6 +1,4 @@
 import { readBoundedBuildCode } from './seasonBuildCode.js';
-import { isOfflineEdition } from './offlinePresentation.js';
-import { RUNTIME_POLICY } from './runtimePolicy.js';
 import { validGameNumber } from './seasonFarming.js';
 
 const origin = 'https://tools.winterer.dev';
@@ -10,17 +8,13 @@ const readJson = async stream => JSON.parse(decoder.decode(await readBoundedBuil
   return value;
 });
 
-export function canLookUpIngameBuild() {
-  return !isOfflineEdition() && (RUNTIME_POLICY.mode === 'local'
-    || !!globalThis.document?.querySelector('[data-current-release]'));
-}
-
 export function parseIngameBuildCode(raw) {
   let code = typeof raw === 'string' && raw.length <= 2048 ? raw.trim() : '';
   if (code.startsWith('https://')) {
     const url = URL.parse(code);
-    if (url?.origin === origin && !url.username && !url.password && url.pathname === '/tli/ingame/') code = url.searchParams.get('id') ?? '';
-    else if (url?.origin === origin && !url.username && !url.password && url.pathname === '/tli/view/') code = url.searchParams.get('ingame') ?? '';
+    const key = url?.pathname === '/tli/ingame/' ? 'id' : url?.pathname === '/tli/view/' ? 'ingame' : '';
+    if (key && url.origin === origin && !url.username && !url.password && url.searchParams.getAll(key).length === 1
+      && !url.searchParams.has('code') && !url.searchParams.has(key === 'id' ? 'ingame' : 'id')) code = url.searchParams.get(key);
     else code = '';
     code = code.replaceAll(' ', '+');
   }
@@ -55,24 +49,13 @@ export async function decodeMinitorchBuild(code,meta={}) {
   }
 }
 
-export async function lookUpIngameBuild(raw, fetcher = globalThis.fetch) {
+// A game number is a server-side reference, never a compressed build.
+// Only the documents explicitly saved on this device can identify a local match.
+export function savedGameReferences(raw, documents, type) {
   const code = parseIngameBuildCode(raw);
-  const endpoint = new URL('/api/ingame',origin);
-  endpoint.searchParams.set('id',code);
-  let response;
-  try {
-    response = await fetcher(endpoint, {credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(12000)});
-  } catch {
-    throw new Error('미니토치 변환기에 연결하지 못했습니다.');
-  }
-  if (response.status === 429) throw new Error('조회가 제한됐습니다. 잠시 뒤 다시 시도하세요.');
-  if (response.status >= 500) throw new Error('미니토치 변환기가 응답하지 않습니다. 잠시 뒤 다시 시도하세요.');
-  if (!response.ok) throw new Error('빌드를 찾지 못했습니다. 인게임 빌드코드를 확인하세요.');
-  try {
-    const result = await readJson(response.body);
-    if (result?.ok !== true) throw new Error();
-    return await decodeMinitorchBuild(result.code,result);
-  } catch {
-    throw new Error('미니토치에서 받은 빌드 형식을 확인할 수 없습니다.');
-  }
+  if (!['character','farm'].includes(type)) throw Error('불러올 빌드 종류를 확인하세요.');
+  return documents.filter(doc => {
+    const inputs = doc.targetBuild.ss14Inputs;
+    return (type === 'farm' ? inputs.farming?.gameCode : inputs.characterCode) === code;
+  }).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
 }
