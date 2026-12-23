@@ -1210,7 +1210,14 @@ export function evaluateTlidbSkillDamage(input = {}) {
   let cadenceKind = context.cadenceKind;
   if (!cadenceKind && cadenceKinds.size === 1) cadenceKind = [...cadenceKinds][0];
   if (persistentCadence) cadenceKind = 'spell';
-  if (hasCadence && !["attack", "spell"].includes(cadenceKind)) {
+  if (hasCadence && cadenceKind === 'spell' && context.damageConversion === 'ss14'
+    && !castTimeEffects.length && Number.isFinite(context.observedTriggerRate) && context.observedTriggerRate > 0) {
+    // An observed successful trigger rate already includes any gating.
+    actionRate = context.observedTriggerRate;
+    cadence = { kind:'trigger', rate:actionRate };
+    for (const [index,effect] of resolved.entries()) if (effect && !traced[index] && speedKind(effect.stat))
+      exclude(index, 'cadence', 'observed-trigger-rate');
+  } else if (hasCadence && !["attack", "spell"].includes(cadenceKind)) {
     castTimeEffects.forEach(({ index }) => exclude(index, "cadence", "cadence-kind-unavailable", true));
     synthetic("cadence", "cadence-kind-unavailable");
   } else if (hasCadence) {

@@ -4,8 +4,11 @@ import { SS14_CURRENT_IDENTITIES } from "./seasonCurrentDatabase.js";
 import { normalizeBuild } from "./engine.js";
 import { calculateSeasonSkill } from "./seasonCalculation.js";
 import { projectTonicSupports } from "./seasonUtilitySkills.js";
+import { projectTriggeredDefense, calculateWithMediums } from './seasonMediumTriggers.js';
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import {bindChargeGear} from './seasonChargeGear.js';
+import { extractGreedScaling, projectInsatiableGreed } from './seasonLawOfGreedReservation.js';
+import { bindFirebirdGear, firebirdRuntime, projectFirebird } from './seasonFirebird.js';
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { corrosionCard,isImplicitRoll } from './seasonCorrosion.js';
 import { parseTlidbGearTooltip, projectTlidbGearTooltipRollValues } from "./tlidbGearTooltipCalculation.js";
@@ -157,15 +160,15 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
     value: e.roll ? Number.isFinite(rollValues?.[e.roll.key]) && rollValues[e.roll.key] >= e.roll.min && rollValues[e.roll.key] <= e.roll.max
       ? rollValues[e.roll.key] : null : e.value }));
   const charge = isTarget ? bindChargeGear(item.id,record,build,rolled,parsedBlockers) : undefined;
-  const conditional = resolveSeasonGearConditions(charge?.effects??rolled, build,
+  const greed = isTarget ? extractGreedScaling(item.id,record,rolled) : null;
+  const conditional = resolveSeasonGearConditions(greed?.other ?? charge?.effects ?? rolled, build,
     { path: `gear.slots.${slotIndex}.${item.id}.conditions`, sourcePageSha256: record.sourcePageSha256 });
   const mapped = mapTlidbTooltipEffects(conditional.effects.filter(e => !SEASON_LOCAL_WEAPON_STATS.has(e.stat) && !SEASON_GLOBAL_FLAT_STATS.has(e.stat) && !logMechanicStats.has(e.stat) && !SEASON_NATIVE_GEAR_STATS.has(e.stat) && !isObservedTerraGearEffect(e)));
   const resolution = resolveTlidbTooltipEffects(mapped.effects, { rollValues });
-  const remaining=charge?.blockers??parsedBlockers;
+  const firebirdGear = isTarget ? bindFirebirdGear(build,slotIndex,record,parsedBlockers) : null;
+  const remaining=firebirdGear?.blockers??charge?.blockers??parsedBlockers;
   const reasons = [...remaining, ...conditional.blockers, ...mapped.blockers, ...resolution.excluded];
   const effectReasons = [...new Set([...conditional.blockers,...parsedBlockers.filter(issue=>issue.sourceConflict)].map(issue=>issue.reason))];
-  if (parsedBlockers.some(issue=>issue.reason==='insatiable-greed-unresolved'))
-    effectReasons.push('끝없는 탐욕 효과는 아직 계산할 수 없습니다.');
   if (remaining.some(issue=>!issue.sourceConflict) || mapped.blockers.length || resolution.excluded.length)
     effectReasons.push("SS14 장비 효과·조건·선택 수치 해석 미완료");
   // Keep the native parser vocabulary for the season-neutral damage evaluator.
@@ -175,6 +178,8 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
     reasons: effectReasons,
     effects: resolution.applied, rawEffects, controls, rollValues, effectBlockers: reasons,
     ...(charge&&{chargeGear:charge.chargeGear}),
+    ...(greed && { greedScaling: greed.perStack }),
+    ...(firebirdGear && { firebirdGear }),
     ...corrosion,
     conditionControls: conditional.conditions, inactive: [...conditional.inactive,...inactive],
     comparison: { scope: "gear-card-contributions-only", rows: sourceSeason === "SS13" && sourceSlot?.itemId === item.id ? compareSeasonGearEffects(item, sourceSlot, parsed, rollValues) : [],
@@ -354,6 +359,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
       ? "SS14 항목 원문은 연결됐지만 선택 효과·레벨·배치의 계산 연결은 미완료입니다."
       : "선택 구성별 수치 내역과 별개로 이 참조의 전체 효과 연결은 미완료입니다."] };
   });
+  build=firebirdRuntime(build,components);
   const gearEffects = components.filter(c => c.category === "gear").flatMap(c => c.calculations ?? []).flatMap(entry=>
     validSeasonGearEffects(entry).map(effect=>({...effect,path:`gear.slots.${entry.slotIndex}`})));
   const gearNumbedEffect=netherSum(gearEffects.filter(e=>e.operation==='add_percent'&&e.unit==='percent'&&e.value>=0),"numbed_effect");
@@ -392,6 +398,8 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     row.reasons = [...new Set(row.calculations.flatMap(e => e.blockers))];
     row.status = row.reasons.length ? "partial" : "mapped";
   }
+  projectFirebird(build,components,componentProjection);
+  projectTriggeredDefense(components);
   projectTonicSupports(components);
   const blessings = projectSeasonBlessings(build, componentProjection, components);
   componentProjection.effects.push(...blessings.effects);
@@ -403,6 +411,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     inputs.extra.push({ path: "skills.energyMax", label: "스킬 에너지", reason });
   }
   projectSeasonClockwork(componentProjection, components);
+  projectInsatiableGreed(build, components, componentProjection);
   const blockers = [...inputs.extra, ...componentProjection.allocation.issues.map((row) => ({ ...row, label: "배치 검증" })), ...componentProjection.rows.filter((row) => row.blockers.length).map((row) => ({
     path: row.path, label: row.name, reason: [...new Set(row.blockers.map((entry) => entry.reason))].join(" · "),
   })), ...components.filter((row) => row.status !== "mapped")
@@ -426,7 +435,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
   const calculateState=input=>projectSeasonBuild(input,{skills,gear,supports,sourceBuild,
     includeAverage:false,includeElixirUptime:false,beforeDefense});
   if (includeAverage) report.elixirAverage = calculateElixirAverage(original, componentProjection, calculateState);
-  report.fullDps = calculateSeasonDps(build, report);
+  report.fullDps = calculateWithMediums(build, report, calculateSeasonDps);
   if(includeElixirUptime)applyObservedElixirUptime(original,report,calculateState);
   report.numericStats = calculateSeasonNumericStats(report);
   report.fullDpsSupported = report.fullDps.supported;

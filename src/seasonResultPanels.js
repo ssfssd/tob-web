@@ -3,6 +3,7 @@ import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdvisor.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
 import { labeledGearRolls, renderNearbyEnemyField, renderSeasonDpsField, renderFixedNumbedField, usesTargetNumbedInput, renderObservedManaInput, seasonDpsInputRows } from './seasonWorkspaceView.js';
+import { FIREBIRD_FIELDS } from './seasonFirebird.js';
 import { nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { blessingConditionValue, boundBlessingStacks } from './seasonBlessings.js';
 import { inputDestinations, seasonConditionControlLabel } from './seasonInputRequirements.js';
@@ -184,9 +185,10 @@ function effectConditionFields(s, hasEffectOverrides) {
     const heading = grouped
       ? `<details><summary>${esc(label)}</summary><ul>${sources.map(({owner,path,group})=>`<li>${esc(effectSourceLabel(path,group))} · ${esc(owner)}</li>`).join('')}</ul></details>`
       : `<strong>${esc(owner)}</strong>${description ? `<details><summary>${esc(label)}</summary><p>${esc(description)}</p></details>` : `<small>${esc(label)}</small>`}`;
-    (automatic ? automaticFields : fields).push(`<div class="dock-effect-condition"><div>${heading}</div>
+    const assumption=control.assumption?`<small>${esc(control.assumption)}</small>`:'';
+    (automatic ? automaticFields : fields).push(`<div class="dock-effect-condition${assumption?' with-assumption':''}"><div>${heading}${assumption}</div>
       ${automatic ? `<output>${control.timedNumbed?(control.numbedMinimum>1?`마취 ${control.numbedMinimum}중첩 이상에서 적용`:'마취 중 적용'):control.observedNumbed!==undefined?`마취 ${control.observedNumbed}중첩 · ${esc(text)}`:'자동 · '+esc(text === '' || text == null ? '미입력' : text)}</output>`
-        : boolean ? `<select ${attributes}>${options.map(([v,t])=>`<option value="${v}"${v === value ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
+        : boolean || control.choices ? `<select ${attributes}>${(control.choices?[['','미선택'],...control.choices]:options).map(([v,t])=>`<option value="${v}"${v === value ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`
         : `<input type="number" ${attributes} min="${control.allowZero ? 0 : control.min ?? 0}" max="${control.max}" step="${control.integer === false ? 'any' : 1}" value="${esc(value)}" placeholder="미입력">`}</div>`);
   }
   for (const row of s.report.componentProjection.rows) {
@@ -348,9 +350,13 @@ export function renderResultConditions(s) {
       <div class="native-slot-actions">${button('스킬 계산 보기','result-tab',`data-tab="calculation" data-index="${row.rowIndex}" data-focus-role="calculation-skill"`)}
       ${hasSeasonSkillConditionOverrides(inputs.dps,row.rowIndex)?button('이 스킬 조건 초기화','clear-skill-conditions',`data-index="${row.rowIndex}"`):''}</div></details>`;
   }).join('');
+  const firebird=s.report.componentProjection.firebird;
   const dummyComparison=s.pending?.size?null:s.dummyComparison;
   return `<section class="native-result-conditions" aria-label="적용 중인 전투 조건">
     ${renderTrainingDummyPicker(inputs.dps?.enemy)}
+    ${firebird?`<fieldset data-role="dock-firebird"><legend>주력 · 장벽 폭발 Lv.${firebird.level}</legend>
+      ${Object.entries(FIREBIRD_FIELDS).map(([key,def])=>renderSeasonDpsField('firebird:'+key,{...def,shared:true},firebird[key]??'','장벽 폭발')).join('')}
+      <small>한 대상에 같은 장벽 수치로 각각 적중한 경우만 입력하세요. 장벽이 사라지기 전 재획득·동시 발동은 미지원입니다.</small></fieldset>`:''}
     ${dummyComparison?`<p class="native-stat-note" data-role="dummy-dps-comparison" role="status">허수아비 Lv.${dummyComparison.from} → Lv.${dummyComparison.to} · 전체 DPS <strong>${number(dummyComparison.before)} → ${number(dummyComparison.after)}</strong></p>`:''}
     ${Number.isFinite(s.report.fullDps.fixedErosionResistance)?`<p>대상 부식 저항 ${number(s.report.fullDps.fixedErosionResistance)}% 고정 적용 중</p>`:''}
     <details data-role="dock-enemy-defense"><summary>아머·저항·심화 직접 입력</summary><dl class="native-condition-values">${Object.keys(SEASON_DPS_ENEMY_FIELDS).filter(key=>key!=='numbedStacks').map(key => {
@@ -975,6 +981,18 @@ export function selectedSkillInputIssues(dps,row) {
 function renderUtilitySkillCalculation(report,{index,entry,utility,buff}) {
   const stats=entry?.values??{};
   const values=[];
+  const trigger=report.fullDps.triggers?.find(t=>t.rowIndex===index);
+  if(trigger){
+    const frequency=value=>value.toLocaleString('ko-KR',{maximumSignificantDigits:5})+'/초';
+    if(trigger.attemptRate!==undefined)values.push([trigger.burst?'매직 버스트 활성화':'촉발 시도',frequency(trigger.attemptRate)]);
+    if(trigger.period)values.push(['발동 간격',number(trigger.period)+'초']);
+    values.push(['실제 발동',frequency(trigger.rate)],['적용 쿨타임',number(trigger.cooldown)+'초'],
+      ['지속 시간',number(trigger.duration)+'초'],['유지율',number(100*trigger.uptime)+'%']);
+    if(trigger.casts)values.push(['발동 시각',trigger.casts.map(t=>number(t)+'초').join(' · ')]);
+    if(trigger.immediate)values.push(['보호막 충전','즉시 시작'],['유지 중 충전 속도','+'+number(trigger.speed)+'%']);
+    if(trigger.cursePath)for(const effect of buff?.effects??[])if(Number.isFinite(effect.activeValue))
+      values.push(['저주 적용 중 받는 대미지','+'+number(effect.activeValue)+'%'],['균등 분포 평균','+'+number(effect.value)+'%']);
+  }
   const level=buff?.level??entry?.level;
   if(Number.isInteger(level)) values.push(['적용 레벨',`Lv.${level}`]);
   if(utility?.utility==='restoration') values.push(
@@ -1011,7 +1029,7 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
     const buff=report.componentProjection.rows.find(projected=>projected.buffSkill===index&&projected.itemId===id);
     if(!row && index>=skills.active.length && !buff && !utility)return [];
     const card=SS14_CARDS.records[id];
-    const name=card?.koreanTextVerified&&card.season==='SS14'?card.name:'한국어 이름 미제공';
+    const name=row?.firebird?'장벽 폭발':card?.koreanTextVerified&&card.season==='SS14'?card.name:'한국어 이름 미제공';
     const slotName=index===0?'주력':index<skills.active.length?'액티브 '+(index+1):'패시브 '+(index-skills.active.length+1);
     return [{index,id,row,name,slotName,entry,utility,buff}];
   });
@@ -1022,11 +1040,15 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   const selector=slots.length===1 ? `<h2 data-role="calculation-skill" tabindex="-1">${slotTitle(selected)}</h2>`
     : `<select aria-label="계산할 스킬" data-calculation-skill data-role="calculation-skill">${slots.map(slot=>`<option value="${slot.index}"${slot.index===index?' selected':''}>${slotTitle(slot)}</option>`).join('')}</select>`;
   const activation=selected.buff?.isAura?auraActivationControl(report.componentProjection,index):null;
+  const medium=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
+    .find(l=>l.rowIndex===index&&l.mechanics?.some(m=>m.kind==='medium-gate'));
   const rankBasis=report[preferredSeasonDpsMetric(report)];
   const canRecommend=skills.active[index]?.skillId===id&&rankBasis?.supported
     &&rankBasis.rows.some(candidate=>candidate.rowIndex===index&&candidate.id===id&&candidate.supported);
   const actions=`<div class="skill-calc-actions">${button('스킬 편집','inspect-calculation-skill',`data-index="${index}" data-role="edit-calculation-skill"`)}
     ${skillConditionKeys(s,index,id).length?button('스킬 조건','result-tab',`data-tab="conditions" data-focus-role="dock-skill-conditions-${index}"`):''}
+    ${row?.firebird?button('장벽 조건','result-tab','data-tab="conditions" data-focus-role="dock-firebird" data-field="dps-input" data-field-key="firebird:gained"'):''}
+    ${medium?button('촉발체 조건','result-tab',`data-tab="conditions" data-index="${index}" data-field="support-condition" data-field-key="snapshot-2087"`):''}
     ${activation&&!activation.automatic?button('효과 조건','result-tab',`data-tab="conditions" data-field="component-condition" data-field-key="${esc(activation.key)}"`):''}
     ${canRecommend?button('교체 추천','rank-skill-replacement',`data-index="${index}" aria-label="${esc(selected.slotName+' · '+selected.name)} 교체 추천"`):''}</div>`;
   if(!row&&(selected.utility||selected.buff)) {
@@ -1056,6 +1078,7 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   const minionDeterioration = v.minionDeteriorationDps ?? 0;
   const amounts=SEASON_DPS_PARTS.flatMap(([key,label])=>{
     if (!Number.isFinite(v[key]) || v[key]===0) return [];
+    if(row?.firebird&&key==='repeatDps')return [['장벽 폭발',number(v[key])]];
     if (key==='minionDps' && minionDeterioration>0)
       return [[label,number(v[key]-minionDeterioration)],['소환체 악화',number(minionDeterioration)]];
     return [[label,number(v[key])]];
@@ -1155,9 +1178,14 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
       ? calcRows([['영약 유지율 반영 사용 횟수',perSecond(v.manualRate)+'/초']]) : '';
     return `<section class="skill-calculation" aria-label="선택 스킬 계산">${selector}${total}${remainingInputs}${typedDamage}${dotDefense}${useRate}${levelDetails}${moonStrike}${frostDetails}${dotDetails}${numbed}${burstCadence}${costs}${actions}${minionDamage}${renderSkillElixirDps(displayRow?.elixirDpsStates,index)}${elixirRoutes}${renderElixirAddedDamage(displayRow?.elixirAddedDamage)}</section>`;
   }
-  const useRate=assumed?displayRow?.useRate:direct?.offenseBasis?.rate;
+  const firebird=row?.firebird;
+  const greed=report.components.filter(c=>c.category==='gear').flatMap(c=>c.calculations??[]).find(c=>c.insatiableGreed)?.insatiableGreed;
+  const useRate=firebird?null:assumed?displayRow?.useRate:direct?.offenseBasis?.rate;
   const criticalChance=critical?.effectiveCriticalChance;
   const summary=displayRow?.supported?[
+    ...(firebird?[
+      ['획득 시 장벽',number(firebird.gained)],['기본 화염 대미지',number(firebird.baseHit),'장벽의 75%'+(firebird.growth!==1?' × '+firebird.growth.toFixed(5):'')],
+      ['실제 적중',number(firebird.rate)+'/초']]:[]),
     ...(displayRow.joinedForce?[['협력','메인 무기만 공격 · 서브 무기 대미지의 '+displayRow.joinedForce.percent+'% 추가',
       displayRow.joinedForce.sources.map(group=>group==='talents'?'재능':'신격 석판').join(' + ')]]:[]),
     ...(displayRow.demolisher?.damageTargets>1?[['적중 대미지 계산 범위',displayRow.demolisher.damageTargets+'마리 합산']]:[]),
@@ -1168,6 +1196,11 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
     ...(Number.isFinite(criticalChance)&&Number.isFinite(v.averageLandedHit)?[[averaged?'시작 시 크리티컬 확률':'크리티컬 확률',number(criticalChance)+'%']]:[]),
   ]:[];
   let steps='';
+  if(greed)steps+=calcGroup('끝없는 탐욕',number(greed.charge)+'% 충전 속도',calcRows([
+    ['공격 속도 보너스',number(greed.attack)+'% × 1.5'],['매직 버스트 최대 중첩',greed.max+'회'],
+    ...greed.applied.map(({stat,perStack,cap,total})=>[({damage:'대미지',skill_area:'스킬 범위',projectile_speed:'투사체 속도'})[stat],
+      number(total)+'%', '중첩당 '+number(perStack)+'% · 최대 '+cap+'%']),
+  ]),'insatiable-greed');
   const both=displayRow?.demolisher?.handMode==='both';
   if(displayRow?.joinedForce)steps+=calcGroup('협력 · 서브 무기에서 더한 대미지','전환 전',
     calcRows(Object.entries(displayRow.joinedForce.transferred).filter(([,v])=>v.max>0)

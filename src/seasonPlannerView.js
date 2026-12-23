@@ -412,7 +412,7 @@ function renderCandidateSupportOptions(picker,id){
       ? `<select ${attrs}><option value="">선택</option>${control.choices.map(([option,label])=>
         `<option value="${option}"${option===value?' selected':''}>${esc(label)}</option>`).join('')}</select>`
       : `<input type="number" ${attrs} min="${control.min}" max="${control.max}" step="${control.integer?'1':'any'}" value="${esc(value)}">`;
-    return `<label>${esc(control.label)}${field}</label>`;
+    return `<label>${esc(control.label)}${field}</label>${control.assumption?`<small>${esc(control.assumption)}</small>`:''}`;
   }).join('')}</fieldset>`;
 }
 function renderGearSkillChanges(preview, labels) {
@@ -778,6 +778,12 @@ export function renderEquippedSkillStats(s) {
   const slots = s.document?.targetBuild?.skills;
   const slot = s.skillIndex < 5 ? slots?.active[s.skillIndex] : slots?.passive[s.skillIndex - 5];
   const id = support ? slot?.supports[s.supportIndex]?.supportId : entry?.itemId;
+  if(!support&&entry?.firebird){
+    const saved=slot?.skillId?title(slot.skillId):'미장착';
+    return `<section data-role="skill-level-stats"><strong>목걸이 · 장벽 폭발 Lv.${entry.level}</strong>
+      <small>목걸이 해제 시 ${esc(saved)}</small>
+      ${button('장벽 조건','result-tab','data-tab="conditions" data-focus-role="dock-firebird" data-field="dps-input" data-field-key="firebird:gained"')}</section>`;
+  }
   const stats = support ? appliedSkillLevel(entry) : renderSkillLevelStats(entry,seasonSkillCalculationLevel(s.report,s.skillIndex).growthMultiplier);
   const base = support ? slot?.supports[s.supportIndex]?.level : slot?.level;
   const activation=auraActivationControl(s.report.componentProjection,s.skillIndex);
@@ -819,9 +825,12 @@ function equipmentPanel(s, category) {
   const label = i => gear ? SEASON_GEAR_SLOT_LABELS[i] : i===0?'주력':i<5?`액티브 ${i+1}`:`패시브 ${i-4}`;
   const positions = gear ? [0,1,2,3,4,5,6,9,7,8] : rows.map((_, i) => i);
   if (!gear) return `<div class="skill-overview" data-role="slot-workspace"><nav class="equipped-list" aria-label="스킬 슬롯"><header class="skill-overview-title"><h2>스킬</h2>${skillEnergy(b.skills)}</header>${rows.map((r,i)=>{
-    const main=r.skillId?skillSlotLevelDisplay(s.report,i,r.level):null;
+    const replacement=i===0?s.report.componentProjection.firebird:null;
+    const mainName=replacement?'장벽 폭발':r.skillId?title(r.skillId):'';
+    const main=replacement?{text:replacement.level,description:'목걸이 해제 시 '+(r.skillId?title(r.skillId):'미장착')}
+      :r.skillId?skillSlotLevelDisplay(s.report,i,r.level):null;
     return `<section class="skill-chain">
-    ${button(`${r.skillId?icon(r.skillId):'<span class="empty-slot-mark" aria-hidden="true">＋</span>'}<span><small>${label(i)}</small>${r.skillId?`<strong>${esc(title(r.skillId))}</strong>`:''}</span>${main?`<small class="chain-skill-level">Lv.${main.text}</small>`:''}`,'inspect-skill',`data-index="${i}" data-role="skill-slot-${i}" aria-label="${esc(label(i)+' · '+(r.skillId?title(r.skillId)+` · 기본 레벨 ${r.level}`:'미장착'))}"${main?.description?` title="${esc(main.description)}" aria-description="${esc(main.description)}"`:''} aria-haspopup="dialog"`)}
+    ${button(`${replacement?icon(b.gear.slots[4].itemId):r.skillId?icon(r.skillId):'<span class="empty-slot-mark" aria-hidden="true">＋</span>'}<span><small>${label(i)}${replacement?' · 목걸이':''}</small>${mainName?`<strong>${esc(mainName)}</strong>`:''}</span>${main?`<small class="chain-skill-level">Lv.${main.text}</small>`:''}`,'inspect-skill',`data-index="${i}" data-role="skill-slot-${i}" aria-label="${esc(label(i)+' · '+(mainName?mainName+` · 기본 레벨 ${replacement?.grant??r.level}`:'미장착'))}"${main?.description?` title="${esc(main.description)}" aria-description="${esc(main.description)}"`:''} aria-haspopup="dialog"`)}
     ${r.skillId?`<div class="chain-supports">${Array.from({length:5},(_,n)=>{
       if(n>r.unlockedSupportCount)return '<span class="chain-locked" aria-hidden="true">–</span>';
       const next=n===r.unlockedSupportCount;
@@ -831,7 +840,7 @@ function equipmentPanel(s, category) {
       const base=r.supports[n]?.level;
       const level=linked?skillSlotLevelDisplay(s.report,i,base,n):null;
       const supportTitle=linked?title(linked):'';
-      const name=`${label(i)} ${title(r.skillId)} · 보조 ${n+1} · ${next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${energy}`:linked?`${supportTitle} · 기본 레벨 ${base}`:'미장착'}`;
+      const name=`${label(i)} ${mainName} · 보조 ${n+1} · ${next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${energy}`:linked?`${supportTitle} · 기본 레벨 ${base}`:'미장착'}`;
       const tip=level?.description?`${name} · ${level.description}`:name;
       return button(linked?`${icon(linked)}<span class="chain-support-name" aria-hidden="true">${esc(supportTitle)}</span><span class="skill-board-level" aria-hidden="true">${level.text}</span>`:next?'+'+energy:'＋','inspect-socket',`data-row="${i}" data-index="${n}" data-role="skill-socket-${i}-${n}"${next?' class="chain-open-next"':''} aria-label="${esc(name)}" title="${esc(tip)}"${level?.description?` aria-description="${esc(level.description)}"`:''} aria-haspopup="dialog"${lowEnergy?' disabled':''}`);
     }).join('')}</div>`:''}</section>`;
@@ -859,19 +868,20 @@ function skillLinkBoard(s,skills) {
       const lowEnergy=!!row.skillId&&count<costs.length&&supportCountExceedsEnergy(skills,index,count+1);
       const cells=slots.map((id,n)=>{
         const locked=n>count,label=n?'보조 '+n:name;
+        const grant=index===0&&!n?s.report.componentProjection.firebird:null;
         const next=locked&&n===count+1&&Boolean(row.skillId);
-        const desc=(n?name+' · ':'')+label+' · '+(next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${costs[n-1]}`:locked?'잠김':id?title(id):'미장착');
+        const desc=grant?'주력 · 장벽 폭발 · 목걸이 부여':(n?name+' · ':'')+label+' · '+(next?`${lowEnergy?'에너지 부족':'칸 열기'} · 에너지 +${costs[n-1]}`:locked?'잠김':id?title(id):'미장착');
         const active=s.overlay.index===index && (s.supportIndex??-1)===n-1;
-        const art=id?icon(id):'';
+        const art=grant?icon(s.document.targetBuild.gear.slots[4].itemId):id?icon(id):'';
         const symbol=locked&&!next?'–':art.startsWith('<img')?art:id?esc(title(id).slice(0,2)):'＋';
         const base=n?row.supports[n-1]?.level:row.level;
-        const display=id?skillSlotLevelDisplay(s.report,index,base,n?n-1:undefined):null;
+        const display=grant?{text:grant.level,description:'목걸이 해제 시 '+(id?title(id):'미장착')}:id?skillSlotLevelDisplay(s.report,index,base,n?n-1:undefined):null;
         const level=display?`<span class="skill-board-level" aria-hidden="true">${display.text}</span>`:'';
         const levelHelp=display?.description;
         const tip=levelHelp?`${desc} · ${levelHelp}`:desc;
         const select=button(symbol+level+(n?'':'<small>'+name+'</small>'), 'inspect-socket', `data-row="${index}" data-index="${n-1}" data-board-socket${next?' class="chain-open-next"':''} aria-pressed="${active}" aria-label="${esc(desc)}" title="${esc(tip)}"${levelHelp?` aria-description="${esc(levelHelp)}"`:''}${locked&&(!next||lowEnergy)||n&&!row.skillId?' disabled':''}`);
         const inspect=!active||s.overlay.boardOnly||s.picker;
-        const remove=id?button('×','remove-socket',`class="skill-socket-remove" data-row="${index}" data-index="${n-1}"${inspect?' data-preview':''} aria-label="${esc(desc)} 해제${inspect?' 전후 보기':''}" title="${inspect?'해제 전후 보기':'해제'}"`):'';
+        const remove=id&&!grant?button('×','remove-socket',`class="skill-socket-remove" data-row="${index}" data-index="${n-1}"${inspect?' data-preview':''} aria-label="${esc(desc)} 해제${inspect?' 전후 보기':''}" title="${inspect?'해제 전후 보기':'해제'}"`):'';
         return `<div class="skill-board-socket">${select}${remove}</div>`;
       }).join('');
       const step=(dir,disabled)=>button(dir>0?'+':'−','skill-board-count',`data-row="${index}" data-step="${dir}" aria-label="${name} 보조 칸 ${dir>0?'추가':'줄이기'}${dir>0&&lowEnergy?' · 에너지 부족':''}"${disabled?' disabled':''}`);
@@ -1082,7 +1092,7 @@ function slotEditor(s) {
           const input=control.choices
             ? `<label>${esc(control.label)}<select data-season-edit="support-condition" ${attrs}><option value="">선택</option>${control.choices.map(([value,label])=>`<option value="${value}"${control.value===value?' selected':''}>${esc(label)}</option>`).join('')}</select></label>`
             : field(control.label,"support-condition",control.value,`${attrs} min="${control.min}" max="${control.max}" step="${control.integer===false?'any':'1'}"`);
-          return `${control.sourceText?`<details><summary>조건 원문</summary><p>${esc(control.sourceText)}</p></details>`:''}${input}`;
+          return `${control.sourceText?`<details><summary>조건 원문</summary><p>${esc(control.sourceText)}</p></details>`:''}${input}${control.assumption?`<small>${esc(control.assumption)}</small>`:''}`;
         }).join("")}</fieldset>`;
     }
     const restrictions=new Set();

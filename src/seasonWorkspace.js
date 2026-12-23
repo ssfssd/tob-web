@@ -602,6 +602,7 @@ export function editSeasonWorkspace(document, edit) {
     target.ss14Inputs.selectionMode = "isolated-v1";
     target.ss14Inputs.selections[category][index] = id;
     if (category === "gear") {
+      if(index===4&&target.ss14Inputs.dps)delete target.ss14Inputs.dps.firebird;
       for (const key of Object.keys(target.ss14Inputs.extensionInputs ?? {}))
         if (key.startsWith('craft:'+index+':')) delete target.ss14Inputs.extensionInputs[key];
       for (const key of Object.keys(target.ss14Inputs.componentConditions ?? {}))

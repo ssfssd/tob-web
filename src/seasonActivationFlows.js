@@ -1,3 +1,5 @@
+import { triggerHost } from './seasonMediumTriggers.js';
+
 // A trigger attempt is not a cast. These inputs are successful events in a
 // steady interval on one target, before hit chance. No duration / chance roll
 // is converted to a successful event count.
@@ -47,7 +49,20 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
     return v;
   };
   const issues=reason=>blockers.push(reason);
-  if(host==='skills-tlidb-com-cn-compound-tonic'&&Object.hasOwn(recoveryTriggers,key)&&signals[key].test(detail)){
+  const hostType=triggerHost(record,key,host,known('원문 간격'));
+  if(hostType&&signals[key].test(detail)&&Number.isInteger(base.tier)&&binding.tier===base.tier){
+    const burst=key==='Spell_Burst';
+    const curse=hostType==='curse';
+    const choices=[[0,'발동 불가'],[1,burst?'일정한 매직 버스트':'0.2초마다 시도']];
+    if(burst&&build.ss14Inputs?.bingBurstEvents?.length)
+      choices.push([2,'발동 기록 · 시작 시 준비 완료']);
+    const mode=read(7,'촉발체 발동 조건',choices.length-1,true,choices);
+    controls.at(-1).assumption='발동 시 대상·자원 충족'+(curse?' · 대미지 균등 분포':'');
+    const seconds=mode===2?read(8,'발동 기록 측정 시간 (초)',86400):undefined;
+    const recovery=known('추가 쿨타임 회복 속도'),duration=known('추가 지속 시간');
+    if(!Number.isFinite(recovery)||!Number.isFinite(duration))return null;
+    add('medium-gate',known('원문 간격'),{interval:known('원문 간격'),mode,seconds,burst,host:hostType,recovery,duration});
+  }else if(host==='skills-tlidb-com-cn-compound-tonic'&&Object.hasOwn(recoveryTriggers,key)&&signals[key].test(detail)){
     const duration=known('추가 지속 시간');
     if(key!=='Rejuvenation'&&(!Number.isFinite(duration)||!Number.isFinite(known('추가 쿨타임 회복 속도'))))return null;
     if(duration!==undefined)add('tonic-duration-more',duration);

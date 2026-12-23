@@ -18,6 +18,7 @@ import { logReviewRows } from "./seasonLogReview.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { SS14_CARDS } from "./data/ss14Cards.generated.js";
 import { firebirdGrantLevel, FIREBIRD_NECKLACE_ITEM_ID } from "./skillRuntimeModel.js";
+import { editFirebirdObservation, validFirebirdObservation } from './seasonFirebird.js';
 import { bingRecovery } from "./seasonBingRecovery.js";
 import { SEASON_LOCAL_WEAPON_STATS, SEASON_GLOBAL_FLAT_STATS, SEASON_GEAR_LEVEL_STATS, SEASON_GEAR_COST_STATS, SEASON_GEAR_NUMBED_STATS, SEASON_GEAR_NUMBED_MODIFIERS, SEASON_DEFENSIVE_STATS, fixedSeasonErosionResistance, isSeasonTargetDamageTaken, seasonMinionDamageConversion, seasonOutgoingDamageConversion } from "./seasonGearEffects.js";
 import { SS14_GEAR_EN } from './data/ss14Gear.en.generated.js';
@@ -229,7 +230,7 @@ export function clearSeasonSkillConditionOverrides(dps,rowIndex) {
 }
 
 export function hasSeasonDpsConditionOverrides(dps) {
-  return !!dps && (Object.keys(dps.enemy).length > 0
+  return !!dps && (!!dps.firebird || Object.keys(dps.enemy).length > 0
     || readPeriodicBurstUptime(dps)!==undefined
     || Object.values(dps.skills).some(binding => skillConditionKeys(binding).length > 0));
 }
@@ -237,6 +238,7 @@ export function hasSeasonDpsConditionOverrides(dps) {
 export function clearSeasonDpsConditionOverrides(dps) {
   if (!dps) return;
   dps.enemy = {};
+  delete dps.firebird;
   writePeriodicBurstUptime(dps,'');
   for(const rowIndex of Object.keys(dps.skills))clearSeasonSkillConditionOverrides(dps,rowIndex);
 }
@@ -362,6 +364,7 @@ function stationaryAttack(card,entry){
     &&!entry?.mechanics?.some(m=>['observed-strikes','groundshaker-fissure'].includes(m.kind));
 }
 export function seasonDpsSkillFieldKeys(entry, id, build, demolisher) {
+  if(entry?.firebird)return [];
   if(entry?.mechanics?.some(m=>m.utility==='thunderlight'))return ['thunderArea'];
   const slots = build?.skills?.active;
   const index = entry?.rowIndex ?? slots?.findIndex(s => s?.skillId === id);
@@ -509,7 +512,8 @@ export const seasonDpsRulePins = () => Object.fromEntries(Object.values(SS14_DPS
 export function validSeasonDpsInputs(inputs) {
   if (inputs.dps !== undefined) {
     const d = inputs.dps;
-    if (!object(d) || d.version !== 1 || Object.keys(d).some(k => !["version", "enemy", "skills", "periodicBurstUptime"].includes(k))
+    if (!object(d) || d.version !== 1 || Object.keys(d).some(k => !["version", "enemy", "skills", "periodicBurstUptime", "firebird"].includes(k))
+      || d.firebird !== undefined && !validFirebirdObservation(d.firebird)
       || Object.hasOwn(d,'periodicBurstUptime') && !validValue(SEASON_DPS_SKILL_FIELDS.periodicBurstUptime,d.periodicBurstUptime)
       || !object(d.enemy) || !object(d.skills) || !Object.entries(d.enemy).every(([k, v]) => validValue(SEASON_DPS_ENEMY_FIELDS[k], v))) return false;
     for (const [key, b] of Object.entries(d.skills)) {
@@ -528,6 +532,12 @@ export function validSeasonDpsInputs(inputs) {
 
 export function editSeasonDpsInput(target, key, value) {
   const [slot, field] = String(key).split(":");
+  if(slot==='firebird' && key==='firebird:'+field){
+    editFirebirdObservation(target,field,value);
+    target.ss14Inputs.dpsRuleReceipts=seasonDpsRulePins();
+    target.ss14Inputs.mechanicReceipts=seasonMechanicPins();
+    return;
+  }
   const enemy = slot === "enemy";
   const definition = (enemy ? SEASON_DPS_ENEMY_FIELDS : SEASON_DPS_SKILL_FIELDS)[field];
   if (!definition || value !== "" && !validValue(definition, value) || !enemy && !/^[0-8]$/u.test(slot)
@@ -791,6 +801,7 @@ function coverage(build, report, effects, gearEffects) {
     const projected = report.componentProjection.rows.some(p => p.receipt && (p.itemId === row.id
       || p.control?.choiceId === row.id || row.paths.some(path => path === p.path || path.startsWith(`${p.path}.`))));
     if (projected && !["skills", "gear", "supports"].includes(row.category)) continue;
+    if (row.calculations?.[0]?.firebird) continue; // the replacement reports its own hit blockers
     if (!findItemById(row.id)) { blockers.push(`${row.label}: 선택 ID를 찾지 못했습니다.`); continue; }
     if (["skills", "gear", "supports"].includes(row.category)) {
       if (row.status !== "mapped" && !(row.category === "skills" && (seasonMinionProfile(row.id) || seasonModuleProfile(row.id)))) {
@@ -858,6 +869,9 @@ function coverage(build, report, effects, gearEffects) {
       continue;
     }
     if(SEASON_GEAR_COST_STATS.has(effect.stat))continue; // evaluated against each skill's tags and resource budget
+    // Old Law of Greed documents did not expose the defensive avoidance roll.
+    // It remains unknown in the stat sheet; it cannot change outgoing damage.
+    if(effect.stat==='elemental_ailment_avoidance'&&effect.roll?.key?.startsWith('tlidb-gear-tooltip:gear-tlidb-com-cn-law-of-greed:'))continue;
     if(effect.stat==='additional_skill_cost' && additionalSkillCostFactor(effect)!==null)continue;
     if(isFlatSkillCostReduction(effect))continue;
     if(SEASON_GEAR_NUMBED_STATS.has(effect.stat)) {
@@ -935,12 +949,13 @@ function coverage(build, report, effects, gearEffects) {
   }
   const replacement = SS14_CARDS.records[FIREBIRD_NECKLACE_ITEM_ID];
   const hasFirebird = report.components.some(c=>c.id===FIREBIRD_NECKLACE_ITEM_ID);
-  if (hasFirebird && replacement?.koreanTextVerified && replacement.season === "SS14") {
+  const firebird=report.componentProjection.firebird;
+  if (hasFirebird && !firebird && replacement?.koreanTextVerified && replacement.season === "SS14") {
     const level = firebirdGrantLevel(build);
     blockers.unshift(`${replacement.name}: 주력 스킬은 일반 장벽 폭발로 교체됩니다. ${level===null?'부여 레벨 미확인':'기본 '+level+'레벨'}`);
   }
-  if(hasFirebird || ['active-barrier-burst-firebird','skills-tlidb-com-cn-barrier-burst'].includes(build.skills?.active?.[0]?.skillId))
-    blockers.push('일반 장벽 폭발: SS14 장벽 계수와 장벽량을 읽는 시점 미확인. 고급 장벽 폭발의 400%는 적용하지 않습니다.');
+  if(!firebird && (hasFirebird || ['active-barrier-burst-firebird','skills-tlidb-com-cn-barrier-burst'].includes(build.skills?.active?.[0]?.skillId)))
+    blockers.push('일반 장벽 폭발: SS14 목걸이 부여 옵션과 장착 칸을 확인하세요. 고급 장벽 폭발의 400%는 적용하지 않습니다.');
   return blockers;
 }
 
@@ -1188,7 +1203,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const luck=(veryLucky?2:normalLucky||skillLucky?1:0)-(unlucky?1:0);
     const afflictionEffect=netherAfflictionEffect(effects)*linkedMechanics
       .filter(m=>m.kind==='support-affliction-effect').reduce((n,m)=>n*(1+m.value/100),1);
-    const record = SS14_CARDS_EN.records[direct.id];
+    const record = direct.firebird?.card ?? SS14_CARDS_EN.records[direct.id];
     const entry = report.components.filter(c => c.category === "skills").flatMap(c => c.calculations ?? []).find(c => c.rowIndex === direct.rowIndex);
     const offense = report.offense.rows.find(r => r.rowIndex === direct.rowIndex);
     const rawInput=input?.skills?.[direct.rowIndex];
@@ -1374,6 +1389,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       && !(record?.sourceRecordKey==='Frost_Shield' && !e.affectsCompletion
         && ['skill-physical-damage-taken','skill-fire-damage-taken','skill-duration','supported-skill-duration','supported-skill-armor'].includes(e.stat))
       && !(e.reason === 'cadence-speed-kind-not-selected' && !e.affectsCompletion)
+      && !(direct.firebird && e.reason === 'observed-trigger-rate' && !e.affectsCompletion)
       && !(['gear-conversion-source-absent','ss14-hit-conversion-source-absent','ss14-hit-gain-source-absent','no-hit-damage-not-applied'].includes(e.reason) && !e.affectsCompletion)
       && !(e.reason==='damage-modifier-target-unavailable' && !e.affectsCompletion
         && /^supported-skill-(?:physical|lightning|cold|fire|erosion)-damage$/u.test(e.stat))
@@ -1441,7 +1457,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const hitChance = lunarRing ? b?.hitChance*(1-lunarRing.damageShare)+ringHitChance*lunarRing.damageShare : b?.hitChance;
     if (lunarRing && combat && ringHitChance!==b?.hitChance)
       reasons.push('복합 발동에서는 문링 환형 공격과 다른 공격에 같은 적중률을 적용해야 합니다.');
-    const eligibleBurst = !core && !(clockworkHero && direct.rowIndex !== 0) && hasHit && (tags.includes("Spell") || Boolean(waxAndWane))
+    const eligibleBurst = !direct.firebird && !core && !(clockworkHero && direct.rowIndex !== 0) && hasHit && (tags.includes("Spell") || Boolean(waxAndWane))
       && !tags.some(t => ["Summon", "Sentry", "Channeled", "Channel", "Trigger", "Combo"].includes(t)) && !(entry?.values?.cooldown > 0);
     const possibleManualRate = (strikes?.field==='leapRate'?direct.leapCharge?.cadence?.rate:basis?.rate) * (b?.useShare / 100);
     const timedCharge=direct.leapCharge??(b?.chargeMode===2&&record?.sourceRecordKey==='Frost_Impact'
@@ -1824,6 +1840,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       else targetRate*=1+b.ashHits*(431+646)/(322+483);
     }
     const media=linkedMechanics.filter(m=>['direct-trigger','tangle-active','prepare-cast'].includes(m.kind));
+    if(direct.firebird?.rate)media.push({kind:'barrier-burst',value:direct.firebird.rate,bonus:0});
     if(media.length>1)reasons.push('서로 다른 자동 발동의 동시 처리 순서 미지원');
     const medium=media[0]&&{...media[0]};
     if(medium?.kind==='tangle-active'||medium?.kind==='prepare-cast'){
@@ -2044,7 +2061,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const nether=netherCorePlan(heroMechanics,{rowIndex:direct.rowIndex,tags,eligibleBurst,maxBurst,burstChargeSpeed:burstSpeed*burstMore,
       hit:hit*shotgun.multiplier*(autoNetherBurst?burstHitMore:1),dotDps,combat,manualRate,cardDetail:record?.detail??''});
     reasons.push(...nether.blockers);
-    let cost=core||!castCostVerified ? null : manualSkillCost(build,report,entry,direct.rowIndex,tags,effects);
+    let cost=direct.firebird ? {mana:0,life:0} : core||!castCostVerified ? null : manualSkillCost(build,report,entry,direct.rowIndex,tags,effects);
     const lifeCost=linkedMechanics.find(m=>m.kind==='current-hp-cost');
     if(lifeCost){
       if(!finite(report.character.values.life)||combat||automaticCycle||sequence||core||cost?.reason)
@@ -2155,7 +2172,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const fixedNumbedShare = fixedNumbedBonus>0 ? fixedNumbedBonus/(100+fixedNumbedBonus) : 0;
     const observedNumbedEffect = combatState.numbedEffect ?? 0;
     const observedNumbedShare = observedNumbedEffect>0 ? observedNumbedEffect/(100+observedNumbedEffect) : 0;
+    const irregularBurst=heroRate>0||medium?.burst&&medium.value>0||burstActivationRate>0&&(combat||automaticCycle||sequence||combo
+      ||linkedMechanics.some(m=>m.kind==='bomb-burst')||overload&&hero?.overloads>0);
     return { id: direct.id, rowIndex: direct.rowIndex, supported: reasons.length === 0, blockers: [...new Set(reasons)], numbedOnHit,
+      ...(irregularBurst?{irregularBurst:true}:burstActivationRate>0?{burstPeriod:1/burstActivationRate}:{}),
       ...(flame&&{flame}),...(status&&{statusDamage:status,statuses}),...(settled&&{settledDamage:settled}),
       ...(direct.swampProjectile&&!reasons.length&&{swampProjectile:{...direct.swampProjectile,dps:round(splatterDps)}}),
       values: { dps: reasons.length ? null : round(dps+settledDps),
@@ -2191,6 +2211,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       ...(strikes&&{observedStrikes:{field:strikes.field,targetRate:charge?.contactsPerSecond??targetRate,
         ...(charge?.contactsPerSecond!==undefined&&{damageEquivalentRate:targetRate})}}),
       ...(medium&&{activation:{rate:medium.value,bonus:medium.bonus,dps:reasons.length?null:round(triggeredDps)}}),
+      ...(direct.firebird&&{firebird:direct.firebird}),
       ...(sequence&&{sequence}),
       ...(!reasons.length && pools.length && !weaponHands && { hitBreakdown:{
         mitigatedMean:round((min+max)/2*takenMultiplier),

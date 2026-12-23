@@ -37,7 +37,8 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
   const effects = [...projection.effects, ...components.filter((r) => r.category === "gear")
     .flatMap((r) => r.calculations ?? []).filter((r) => r.status === "mapped").flatMap((r) => r.rawEffects ?? [])];
   const rows = direct.rows.map((row) => {
-    const record = skills.records?.[row.id]; const mainStats = record?.detail && !record.detail.includes("Main Stat:") ? [] : readSkillMainStats(record);
+    const record = row.firebird?.card ?? skills.records?.[row.id];
+    const mainStats = row.firebird ? record.attributes : record?.detail && !record.detail.includes("Main Stat:") ? [] : readSkillMainStats(record);
     const blockers = []; const criticalBlockers = []; const receipts = [...row.receipts];
     if(row.flameExplosion)return {id:row.id,rowIndex:row.rowIndex,supported:row.supported,values:{},receipts,blockers:row.blockers};
     const basis = row.offenseBasis;
@@ -79,8 +80,9 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
     const hands = basis?.weaponHands;
     const melting=row.meltingStrike?cardHelp(387):null;
     if(melting)receipts.push(melting);
-    const offensePins = weapon?.enabled||melting ? seasonOffenseRulePins() : build.ss14Inputs?.offenseRuleReceipts;
-    const input = melting?{itemId:row.id,sourcePageSha256:record.sourcePageSha256,baseCriticalRating:melting.critical}:
+    const grant = row.firebird?.card ?? melting;
+    const offensePins = weapon?.enabled||grant ? seasonOffenseRulePins() : build.ss14Inputs?.offenseRuleReceipts;
+    const input = grant?{itemId:row.id,sourcePageSha256:record.sourcePageSha256,baseCriticalRating:grant.critical}:
       weapon?.enabled ? weapon.supported ? { itemId: row.id, sourcePageSha256: record?.sourcePageSha256,
       baseCriticalRating: weapon.values.baseCriticalRating } : null : build.ss14Inputs?.offense?.[row.rowIndex];
     if (hands) receipts.push({season:'SS14',sourceUrl:DUAL_WIELD_ATTACK_SOURCE},...hands.flatMap(hand=>hand.receipts));

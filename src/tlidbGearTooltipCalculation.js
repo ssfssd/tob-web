@@ -879,12 +879,13 @@ function parseExactTooltipText(sourceText, identity, flavorReceipt = null, parse
 }
 
 function parseLawOfGreedLine(line) {
+  const avoid = line.match(/^(\+\((?:20–30|40–50)\)) % chance to avoid Elemental Ailments$/u);
+  if (avoid) return result([effect("elemental_ailment_avoidance", "add_percent", parsedValue(avoid[1]), "percent", line)], []);
   const seal = line.match(/^Seals (10|\(1–5\)) % Max Mana\. Gains Insatiable Greed$/u);
   if (!seal) return parseMechanicalLine(line);
-  // This line has two independent consequences. Only the reservation has
-  // a verified magnitude. Keep the special effect visible as unresolved.
-  return result([effect("sealed_mana_percent", "add", parsedValue(seal[1]), "percent", line)],
-    [{ sourceText: line, reason: "insatiable-greed-unresolved" }]);
+  // Apply the transfer only after validating the equipped item and aggregating
+  // global Attack Speed. Sealed MP is an independent modifier on the same line.
+  return result([effect("sealed_mana_percent", "add", parsedValue(seal[1]), "percent", line)], []);
 }
 
 function parseThunderManipulatorLine(line) {

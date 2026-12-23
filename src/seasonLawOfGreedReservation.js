@@ -49,3 +49,65 @@ export function lawOfGreedReservation(build, components) {
     : missingMaxMana ? '탈법의 최대 HP·MP·보호막 수치를 선택하세요.' : '';
   return { ...row, receipt, base: percent, applied: percent, blocked: percent === null, missingMaxMana, reason };
 }
+
+// SS14 affix 588396864 transfers only the additive player bonus (60011,
+// modifier 3) into 63601. Local weapon rates, cast speed and "more" are
+// different channels. The result must not feed back into its own source.
+const scalingLines = new Map([
+  ['damage', '51528431'], ['skill_area', '51528441'], ['projectile_speed', '51528451'],
+]);
+
+export function extractGreedScaling(itemId, record, effects) {
+  if (itemId !== LAW_OF_GREED_ID || record.season !== 'SS14'
+      || record.sourcePageSha256 !== SS14_GEAR_EN.records[itemId]?.sourcePageSha256) return null;
+  const options = corrosionOptions(itemId);
+  const perStack = [], other = [];
+  for (const effect of effects) {
+    const option = options.find(o => o.base === scalingLines.get(effect.stat));
+    const cap = /^per stack of Max Spell Burst , up to \+(\d+) %$/u.exec(effect.condition ?? '');
+    if (cap && option && effect.operation === 'add_percent' && effect.unit === 'percent'
+        && (option.original === effect.sourceText || option.replacement === effect.sourceText)) {
+      perStack.push({ effect, cap: Number(cap[1]) });
+    } else other.push(effect);
+  }
+  return { perStack, other };
+}
+
+export function projectInsatiableGreed(build, components, projection) {
+  const gear = components.filter(c => c.category === 'gear');
+  const item = gear.find(c => c.id === LAW_OF_GREED_ID);
+  if (!item) return;
+  const entry = item.calculations?.find(c => c.slotIndex === gearSlot);
+  const source = lawOfGreedReservation(build, components);
+  if (!source?.receipt || !entry?.greedScaling || entry.greedScaling.length !== scalingLines.size) {
+    projection.globalBlockers.push('탈법의 장착 칸과 SS14 옵션을 확인하세요.');
+    return;
+  }
+  const global = [...projection.effects, ...gear.flatMap(c => c.calculations ?? []).flatMap(validSeasonGearEffects)];
+  const bonus = global.filter(e => e.stat === 'attack_speed' && e.operation === 'add_percent'
+    && !e.condition && !e.conditionRequirements && !e.per && !e.target);
+  const stacks = global.filter(e => e.stat === 'max_spell_burst');
+  const max = stacks.reduce((n,e) => n + e.value, 0);
+  if (stacks.some(e => e.operation !== 'add' || !Number.isInteger(e.value)) || max < 0 || max > 100
+      || bonus.some(e => !Number.isFinite(e.value))) {
+    projection.globalBlockers.push('탈법의 매직 버스트 최대 중첩과 공격 속도 보너스를 확인하세요.');
+    return;
+  }
+  const attack = bonus.reduce((n,e) => n + e.value, 0);
+  const charge = attack * 1.5;
+  const applied = [];
+  for (const {effect, cap} of entry.greedScaling) {
+    const {condition, roll, ...value} = effect;
+    if (max && !Number.isFinite(effect.value)) {
+      entry.rawEffects.push(effect);
+      continue;
+    }
+    // Keep the input range on the control, not on the scaled aggregate.
+    const total = max ? Math.min(cap, max * effect.value) : 0;
+    entry.rawEffects.push({ ...value, value: total });
+    applied.push({ stat: effect.stat, perStack: effect.value, cap, total });
+  }
+  entry.rawEffects.push({ stat: 'spell_burst_charge_speed', operation: 'add_percent', unit: 'percent',
+    value: charge, sourceText: '끝없는 탐욕', sourceUrl: 'https://tlidb.com/ko/Insatiable_Greed' });
+  entry.insatiableGreed = { attack, charge, max, applied };
+}

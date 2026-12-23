@@ -166,7 +166,9 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         }
         effects.push({ ...effect, ...conversion, operation: 'set', optionalConversionSource: true,
           effectSource: { path: `gear.slots.${entry.slotIndex}`, itemId: entry.itemId, sourceText: effect.sourceText, stat: effect.stat } });
-      } else if (outsideScope.has(effect.stat)||isObservedTerraGearEffect(effect)||entry.chargeGear&&effect.stat==='skill_area') {
+      } else if (outsideScope.has(effect.stat)||isObservedTerraGearEffect(effect)
+        || entry.chargeGear && effect.stat==='skill_area'
+        || entry.greedScaling && ['skill_area','sealed_mana_percent'].includes(effect.stat)) {
         omitted.push({ slotIndex: entry.slotIndex, stat: effect.stat, sourceText: effect.sourceText, reason: "outside-direct-damage-scope" });
       } else if (damageStats[effect.stat] && effect.roll && !Number.isFinite(effect.value)) {
         blockers.push(`장비 옵션 수치를 입력하세요: ${effect.sourceText ?? effect.stat}`);
@@ -184,7 +186,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
   const elixirs = new Set(componentProjection.rows.filter(r => r.elixirState && r.receipt).map(r => r.itemId));
   const rows = components.filter((row) => row.category === "skills" && !elixirs.has(row.id)).flatMap((row) => (row.calculations ?? []).filter(entry => !entry.mechanics?.some(m => m.kind === "utility-skill")).map((entry) => {
     const reasons = [...blockers, ...entry.blockers];
-    const record = skills.records?.[row.id];
+    const record = entry.firebird?.card ?? skills.records?.[row.id];
     const skillInput = build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
     const invalidLightning=skillInput?.itemId===row.id&&skillInput.sourcePageSha256===record?.sourcePageSha256
       &&manualAddedLightningRange(skillInput)===null;
@@ -271,8 +273,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const addedDamageSources=[];
     let moonStrike = null;
     let evaluatedEffects = [];
-    if (!reasons.length && record?.season === "SS14" && record.sourceRecordKey === item?.tlidbText?.en?.sourceRecordKey) {
-      const parsed = parseSeasonSkillMechanics({ id: row.id, categoryId: "skills", tlidbText: { en: {
+    if (!reasons.length && record?.season === "SS14" && (entry.firebird || record.sourceRecordKey === item?.tlidbText?.en?.sourceRecordKey)) {
+      const parsed = entry.firebird ? entry : parseSeasonSkillMechanics({ id: row.id, categoryId: "skills", tlidbText: { en: {
         ...record, sourcePageVersion: "SS14", sourceFieldStatus: { detail: "exact" },
       } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics,
         steepStrikeBonus:prismValue(componentProjection.effects,'steep_strike_chance')
@@ -395,6 +397,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         &&['supports-tlidb-com-cn-steamroll','supports-tlidb-com-cn-precision-strike','supports-tlidb-com-cn-enhanced-ailment'].includes(e.effectSource?.itemId)))
         .map(e=>e.perWiltingBeam ? {...e,value:e.value*beamCount} : e)];
       const context = seasonDamageContext(build, entry.rowIndex, row.id,componentProjection);
+      if(entry.firebird)context.observedTriggerRate=entry.firebird.rate;
       joinedForce=context.joinedForce;
       const binding=build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
       const leapBuff=parsed.mechanics.find(m=>m.field==='leapRate')?.leapBuff;
@@ -522,7 +525,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     const supportBurstHit=linkedSupports.flatMap(c=>c.mechanics??[]).find(m=>m.kind==='support-burst-hit')?.value;
     const multi=linkedSupports.flatMap(c=>c.mechanics??[]).filter(m=>m.kind.startsWith('multistrike-'));
     return { id: row.id, rowIndex: entry.rowIndex, level: entry.level, name: row.name, supported,...(entry.flame&&{meltingStrike:true}), shotgun, numbedSupport, voltageJolt, voltageAfterwave, terraChargeMaximum, permafrost, cascadeHits,
-      supportBurstHit,blastHitChance,
+      ...(entry.firebird && {firebird:entry.firebird}),supportBurstHit,blastHitChance,
       ...(multi.length && {supportMultistrike:{
         chance:multi.filter(m=>m.kind==='multistrike-chance').reduce((s,m)=>s+m.value,0),
         increment:multi.filter(m=>m.kind==='multistrike-increment').reduce((s,m)=>s+m.value,0),

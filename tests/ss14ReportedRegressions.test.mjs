@@ -135,7 +135,9 @@ test('영구·매직 버스트 촉발체 8개 등급은 수치를 보존하고 �
       assert.deepEqual(result.controls.map(c => c.value), [min, max]);
       assert.deepEqual(result.supportFacts.slice(0,2).map(f=>f.value), [min,max]);
       assert.equal(result.supportFacts.find(f=>f.label==='원문 간격').value, name==='perpetual-motion' ? .2 : .1);
-      assert.ok(result.blockers.some(r => r.includes('촉발체의 실제 발동 주기와 대상 계산 미지원')));
+      assert.deepEqual(result.blockers,['촉발체 발동 조건 입력 필요']);
+      assert.equal(result.conditionControls.find(c=>c.key==='snapshot-2087').value,'');
+      assert.equal(result.unsupportedReason,undefined);
       assert.equal(report(restored(doc)).fullDps.dps,null);
       assert.deepEqual(result.effects, []);
     }

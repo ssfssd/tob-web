@@ -152,7 +152,7 @@ export function calculateSeasonNumericStats(report) {
       const path = `skills.rows.${entry.rowIndex}.supports.${entry.supportIndex}`;
       const owner = { path, scope: `skills.rows.${entry.rowIndex}`, group: "supports", name: component.name,
         origin: effectSourceLabel(path, "supports"), receipt: entry.receipt };
-      if (entry.blockers.length || !host || checkSeasonSupportHost(component.id, SS14_CARDS_EN.records[host.id], hostEntry, entry.rowIndex) !== true) {
+      if (entry.blockers.length || !host || checkSeasonSupportHost(component.id, hostEntry?.firebird?.card ?? SS14_CARDS_EN.records[host.id], hostEntry, entry.rowIndex) !== true) {
         excluded.push({ ...owner, reason: "보조 수치·연결 스킬의 호환 조건 확인 필요" }); continue;
       }
       for (const effect of entry.effects ?? []) accept(effect, owner);
@@ -165,7 +165,7 @@ export function calculateSeasonNumericStats(report) {
     const pools = direct?.offenseBasis?.pools;
     const sum = side => pools?.length && pools.every(p => finite(p[side])) ? round(pools.reduce((n, p) => n + p[side], 0)) : null;
     const tags = SS14_CARDS_EN.records[component.id]?.tags ?? [];
-    const rateLabel = tags.includes("Attack") ? "공격 속도" : tags.includes("Spell") ? "시전 속도" : "사용 속도";
+    const rateLabel = entry.firebird ? "실제 적중 빈도" : tags.includes("Attack") ? "공격 속도" : tags.includes("Spell") ? "시전 속도" : "사용 속도";
     return { id: component.id, name: component.name, rowIndex: entry.rowIndex, rateLabel, level: direct?.level ?? entry.level,
       values: { ...entry.values, minHit: sum("min"), maxHit: sum("max"), rate: direct?.offenseBasis?.rate ?? null,
         criticalRating: offense?.values.criticalRating ?? null, criticalChance: offense?.values.effectiveCriticalChance ?? null,

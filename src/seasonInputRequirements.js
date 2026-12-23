@@ -52,6 +52,12 @@ export function seasonConditionControlLabel(control) {
 }
 export function inputDestinations(report,reason,dps=report?.fullDps) {
   const links=[];
+  const firebird=report?.componentProjection?.firebird;
+  if(firebird&&/일반 장벽 폭발|장벽 제거 대기/u.test(reason)){
+    const gained=!firebird.gained;
+    return [{section:'combat',tab:'conditions',role:'dock-firebird',edit:'dps-input',key:'firebird:'+(gained?'gained':'rate'),
+      label:gained?'장벽 수치 입력':'폭발 적중 횟수 입력'}];
+  }
   const attribute=primaryAttributeKeys.find(key=>reason===missingAttributeReason(key));
   if(attribute)return [{section:'combat',edit:'character-input',key:attribute,
     label:SEASON_CHARACTER_INPUTS[attribute].label+' 입력'}];

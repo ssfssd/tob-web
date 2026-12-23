@@ -38,8 +38,14 @@ export function applySeasonCurses(rows,build,levelBonus) {
     if(pin?.itemId!==slot.skillId||pin.sourcePageSha256!==card.sourcePageSha256){fail(row,'선택 저주의 SS14 원문 연결을 확인하세요.');continue;}
     if(!rules?.body.includes('Negative effect value = Base value x (1 + all non-additional bonus percentages)')){fail(row,'저주 효과 합산 규칙의 근거를 확인할 수 없습니다.');continue;}
     const key=`${path}:active`,binding=build.ss14Inputs?.componentConditions?.[key];
-    const state=binding?.sourcePageSha256===card.sourcePageSha256?binding.value:undefined;
-    row.conditionControls.push({key,conditionGroup:key,kind:'boolean',max:1,label:`${row.name} 대상에게 적용 중`,
+    const first=slot.supports?.[0];
+    const medium=first?.supportId?.startsWith('supports-ss14-current-activation-medium-')
+      ?inspectSeasonSupport({...first,level:first.level+levelBonus(null,index,true)},{rowIndex:index,supportIndex:0,isTarget:true,build,
+        binding:build.ss14Inputs?.supports?.[index+':0']}) : null;
+    const gate=medium?.mechanics?.find(m=>m.kind==='medium-gate'&&m.host==='curse');
+    const state=gate?(gate.mode===null?undefined:Number(gate.mode>0)):binding?.sourcePageSha256===card.sourcePageSha256?binding.value:undefined;
+    if(gate&&medium.blockers.length){for(const reason of medium.blockers)fail(row,reason);continue;}
+    if(!gate)row.conditionControls.push({key,conditionGroup:key,kind:'boolean',max:1,label:`${row.name} 대상에게 적용 중`,
       sourcePageSha256:card.sourcePageSha256,sourceText:card.detail,value:[0,1].includes(state)?state:''});
     if(![0,1].includes(state)){fail(row,'대상에게 저주가 적용되어 있는지 선택하세요.');continue;}
     const resolved=resolveSeasonSkillLevel({id:slot.skillId,categoryId:'skills',tlidbText:{en:{...card,sourcePageVersion:'SS14',sourceFieldStatus:{detail:'exact'}}}},level);
