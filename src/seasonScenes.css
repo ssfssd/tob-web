@@ -34,6 +34,7 @@ html:has(.season-native),body:has(.season-native) { min-width: 0; }
   .mobile-dps-bar small { margin-inline-start:auto; }
   .season-native .native-result-tabs {position:sticky;top:0;z-index:2;background:#18181b;grid-template-columns:1.22fr repeat(4,minmax(0,1fr));padding-block:3px 5px}
   .season-native .native-result-tabs .mobile-edit-return {display:inline-flex;justify-content:center;align-items:center;min-height:38px;white-space:nowrap;padding-inline:2px;color:#ffe09f}
+  .season-native .dps-start,
   .season-native [data-role="calculation-requirements"]>summary,
   .season-native [data-role="partial-dps-review"]>summary {scroll-margin-block-start:52px}
   .season-native .native-content { padding-bottom:calc(54px + env(safe-area-inset-bottom));scroll-padding-bottom:calc(54px + env(safe-area-inset-bottom)); }
@@ -742,6 +743,16 @@ label[data-elixir-input][hidden] { display: none !important; }
 .equipment-catalog .catalog-family[role=group] button:first-child {font-weight:700}
 .equipment-catalog .catalog-family[role=group] button:not(:first-child) {padding-inline-start:18px}
 .native-dps-dock > .native-result-tabs {margin-block:10px 8px}
+.native-result-panel .dps-start {display:grid;gap:10px;padding:12px;margin:0 0 12px;background:#1b2128;border:1px solid #49505a;border-radius:5px}
+.native-result-panel .dps-start h3 {margin:0;color:#f1d193;font-size:14px}
+.dps-start>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr));gap:8px}
+.native-result-panel .dps-start label {align-content:end;font-size:13px;line-height:1.4;color:#e4e5ea}
+.dps-start>.dps-start-specific,.candidate-dps-fields {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.candidate-dps-fields {margin:10px 0}
+.season-native .candidate-dps-fields label {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;font-size:13px;color:#e4e5ea}
+.season-native :is(.dps-start,.candidate-dps-fields) :is(input,select) {width:100%;min-width:0;box-sizing:border-box;background:#101317;border:1px solid #555d6b;border-radius:4px;padding:6px 8px;font-size:16px;min-height:38px;color:#faf8f2}
+.season-native .dps-start button {min-height:40px;width:100%;margin:0;background:#ffdf65;border:1px solid #f8ce5e;color:#1d1b16;font-weight:700}
+.dps-start [role=alert] {color:#ffb8a8;line-height:1.5}
 .slot-dps-table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
 .slot-dps-table :is(td,th) {padding:5px 3px;text-align:end;overflow-wrap:anywhere;border-bottom:1px solid #414345}
 .slot-dps-table th:first-child {text-align:start}

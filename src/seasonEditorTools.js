@@ -228,7 +228,7 @@ export function pickerSearchMatcher(query, matchWords=false) {
   };
 }
 
-export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review}={}){
+export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,start}={}){
   const assumed=s.report.assumedDps;
   const d=s.report.fullDps;
   const showAssumed=!d.supported&&assumed?.supported;
@@ -238,6 +238,10 @@ export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review}={}
   const hasBlockers=d.blockers?.length||assumed?.blockers?.length;
   if(review)
     return `<button type="button" class="mobile-dps-bar" aria-label="${partial?'부분 DPS 제외 항목 보기':'미지원 항목 보기'}" data-ss14-action="result-tab" data-tab="calculation" data-focus-role="partial-dps-review">${body}</button>`;
+  if(start?.needsWeapon)
+    return `<button type="button" class="mobile-dps-bar" aria-label="전체 DPS · ${start.label}" data-ss14-action="inspect-gear" data-index="${start.index}">${body}${start.label} ›</button>`;
+  if(start?.fields.length)
+    return `<button type="button" class="mobile-dps-bar" aria-label="전체 DPS 입력 항목 보기" data-ss14-action="result-tab" data-tab="stats" data-focus-role="dps-start">${body}</button>`;
   if (!s.pending.size&&!d.supported&&hasBlockers)
     return `<button type="button" class="mobile-dps-bar" aria-label="${blockedStatus==='입력 필요'?'전체 DPS 입력 항목 보기':'전체 DPS 보류 이유 보기'}" data-ss14-action="result-tab" data-tab="calculation" data-show-dps="true" data-focus-role="calculation-requirements">${body}</button>`;
   return `<button type="button" class="mobile-dps-bar" aria-label="DPS 상세 보기" data-ss14-action="show-mobile-results">${body}</button>`;

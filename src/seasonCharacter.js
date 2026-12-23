@@ -13,6 +13,8 @@ export const SEASON_CHARACTER_INPUTS = {
   enemyAccuracy: { label: "회피 계산 대상 명중 수치", min: 1, max: 1000000 },
   observedManaRecovery: { label: "관측 MP 자연 회복 (MP/초)", min: 0, max: 1000000 },
 };
+export const primaryAttributeKeys = ['strength','dexterity','intelligence'];
+export const missingAttributeReason = key => SEASON_CHARACTER_INPUTS[key].label+' 미입력';
 export const seasonRulePins = (data = SS14_RULES) => Object.fromEntries(Object.values(data.pages).map((p) => [p.sourceUrl, p.sourcePageSha256]));
 const finite = (n) => typeof n === "number" && Number.isFinite(n);
 const round = (n) => finite(n) ? Math.round(n * 1e8) / 1e8 : null;
@@ -51,7 +53,7 @@ export function calculateSeasonCharacter(build, components, projection, { data =
   if (!bound) blockers.push("SS14 기본 공식 원문이 없거나 변경되었습니다. 기본 입력을 확인하고 다시 계산하세요.");
   const level = build.hero?.level ?? build.heroLevel;
   if (!Number.isInteger(level) || level < 1 || level > 100) blockers.push("히어로 레벨을 1~100 범위에서 확인하세요.");
-  for (const key of ["strength", "dexterity", "intelligence"]) if (!finite(input[key]) || input[key] < 0 || input[key] > 100000) blockers.push(`${SEASON_CHARACTER_INPUTS[key].label} 미입력 또는 범위 오류`);
+  for (const key of primaryAttributeKeys) if (!finite(input[key]) || input[key] < 0 || input[key] > 100000) blockers.push(`${SEASON_CHARACTER_INPUTS[key].label} 미입력 또는 범위 오류`);
   const gearLocal = { armor: 0, evasion: 0, max_energy_shield: 0 };
   const value = (stat, base, all = effects, extraIncrease = 0) => {
     if (!finite(base)) return null;
@@ -78,7 +80,7 @@ export function calculateSeasonCharacter(build, components, projection, { data =
     }
   }
   const allStats = effects.filter((e) => e.stat === "all_stats" || e.stat === "all_attributes");
-  const stats = Object.fromEntries(["strength", "dexterity", "intelligence"].map((key) => [key,
+  const stats = Object.fromEntries(primaryAttributeKeys.map((key) => [key,
     value(key, input[key], [...effects, ...allStats.map((e) => ({ ...e, stat: key }))])]));
   // Each output depends only on its own inputs. Missing Strength must not
   // suppress armor, resistances, Dexterity, or Intelligence-derived resources.

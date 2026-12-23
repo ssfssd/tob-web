@@ -1,6 +1,7 @@
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
 import { seasonGameCritical } from './seasonGameData.js';
 import { seasonOffenseRulePins } from './seasonOffense.js';
+import { hasAutomaticStrikeRate } from './seasonObservedStrikes.js';
 
 export const PERIODIC_BURST_INPUT = '0:periodicBurstUptime';
 export const readPeriodicBurstUptime = dps => dps?.periodicBurstUptime ?? dps?.skills?.[0]?.periodicBurstUptime;
@@ -27,6 +28,10 @@ export function rebindSeasonSkillInputs(inputs, index, id) {
   if (old) {
     const common = Object.fromEntries(['useShare', 'hitChance'].filter(key => Number.isFinite(old[key]) && old[key] >= 0 && old[key] <= 100)
       .map(key => [key, old[key]]));
+    // A direct cast and an independently triggered strike cannot share a
+    // time allocation. Ask again on replacement, leaving saved skills alone.
+    if(old.itemId!==id&&hasAutomaticStrikeRate(SS14_CARDS_EN.records[old.itemId])!==hasAutomaticStrikeRate(record))
+      delete common.useShare;
     if (Object.keys(common).length) inputs.dps.skills[index] = { itemId:id, sourcePageSha256:record.sourcePageSha256, ...common };
   }
   const critical = seasonGameCritical(record);

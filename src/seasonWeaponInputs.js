@@ -56,6 +56,9 @@ export function seasonDamageContext(build, index, id, projection) {
   const values = paired ? hands[0].values : weapon?.enabled ? weapon.supported ? weapon.values : {} : b;
   const valid = key => Number.isFinite(values[key]) && values[key] >= 0 && values[key] <= 1e9;
   const context = {};
+  // Once a weapon is selected its own evidence or roll requirements take
+  // precedence over a generic request for a weapon or manual base damage.
+  if(weapon?.itemId&&weapon.blockers.length)context.weaponInputIssues=weapon.blockers;
   if (attack && Object.keys(types).every(type => valid(`weapon${type}Min`) && valid(`weapon${type}Max`) && values[`weapon${type}Min`] <= values[`weapon${type}Max`])
     && Number.isFinite(values.weaponSpeed) && values.weaponSpeed > 0 && values.weaponSpeed <= 20) {
     const weaponDamage = stats => Object.fromEntries(Object.keys(types)

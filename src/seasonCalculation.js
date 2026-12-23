@@ -7,6 +7,7 @@ import { evaluateTlidbSkillDamage } from "./tlidbSkillDamageRuntime.js";
 import { SS14_DPS_RULES } from "./data/ss14DpsRules.generated.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { inspectSeasonUtilitySkill } from "./seasonUtilitySkills.js";
+import { MISSING_WEAPON_DAMAGE } from './seasonWeaponRestrictions.js';
 import { inspectSeasonMinionLevel, seasonMinionProfile } from './seasonMinions.js';
 import { inspectSeasonModuleLevel, seasonModuleProfile } from './seasonModules.js';
 
@@ -71,7 +72,7 @@ export function calculateSeasonSkill(itemId, level, season, { preview = SS14_CAR
   }
   if (!parsed.effects.length || parsed.blockers.length) return { ...result,
     blockers: ["원문에 아직 계산하지 못하는 효과 또는 수치가 있습니다."], evidenceBlockers: parsed.blockers };
-  const { weaponHands, ...context } = damageContext;
+  const { weaponHands, weaponInputIssues, ...context } = damageContext;
   const evaluate = weaponDamage => evaluateTlidbSkillDamage({ effects: parsed.effects, level,
     context: { addedDamage: 0, criticalStrikeRating: 0, criticalStrikeDamage: 100,
       enemyArmor: 0, enemyResistances: {}, damageTags: [], target: "self", ...context, weaponDamage,
@@ -89,7 +90,13 @@ export function calculateSeasonSkill(itemId, level, season, { preview = SS14_CAR
       result.values.dotDps = average(e=>e.dot.dps);
   } else {
     result.evidenceBlockers = evaluations.flatMap(e=>e.excluded.filter(entry=>entry.affectsCompletion));
-    result.blockers.push(result.evidenceBlockers.some(e=>e.reason==='added-damage-effectiveness-unavailable')
+    const missingWeapon=season==='SS14'&&record?.tags?.includes('Attack')&&!context.weaponDamage&&!weaponHands
+      &&result.evidenceBlockers.some(e=>['weapon-base-damage-unavailable','attack-base-damage-unavailable'].includes(e.reason));
+    if(missingWeapon)result.blockers.push(...(weaponInputIssues?.length?weaponInputIssues:[MISSING_WEAPON_DAMAGE]));
+    // A missing hit target for added damage follows from the absent base
+    // hit. Keep any independent formula or source failures visible.
+    if(!missingWeapon||result.evidenceBlockers.some(e=>!['weapon-base-damage-unavailable','attack-base-damage-unavailable','added-damage-hit-target-unavailable'].includes(e.reason)))
+      result.blockers.push(result.evidenceBlockers.some(e=>e.reason==='added-damage-effectiveness-unavailable')
       ? '이 레벨의 추가 대미지 효율을 확인할 수 없습니다.'
       : '스킬 자체 대미지 계산 미지원: 무기·조건·추가 효과 입력이 필요하거나 해석이 미완료입니다.');
   }

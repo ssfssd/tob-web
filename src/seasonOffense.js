@@ -1,4 +1,6 @@
 import {cardHelp} from './seasonLinkedHelp.js';
+import {missingAttributeReason} from './seasonCharacter.js';
+import {observedStrikeFields} from './seasonObservedStrikes.js';
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { mechanicPage } from './seasonMechanicInputs.js';
 import { SS14_OFFENSE_RULES } from "./data/ss14OffenseRules.generated.js";
@@ -13,6 +15,7 @@ const attributes = { Strength: "strength", Dexterity: "dexterity", Intelligence:
 export const seasonOffenseRulePins = () => Object.fromEntries([...Object.values(SS14_OFFENSE_RULES.pages), ...Object.values(SS14_HIT_RULES.pages)]
   .filter((p) => p.locale === "en").map((p) => [p.sourceUrl, p.sourcePageSha256]));
 export const validBaseCriticalRating = (n) => typeof n === "number" && finite(n) && n >= 0 && n <= 100000;
+export const MISSING_BASE_CRITICAL = "해당 스킬의 보정 전 기본 크리티컬 수치를 직접 입력하세요. 미입력을 0으로 계산하지 않습니다.";
 
 export function readSkillMainStats(record) {
   if ((String(record?.detail ?? "").match(/^Main Stat:/gmu) ?? []).length !== 1) return null;
@@ -51,9 +54,12 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
       const page = rules.pages[`en/${name}`];
       const rate = page?.body.match(new RegExp(`Every point of ${name} additionally increases the damage of skills that have ${name} as a main stat by ([\\d.]+)%`))?.[1];
       const value = character.values[attributes[name]];
-      if (!bound(page, build.ss14Inputs?.ruleReceipts) || !rate || !finite(value)
+      if (!bound(page, build.ss14Inputs?.ruleReceipts) || !rate
         || !page.body.includes("the bonuses of the main stats are added together before calculating the final damage bonus")) {
-        blockers.push("주 속성 수치 또는 SS14 합산 공식의 근거가 없거나 변경되었습니다.");
+        blockers.push("SS14 주 속성 합산 공식 원문 미확보 또는 변경");
+      } else if (!finite(value)) {
+        blockers.push(build.ss14Inputs?.character?.[attributes[name]]===undefined
+          ? missingAttributeReason(attributes[name]) : "주 속성 수치 계산을 확인하세요.");
       } else { attributeBonus += value * Number(rate); receipts.push(page); }
     }
     for(const support of components.filter(c=>c.category==='supports'))
@@ -83,9 +89,12 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
     const hasBaseRating = input?.itemId === row.id && input.sourcePageSha256 === record?.sourcePageSha256
       && validBaseCriticalRating(input.baseCriticalRating) && validGameCriticalBinding(input);
     if (!hasBaseRating) {
-      if (!weapon?.enabled) criticalBlockers.push("해당 스킬의 보정 전 기본 크리티컬 수치를 직접 입력하세요. 미입력을 0으로 계산하지 않습니다.");
+      if (!weapon?.enabled) criticalBlockers.push(MISSING_BASE_CRITICAL);
     }
-    if (!bound(criticalPage, offensePins)
+    // The editor only records the formula receipt when the first rating is
+    // entered. Check the available source separately from an existing pin.
+    const criticalPins=!input&&!offensePins?seasonOffenseRulePins():offensePins;
+    if (!bound(criticalPage, criticalPins)
       || !criticalPage.body.includes("Final Critical Strike Rating = The sum of Base Critical Strike Rating x (1 + all non-additional bonus percentages)")
       || !criticalPage.body.includes("Critical Hit Chance = Final Critical Strike Rating/100.")
       || !criticalPage.body.includes("All units have 150% Critical Strike Damage by default.")) {
@@ -116,8 +125,12 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
     if(record?.sourceRecordKey==='Focused_Shot'){
       const page=mechanicPage(build,'Fighting_Will');
       const state=build.ss14Inputs?.dps?.skills?.[row.rowIndex];
-      if(page?.body.includes('+2% Critical Strike Rating for every point of Fervor Rating.')&&Number.isInteger(state?.shotFervor)
-        &&Number.isFinite(state.fervorBonus)){
+      if(!page?.body.includes('+2% Critical Strike Rating for every point of Fervor Rating.')){
+        criticalBlockers.push('전의 수치와 SS14 크리티컬 근거를 확인하세요.');
+      }else if(!Number.isInteger(state?.shotFervor)||!Number.isFinite(state?.fervorBonus)){
+        if(!Number.isInteger(state?.shotFervor))criticalBlockers.push(observedStrikeFields.shotFervor.label+' 미입력');
+        if(!Number.isFinite(state?.fervorBonus))criticalBlockers.push(observedStrikeFields.fervorBonus.label+' 미입력');
+      }else{
         criticalEffects.push({stat:'critical_strike_rating',operation:'add_percent',value:2*state.shotFervor*(1+state.fervorBonus/100),receipt:page});
         const links=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[])
           .filter(c=>c.rowIndex===row.rowIndex).flatMap(c=>c.mechanics??[]);
@@ -129,7 +142,7 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
           if(state.distantShot!==1)criticalBlockers.push('조준 중 거리별 크리티컬 보간은 미지원입니다.');
           else criticalEffects.push({stat:'critical_strike_rating',operation:'add_percent',value:aim.value});
         }
-      }else criticalBlockers.push('전의 수치와 SS14 크리티컬 근거를 확인하세요.');
+      }
     }
     let flat = 0; let increase = 0; let more = 1; let damage = 150; let damageMore = 1;
     let lucky = false; let veryLucky = false; let unlucky = false;

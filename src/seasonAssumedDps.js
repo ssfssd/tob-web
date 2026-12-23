@@ -1,5 +1,5 @@
 import { calculateSeasonBuild } from './seasonBuild.js';
-import { frostTerraUptimeField, seasonDpsRulePins, seasonDpsSkillFieldKeys } from './seasonDps.js';
+import { frostTerraUptimeField, seasonDpsRulePins, seasonDpsSkillFieldKeys, singleSkillCastShare } from './seasonDps.js';
 import { SEASON_HERO_COMBAT_FIELDS, seasonMechanicPins, validCombatValue } from './seasonMechanicInputs.js';
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
 import { seasonEquippedPredicateValue } from './seasonGearConditions.js';
@@ -39,15 +39,15 @@ export function buildUptimeScenario(build, report) {
     if (!record?.sourcePageSha256) continue;
     const binding = dps.skills[rowIndex] ??= {itemId:id, sourcePageSha256:record.sourcePageSha256};
     if (binding.itemId !== id || binding.sourcePageSha256 !== record.sourcePageSha256) continue;
+    const entry = report.components.find(c => c.category === 'skills' && c.id === id)?.calculations?.find(c => c.rowIndex === rowIndex);
     if (rows.length === 1 && binding.useShare === undefined) {
-      binding.useShare = 100;
-      defaults.push('단일 스킬 시전 배분 100%');
+      binding.useShare = singleSkillCastShare(entry,report.components);
+      defaults.push(binding.useShare===0?'자동 발동 · 직접 시전 배분 0%':'단일 스킬 시전 배분 100%');
     }
     if (binding.hitChance === undefined) {
       binding.hitChance = 100;
       defaults.push('미입력 적중률 100%');
     }
-    const entry = report.components.find(c => c.category === 'skills' && c.id === id)?.calculations?.find(c => c.rowIndex === rowIndex);
     const keys = seasonDpsSkillFieldKeys(entry,id,next);
     const frostField = frostTerraUptimeField(build.skills.active[rowIndex]);
     if (frostField === 'permafrostUptime' && (keys.includes(frostField) || keys.includes('dotWindows'))) {

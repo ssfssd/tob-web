@@ -1,5 +1,6 @@
 import { normalizeBuild } from "./engine.js";
 import { SEASON_DAMAGE_TYPE_LABELS } from './seasonDps.js';
+import {dpsStartPlan,renderDpsStart,renderCandidateDpsInputs} from './seasonDpsStart.js';
 import { findItemById } from "./catalog.js";
 import { getIngameHeroArt } from "./ingameHeroArt.js";
 import { talentTreeIcon, seasonGearCardIcon } from "./ingameUiAssets.js";
@@ -703,7 +704,7 @@ function itemPicker(s, category, index, supportIndex, current) {
     <div class="native-picker-columns"><div class="native-picker-list" aria-label="아이템 후보">${resultGroups}</div>
     ${editGearCandidate?gearCandidateEditor(s,index,current):card ? `<article class="native-picker-card" aria-label="아이템 미리보기" data-role="candidate-detail" tabindex="-1">${gear
       ? `<h3>${esc(title(selected))}</h3><div class="gear-comparison-body" data-candidate="${esc(selected)}" tabindex="0" aria-label="옵션 및 수치 비교">${preview}${detail}${oldOptions}</div>`
-      : `${skillCandidate?button('‹ 스킬 목록','skill-candidate-list','class="show-skill-candidates"'):''}<header class="skill-candidate-identity">${icon(selected)}<h3>${esc(title(selected))}</h3></header>${levelInput}${support?renderCandidateSupportOptions(s.picker,selected):''}<div data-role="skill-candidate-result">${s.picker?.candidate?renderSkillCandidateResult(s):`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(selected,null,support,candidateLevel(selected))}</div>`}</div>`}</article>` : ''}</div></div>`;
+      : `${skillCandidate?button('‹ 스킬 목록','skill-candidate-list','class="show-skill-candidates"'):''}<header class="skill-candidate-identity">${icon(selected)}<h3>${esc(title(selected))}</h3></header>${levelInput}${renderCandidateDpsInputs(s.picker?.dpsCandidate,esc)}${support?renderCandidateSupportOptions(s.picker,selected):''}<div data-role="skill-candidate-result">${s.picker?.candidate?renderSkillCandidateResult(s):`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(selected,null,support,candidateLevel(selected))}</div>`}</div>`}</article>` : ''}</div></div>`;
 }
 function skillEnergy(skills) {
   const energy = getSkillEnergyUsage(skills);
@@ -1632,7 +1633,7 @@ function overlay(s) {
       ? `<p><strong>${esc(deleting.targetBuild.name)}</strong> 저장본을 삭제할까요?</p>
         ${deleting.id===s.document.id?'<p>편집 내용은 이 화면에 남습니다. 다시 열려면 새로 저장하세요.</p>':''}
         <div class="native-slot-actions">${button('취소','cancel-delete-save')}${button('저장본 삭제','confirm-delete-save')}</div>`
-      : `${button('새 빌드','new-build')}${s.overlay.notice?`<p role="status">${esc(s.overlay.notice)}</p>`:''}
+      : `<div class="native-slot-actions">${button('새 빌드','new-build')}${button('현재 빌드 사본 저장','copy')}</div>${s.overlay.notice?`<p role="status">${esc(s.overlay.notice)}</p>`:''}
         ${rows.length?`${search}${rows.map(row=>row.html).join('')}<p data-saved-build-empty role="status"${rows.some(row=>row.visible)?' hidden':''}>검색 결과 없음</p>`:'저장된 SS14 빌드가 없습니다.'}`;
   }
   else if(type==="shelf") {
@@ -1776,15 +1777,20 @@ export function renderNativeDps(s) {
   const showEstimate = !partial && s.report.assumedDps?.supported && !dps.supported && !s.pending.size;
   const hasSkill = s.report.components.some(component=>component.category==='skills');
   const blockedStatus = unavailableDps(s.report);
+  const start=review?null:dpsStartPlan(s);
   const status = s.pending.size ? '입력 적용 대기' : dps.supported || partial
     ? (partial?.dps??dps.dps).toLocaleString('ko-KR', { maximumFractionDigits:2 }) : blockedStatus;
-  const dpsLink = hasSkill && !dps.supported && !s.pending.size && active !== 'calculation'
+  const dpsLink = start?.needsWeapon ? button(start.label,'inspect-gear',`data-index="${start.index}"`)
+    : start?.fields.length&&active!=='stats'
+    ? button('허수아비 계산','result-tab','data-tab="stats" data-focus-role="dps-start"')
+    : start?.coversBlockers?''
+    : hasSkill && !dps.supported && !s.pending.size && active !== 'calculation'
     ? review ? button(partial?'제외 항목 보기':'미지원 항목 보기','result-tab',
       'data-tab="calculation" data-focus-role="partial-dps-review"')
       : button(blockedStatus === '입력 필요' ? (showEstimate?'전체 DPS 입력':'입력 항목 보기') : '보류 이유 보기',
         'result-tab', 'data-tab="calculation" data-show-dps="true" data-focus-role="calculation-requirements"') : '';
   const panels = {
-    stats: () => `<div data-role="native-numeric-result"${s.pending.size ? ' hidden' : ''}>${renderSeasonNumericStats(s.report,{query:s.numericOptionQuery})}</div>`,
+    stats: () => renderDpsStart(s,start,esc,button)+`<div data-role="native-numeric-result"${s.pending.size ? ' hidden' : ''}>${renderSeasonNumericStats(s.report,{query:s.numericOptionQuery})}</div>`,
     calculation: () => {
       const sharedSkillIssues = new Set();
       if (!dps.supported && !review) {
@@ -1821,8 +1827,8 @@ export function renderNativeDps(s) {
     analysis: () => renderResultAnalysis(s,{partial}),
   };
   return `<aside class="native-dps-dock" id="native-dps-summary" tabindex="-1" aria-label="SS14 계산 결과">
-    ${mobileDpsBar(s,esc(blockedStatus),{partial,review})}
-    <div class="native-result-summary">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${status}</strong>
+    ${mobileDpsBar(s,esc(blockedStatus),{partial,review,start})}
+    <div class="native-result-summary" data-role="dps-result" tabindex="-1">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${status}</strong>
     ${s.rankTrialOrigin?button('기준 빌드 분석으로 돌아가기','return-rank-origin','data-role="return-rank-origin"'):''}
     ${partial?'':renderEditDpsComparison(s, true)}
     ${dpsLink}

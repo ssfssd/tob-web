@@ -11,7 +11,7 @@ import { chargeRecovery,chargeFields,chargeModeField,chargeSkill,regularCharge,c
 import {usesNaturalCharge,leapTarget} from './seasonDemolisher.js';
 import {chargeEquipment} from './seasonChargeGear.js';
 import {observedTimeList,chargeEventFields,timedDemolisher} from './seasonChargeTimeline.js';
-import { observedStrikeFields } from './seasonObservedStrikes.js';
+import { observedStrikeFields, automaticStrikeField } from './seasonObservedStrikes.js';
 import { usesMeasuredLeap } from './seasonLeapAttack.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
@@ -32,7 +32,8 @@ import { SEASON_MINION_FIELDS, seasonMinionFieldKeys, seasonMinionProfile, seaso
 import { theaCombatEnabled } from "./seasonTheaCombatInputs.js";
 import { theaState } from "./seasonTheaState.js";
 import { WEAPON_FIELDS, ADDED_FIELDS, manualAddedLightningRange, seasonDamageContext } from "./seasonWeaponInputs.js";
-import { seasonWeaponProfile } from './seasonWeaponProfile.js';
+import { seasonWeaponProfile, WEAPON_PHYSICAL_BASE_UNVERIFIED } from './seasonWeaponProfile.js';
+import { MISSING_WEAPON_DAMAGE } from './seasonWeaponRestrictions.js';
 import { MODULE_FIELDS, seasonModuleProfile, seasonModuleFieldKeys, calculateSeasonModule, isPersistentModuleAction, seasonModuleActionName } from "./seasonModules.js";
 import { checkSeasonSupportHost, validLunarEclipseLink, ICE_PERMAFROST_ID, MOON_LUNAR_RING_ID, MOON_WAX_AND_WANE_ID, VOLTAGE_TURMOIL_ID, VOLTAGE_AFTERWAVE_ID } from "./seasonSupport.js";
 import { MOON_STRIKE_ID, voltageAverageFields, VOLTAGE_AFTERWAVE_CHARGES } from "./seasonSkillMechanics.js";
@@ -132,6 +133,16 @@ export function seasonDpsEnemyFieldDefinition(build, key) {
     return { ...field, label: '전투 시작 시 적 심화 수치' };
   return field;
 }
+export const ICE_RING_REPEATS_REQUIRED = "아이스링 처치 재발동의 대상 적중 횟수를 확인하세요. 단일 보스에서 재발동이 없으면 0입니다.";
+export const PRE_HIT_NUMBED_REQUIRED = FIXED_NUMBED_FIELD.label+'을 입력하세요. 본체 적중 직전의 중첩만 계산합니다.';
+// These sources already provide their own activation rate. A second,
+// manual cast would be rejected by the corresponding damage route.
+export function singleSkillCastShare(entry,components){
+  if(entry?.mechanics?.some(m=>m.kind==='observed-strikes'&&automaticStrikeField(m.field)))return 0;
+  const triggerOnly=components.some(c=>c.category==='supports'&&c.calculations?.some(link=>
+    link.rowIndex===entry?.rowIndex&&link.mechanics?.some(m=>m.kind==='direct-trigger'&&m.manual===undefined)));
+  return triggerOnly?0:100;
+}
 export const SEASON_DPS_SKILL_FIELDS = {
   ...WEAPON_FIELDS, ...ADDED_FIELDS,
   ...SEASON_MINION_FIELDS,
@@ -178,7 +189,7 @@ export const SEASON_DPS_SKILL_FIELDS = {
     choices:[[0,'한 번만 적용'],[1,'동시에 따로 적용']],
     hint:'기본 또는 추가 고리에서 대미지가 적용된 시간을 지속 대미지 유지율에 입력하세요.' },
   ...voltageAverageFields,
-  euphoria: { label: "해당 스킬의 버프 적용 여부 (0 또는 1)", min: 0, max: 1, integer: true },
+  euphoria: { label: "블랙홀 버프 적용 여부", min: 0, max: 1, integer: true, choices:[[0,'미적용'],[1,'적용']] },
   swampMoved: { label: "현재 늪이 이동 보너스를 보유함 (0 또는 1)", min: 0, max: 1, integer: true },
   recentSpellProjectiles: { label: "최근 생성한 주술 투사체 수", min: 0, max: 10000, integer: true },
   periodicBurstUptime: { label: "간헐적 폭발 현재 상태", shared: true, min: 0, max: 100, choices: [[0, "미적용"], [100, "적용"]],
@@ -787,7 +798,11 @@ function coverage(build, report, effects, gearEffects) {
           reasons=[...new Set(row.calculations.filter(entry=>!((entry.levelUnavailable||entry.sealConversionUnresolved)&&inactiveAuras.has(entry.rowIndex))).flatMap(entry=>entry.blockers))];
           if(!reasons.length)continue;
         }
-        blockers.push(`${row.label} · ${row.name}: ${reasons.join(" · ")}`);
+        // The skill and its attack row can both report the same weapon.
+        // Keep the single actionable reason, including in swap previews.
+        const weaponOnly=row.category==='skills'&&reasons.length===1&&
+          (reasons[0]===MISSING_WEAPON_DAMAGE||reasons[0]===WEAPON_PHYSICAL_BASE_UNVERIFIED);
+        blockers.push(weaponOnly?reasons[0]:`${row.label} · ${row.name}: ${reasons.join(" · ")}`);
       }
     } else if (!report.componentProjection.rows.some(p => p.itemId === row.id)
       && !(["hero", "heroTraits"].includes(row.category) && report.componentProjection.rows.some(p => p.group === "hero"))
@@ -1193,13 +1208,18 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const closeShot=record?.sourceRecordKey==='Electrifying_Shot'&&linkedMechanics.some(m=>m.kind==='shot-falloff');
     const iceStorm=linkedMechanics.some(m=>m.kind==='ice-focus-dot');
     const strikes=iceStorm?undefined:closeShot?{field:'volleyContacts',perCast:true}:entry?.mechanics?.find(m=>m.kind==='observed-strikes');
-    if(closeShot)for(const key of ['volleyContacts','volleySize'])
-      if(!validValue(SEASON_DPS_SKILL_FIELDS[key],b?.[key]))reasons.push(SEASON_DPS_SKILL_FIELDS[key].label+' 미입력');
+    let missingStrikeInput=false;
+    const requireStrikeInput=key=>{
+      if(validValue(SEASON_DPS_SKILL_FIELDS[key],b?.[key]))return;
+      missingStrikeInput=true;
+      reasons.push(SEASON_DPS_SKILL_FIELDS[key].label+' 미입력');
+    };
+    if(closeShot)for(const key of ['volleyContacts','volleySize'])requireStrikeInput(key);
     if(b?.chainContact===1&&record?.sourceRecordKey==='Lightning_Shot')reasons.push('첫 화살과 번개의 중복 적중 순서 미지원');
     if(record?.sourceRecordKey==='Blizzard'&&report.coupledSkills.rows.length>1)
       reasons.push('눈보라 디버프를 공유하는 다른 스킬의 적중 시점 미지원');
     if(['Thunder_Spike','Thunder_Focus'].includes(record?.sourceRecordKey)&&!report.componentProjection.fixedNumbed)
-      reasons.push(FIXED_NUMBED_FIELD.label+'을 입력하세요. 본체 적중 직전의 중첩만 계산합니다.');
+      reasons.push(PRE_HIT_NUMBED_REQUIRED);
     if(record?.sourceRecordKey==='Thundercloud'&&linkedMechanics.some(m=>m.kind==='cloud-numbed')&&!report.componentProjection.fixedNumbed)
       reasons.push('구름 공격 직전 대상의 마취 중첩을 입력하세요. 마취가 없으면 0을 입력하세요.');
     const wavePen=linkedMechanics.find(m=>m.kind==='wave-penetration');
@@ -1213,8 +1233,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       &&!(m.field==='leapRate'&&!usesMeasuredLeap(b))
       &&!(chargeSkill(record)&&usesNaturalCharge(record.sourceRecordKey,b)&&chargeFields.includes(m.field))
       &&!(m.field==='spikeWaves'&&record?.sourceRecordKey==='Frost_Impact')
-      &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind)))
-      &&!validValue(SEASON_DPS_SKILL_FIELDS[m.field],b?.[m.field]))reasons.push(SEASON_DPS_SKILL_FIELDS[m.field].label+' 미입력');
+      &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind))))
+      requireStrikeInput(m.field);
     if(strikes?.field==='leapRate'&&usesNaturalCharge('Leap_Attack',b)&&leapTarget(b)===3){
       for(const k of ['leapGain','leapBuffHits'])if(!validValue(SEASON_DPS_SKILL_FIELDS[k],b[k]))
         reasons.push(SEASON_DPS_SKILL_FIELDS[k].label+' 미입력');
@@ -1276,7 +1296,10 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       return result;
     }
     const validBinding=record?.season==='SS14'&&b?.itemId===direct.id&&b.sourcePageSha256===record.sourcePageSha256;
-    if (!validBinding) reasons.push("이 스킬의 SS14 전투 입력을 다시 확인하세요.");
+    // A newly equipped skill has no binding until its first condition is set.
+    // Its missing fields are listed below. Keep the warning for stale data.
+    if (!validBinding && (b!==undefined || record?.season!=='SS14'))
+      reasons.push("이 스킬의 SS14 전투 입력을 다시 확인하세요.");
     const observedReaping = entry?.mechanics?.some(m => m.kind === "wilting-beam-reaping");
     const hasHit = Boolean(basis?.pools?.length); const hasDot = Boolean(basis?.dotPools?.length);
     const frost = direct.permafrost;
@@ -1364,7 +1387,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(linkedMechanics.some(m=>m.kind==='ailment-ignite'||m.kind==='observed-base-ignite'))types.add('fire');
     for (const key of [...(hasHit ? ["armor"] : []), ...[...types].filter(t => t !== "physical" && (t!=='erosion'||!finite(fixedErosion)))])
       if (!validValue(SEASON_DPS_ENEMY_FIELDS[key], input?.enemy?.[key])) reasons.push(`${SEASON_DPS_ENEMY_FIELDS[key]?.label ?? key} 미입력`);
-    if (iceRing && !validValue(SEASON_DPS_SKILL_FIELDS.repeatHits, b?.repeatHits)) reasons.push("아이스링 처치 재발동의 대상 적중 횟수를 확인하세요. 단일 보스에서 재발동이 없으면 0입니다.");
+    if (iceRing && !validValue(SEASON_DPS_SKILL_FIELDS.repeatHits, b?.repeatHits)) reasons.push(ICE_RING_REPEATS_REQUIRED);
     if (!iceRing && (b?.repeatHits ?? 0) !== 0) reasons.push("처치 재발동 입력은 아이스링에만 적용할 수 있습니다.");
     const reaping = basis?.reaping;
     const automaticReap = b?.reapingMode === 1;
@@ -1651,7 +1674,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
           shadowNumbed=(100+fixed.perStack*b.shadowNumbedStacks)/(100+fixed.bonus);
         }
       }
-      targetRate=resolveImpactGroup({key:record.sourceRecordKey,b:strikeInput,rate:targetRate,casts:ordinaryRate,
+      targetRate=resolveImpactGroup({key:record.sourceRecordKey,b:strikeInput,missingStrikeInput,rate:targetRate,casts:ordinaryRate,
         charge,shadowNumbed,shadowMultiplier,links:linkedMechanics,hitChance,reasons,maxBurst,combo,critical:offense?.values.effectiveCriticalChance,critDamage,
         secondaryUnsupported,burstChargeSpeed:burstSpeed*burstMore,increaseFactor:carpet&&direct.damageStages?.hitAfterIncrease/
           (direct.damageStages?.baseHitAverage+direct.damageStages?.addedHitAverage)});
@@ -1667,7 +1690,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
         targetRate-=.5*b?.splitShells*ordinaryRate;
       }
       if(strikes.field==='galeHits'){
-        if(hitChance!==100)reasons.push('윈드 슬래시는 전 타격이 적중하는 콤보만 계산합니다.');
+        if(b?.hitChance!==undefined&&hitChance!==100)reasons.push('윈드 슬래시는 전 타격이 적중하는 콤보만 계산합니다.');
         const recast=linkedMechanics.find(m=>m.kind==='gale-recast')?.value??0;
         const critLink=linkedMechanics.find(m=>m.kind==='gale-finisher-critical');
         let finisher=1;

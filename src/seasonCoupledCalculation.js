@@ -124,8 +124,9 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     blackHoleBuffSeen = true;
     const state = build.ss14Inputs?.dps?.skills?.[entry.rowIndex]?.euphoria;
     const affliction = build.ss14Inputs?.dps?.enemy?.affliction;
-    if (![0, 1].includes(state) || !Number.isFinite(affliction)) blockers.push("블랙홀의 버프 적용 여부와 대상 심화를 확인하세요.");
-    else effects.push({ stat: "skill-damage-over-time", operation: "more", value: euphoria.per * Math.floor(affliction / 10) * state
+    if (![0, 1].includes(state)) blockers.push("블랙홀 버프 적용 여부 미입력");
+    if (!Number.isFinite(affliction)) blockers.push("적 심화 수치 미입력");
+    if ([0, 1].includes(state) && Number.isFinite(affliction)) effects.push({ stat: "skill-damage-over-time", operation: "more", value: euphoria.per * Math.floor(affliction / 10) * state
       * (1+(empower.get(entry.rowIndex)??0)/100), unit: "percent", sourceText: euphoria.sourceText });
   }
   const componentSources=new Map(componentProjection.rows.map(row=>[row.path,row]));

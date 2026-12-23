@@ -159,10 +159,13 @@ export function regularCharge(record,b,casts,recovery,links,reasons,maxRate=cast
   return {interval,max,automatic,...(automatic&&{share:rate>0?max/rate:0})};
 }
 
-export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo,critical,critDamage,increaseFactor,burstChargeSpeed,shadowMultiplier=1,charge,shadowNumbed}){
+export function resolveImpactGroup({key,b,missingStrikeInput,rate,casts,links,hitChance,reasons,secondaryUnsupported,maxBurst,combo,critical,critDamage,increaseFactor,burstChargeSpeed,shadowMultiplier=1,charge,shadowNumbed}){
   if(!b)return rate;
   const mod=kind=>links.find(m=>m.kind===kind)?.value;
-  const shotgun=(n,falloff,more)=>groupDamage(n,falloff,hitChance,reasons,more);
+  // A rebound skill may already have an accuracy but no observed contacts.
+  // The required field is blocking DPS. A missing count says nothing about falloff.
+  const shotgun=(n,falloff,more)=>missingStrikeInput&&!Number.isFinite(n)
+    ?NaN:groupDamage(n,falloff,hitChance,reasons,more);
   if(key==='Leap_Attack')return (charge?.contactsPerSecond??casts)*(charge?.spentMultiplier??1)*(1+(charge?.nearMore??0)/100);
   if(key==='Wilt_Spike'){
     const wave=n=>shadowMultiplier*shotgun(n,cardHelp(136).falloff);
@@ -177,7 +180,8 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   if(key==='Flame_Jet'){
     const fixed=mod('jet-taken')!==undefined;
     const interval=.7*(1+(mod('bomb-interval')??0)/100)/(fixed?1:1+b.jetSpeed/100);
-    if(!(interval>0)||b.jetBombs>2+(mod('bomb-count')??0))reasons.push('화염탄 분출 간격과 수량을 확인하세요.');
+    const intervalKnown=fixed||b.jetSpeed!==undefined;
+    if((intervalKnown&&!(interval>0))||b.jetBombs>2+(mod('bomb-count')??0))reasons.push('화염탄 분출 간격과 수량을 확인하세요.');
     if(b.jetBombs>1)reasons.push('여러 화염탄의 동일 대상 적중 감쇠 미확인');
     if(fixed&&b.jetSplit)reasons.push('작은 연소 지면 보조는 분열을 허용하지 않습니다.');
     if(b.jetBombs&&secondaryUnsupported)reasons.push('분출과 화염탄에 적용할 별도 플랫 대미지·행운 계수 미확인');
@@ -279,7 +283,8 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     return casts*charged*(b.demolishCharge?3.15:1);
   }
   if(combo){
-    if(b.comboChain!==1||hitChance!==100)reasons.push('콤보 전 타격이 같은 적에 적중하는 조건만 지원합니다.');
+    if((b.comboChain!==1&&!(missingStrikeInput&&b.comboChain===undefined))||hitChance!==100)
+      reasons.push('콤보 전 타격이 같은 적에 적중하는 조건만 지원합니다.');
     if(key==='Spectral_Slash'){
       const replaced=mod('spectral-replace');
       const allowed=replaced??(Math.min(4,combo.points)+(mod('spectral-extra')??0));
@@ -384,6 +389,9 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     return casts*(1+multiplier*1.25**b.chainCurses*(1+(mod('curse-explosion')??0)/100));
   }
   if(key==='Thunder_Core'){
+    // Missing contacts are reported by the required strike controls. No
+    // shotgun falloff can be checked until the number of contacts is known.
+    if(b.coreContacts===undefined)return NaN;
     const bolts=mod('no-jump-bolts');
     if(b.coreContacts>1&&(!b.coreNearby||bolts))
       reasons.push('같은 적에게 연속 점프하려면 10m 이내에 있고 점프할 수 있어야 합니다.');

@@ -154,13 +154,18 @@ export function compactSeasonEditDelta(comparison) {
 
 // The comparison baseline lives only in this editor session. Document versions,
 // persisted builds and the undo stack remain owned by their existing modules.
-export function createSeasonEditComparison(document, report, describeLoadoutChanges) {
+export function createSeasonEditComparison(document, report, describeLoadoutChanges, {awaitFirstDps=false}={}) {
   const capture = (document, report) => ({document: structuredClone(document), report});
   let baseline = capture(document, report), current = baseline, previous = null;
+  // A new or incomplete workspace has no DPS reference yet. Keep every
+  // explicit comparison (including trials) and valid pre-defense baseline.
+  let awaitingFirstDps = awaitFirstDps && !report.fullDps?.supported && !report.assumedDps?.supported;
   let changed = false;
   const content = d => JSON.stringify({...d?.targetBuild, name: undefined});
   return {
     update(document, report) {
+      if(awaitingFirstDps && report.fullDps?.supported && Number.isFinite(report.fullDps.dps))
+        return this.reset(document,report);
       const next = capture(document, report);
       if (content(current.document) !== content(document)) {
         previous = current;
@@ -170,6 +175,7 @@ export function createSeasonEditComparison(document, report, describeLoadoutChan
       return this.result();
     },
     reset(document, report, origin) {
+      awaitingFirstDps=false;
       current = capture(document, report);
       baseline = origin ? capture(origin.document,origin.report) : current;
       previous = null;

@@ -469,6 +469,13 @@ const profiles={
     'Each channeled stack increases Movement Speed for Gale.',"Bonuses and additional bonuses for Cast Speed are also applied to Gale's Attack Frequency"]},
 };
 
+export const automaticStrikeField=field=>['orbFrequency','acuteStrikes','focusTriggers'].includes(field);
+
+export function hasAutomaticStrikeRate(card){
+  const profile=card?.season==='SS14'&&profiles[card.sourceRecordKey];
+  return Boolean(profile&&automaticStrikeField(profile.field)&&profile.lines.every(line=>card.detail?.includes(line)));
+}
+
 export function bindObservedStrikes(locale,parsed,mechanics,options,sourceDetail=locale.detail){
   const profile=profiles[locale.sourceRecordKey];
   if(!profile||!profile.lines.every(line=>locale.detail.includes(line)))return;

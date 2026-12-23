@@ -19,7 +19,7 @@ import { applySeasonSupportSelections, ICE_CORROSION_ID, ICE_CASCADE_ID, isRecen
 import { pinSeasonComponentReceipts, projectSeasonComponents, validSeasonConditionValue } from "./seasonComponents.js";
 import { auraActivationControl } from './seasonNetherModifiers.js';
 import { boundSeasonConditionGroups, exclusiveResourceStates, nearbyEnemyConditionValue, nearbyEnemyCountInput, nearbyEnemyGroups } from "./seasonEffectConditions.js";
-import { SEASON_CHARACTER_INPUTS, seasonRulePins } from "./seasonCharacter.js";
+import { SEASON_CHARACTER_INPUTS, seasonRulePins, primaryAttributeKeys } from "./seasonCharacter.js";
 import { observedManaRecoveryBasis, validObservedManaRecoveryBasis } from "./seasonSurvival.js";
 import { seasonOffenseRulePins, validBaseCriticalRating } from "./seasonOffense.js";
 import { seasonGameCritical, validGameCriticalBinding } from "./seasonGameData.js";
@@ -418,6 +418,21 @@ export function editSeasonWorkspace(document, edit) {
     return Object.entries(supportConditions).reduce((next,[key,value])=>editSeasonWorkspace(next,{
       kind:'support-condition',rowIndex,supportIndex,key,value,
     }),selected);
+  }
+  if (edit.kind==='skill-selection' && edit.candidateInputs!==undefined) {
+    const {candidateInputs,...selection}=edit;
+    if(!Array.isArray(candidateInputs)||!selection.value||selection.rowIndex!==0)throw new Error('주력 스킬 조건을 확인하세요.');
+    let selected=editSeasonWorkspace(document,selection);
+    for(const {kind,key,value} of candidateInputs){
+      const inputs=selected.targetBuild.ss14Inputs;
+      const missing=kind==='dps-input'&&/^0:[a-z][a-zA-Z0-9]*$/u.test(key)&&inputs.dps?.skills?.[0]?.[key.slice(2)]===undefined
+        ||kind==='dps-input'&&['enemy:affliction','enemy:numbedStacks'].includes(key)&&inputs.dps?.enemy?.[key.slice(6)]===undefined
+        ||kind==='offense-input'&&key==='0'&&!inputs.offense?.[0]
+        ||kind==='character-input'&&primaryAttributeKeys.includes(key)&&inputs.character?.[key]===undefined;
+      if(!missing||!Number.isFinite(value))throw new Error('주력 스킬 조건을 확인하세요.');
+      selected=editSeasonWorkspace(selected,{kind,key,value});
+    }
+    return selected;
   }
   if (edit.kind==='skill-selection' && edit.auraActive!==undefined) {
     const {auraActive,...selection}=edit;

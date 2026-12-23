@@ -1,4 +1,5 @@
 import { UNVERIFIED_SUPPORT, supportIssueControls } from './seasonCalculationIssues.js';
+import {primaryAttributeKeys,missingAttributeReason,SEASON_CHARACTER_INPUTS} from './seasonCharacter.js';
 // Group repeated calculation diagnostics by the place where the user can act.
 // Keep every original diagnostic; grouping never changes calculation support.
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -10,6 +11,7 @@ import { CASCADE_INPUT, iceCorrosionConditionMissing, iceCorrosionCountMissing, 
 import { matchingNearbyEnemyCounts, nearbyEnemyCountInput, nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { ADDED_LIGHTNING_RANGE_ISSUE } from './seasonWeaponInputs.js';
 import { WEAPON_PHYSICAL_BASE_UNVERIFIED } from './seasonWeaponProfile.js';
+import { MISSING_WEAPON_DAMAGE } from './seasonWeaponRestrictions.js';
 import { MISSING_DESTINY_ROLL } from './seasonDestiny.js';
 import { MISSING_MEMORY_ROLL } from './seasonMemoryRolls.js';
 import { NUMBED_DOT_WINDOW_REQUIRED, VARIABLE_DOT_WINDOW_REQUIRED, BLESSING_DOT_WINDOW_REQUIRED, REVELATION_NUMBED_REQUIRED } from './seasonTheaCombatInputs.js';
@@ -21,7 +23,7 @@ const routes = [
   { id: "log-review", label: "로그에 없는 구성 확인", section: "combat", role: "season-dps-input", pattern: /로그에 없는/u },
   { id: "traits", label: "히어로 특성·단계", type: "traits", pattern: /특성.*(?:선택|단계)|기본 특성/u },
   { id: "slates", label: "석판 옵션", section: "divinity", pattern: /신성의 일각|추락하는 별빛|석판.*옵션/u },
-  { id: "attributes", label: "캐릭터 기본 수치", section: "combat", role: "season-character-input", pattern: /주 속성 수치|기본 힘|기본 민첩|기본 지혜/u },
+  { id: "attributes", label: "캐릭터 기본 수치", section: "combat", role: "season-character-input", pattern: /주 속성 수치|(?:기본|적용 전) (?:힘|민첩|지혜)/u },
   { id: "elixirs", label: "영약 조건", section: "skills", type: "extensions", role: "native-extension-conditions", pattern: /영약|재료|방황|불길 저주|오멘/u },
   { id: "modules", label: "모듈·소환체 조건", section: "skills", type: "extensions", role: "native-extension-conditions", pattern: /모듈|소환체|오라 범위|처형 대상/u },
   { id: "combat", label: "스킬·대상 전투 조건", section: "combat", role: "season-dps-input", pattern: /전투 입력|시전 시간 배분|대상 적중률|적 아머|적 (?:유효 )?(?:화염|냉기|번개|부식) 저항|지속 대미지 유지율|적 심화 수치|DPS 공식|전체 DPS(?:를)? 산출/u },
@@ -50,6 +52,11 @@ export function seasonConditionControlLabel(control) {
 }
 export function inputDestinations(report,reason,dps=report?.fullDps) {
   const links=[];
+  const attribute=primaryAttributeKeys.find(key=>reason===missingAttributeReason(key));
+  if(attribute)return [{section:'combat',edit:'character-input',key:attribute,
+    label:SEASON_CHARACTER_INPUTS[attribute].label+' 입력'}];
+  if (reason.endsWith(MISSING_WEAPON_DAMAGE))
+    return [{section:'gear',index:0,role:'gear-drawer-heading',label:'메인 무기 선택'}];
   if (reason===WEAPON_PHYSICAL_BASE_UNVERIFIED)
     return [{section:'gear',index:0,role:'gear-drawer-heading',label:'메인 무기 확인'}];
   const slateInputs=(report?.componentProjection?.slateOptionInputs??[]).filter(input=>input.reason===reason);

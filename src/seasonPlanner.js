@@ -1,5 +1,6 @@
 import {selectedTalentItem} from './seasonTalentLayout.js';
 import { matchingTrainingDummy, trainingDummySelection } from "./seasonTrainingDummy.js";
+import {dpsStartPlan,dpsStartEdits} from './seasonDpsStart.js';
 import { usesExtensionInput } from './seasonExtensions.js';
 import { downloadJson } from "./downloadJson.js";
 import { isOfflineEdition, setPlannerHtml } from "./offlinePresentation.js";
@@ -360,8 +361,24 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       ...(supportTier===undefined?{}:{supportTier}),
       ...(supportConditions===undefined?{}:{supportConditions}),
       ...(support&&state.picker?.unlockSupportSlot?{unlockSupportSlot:true}:{})};
-    const preview=previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
-    state.picker={...state.picker,candidate:id,edit,preview,
+    let preview=previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
+    let dpsCandidate;
+    if(!support&&rowIndex===0&&state.report.fullDps.supported&&id!==state.document.targetBuild.skills.active[0]?.skillId){
+      const plan=dpsStartPlan({...preview.candidate,pending:state.pending});
+      if(plan?.coversBlockers){
+        // Keep unanswered conditions blank. The candidate cannot inherit
+        // another skill's hit counts or write the dummy suggestions silently.
+        const values=state.picker?.dpsCandidate?.id===id?state.picker.dpsCandidate.values:{};
+        dpsCandidate={id,values,fields:plan.fields.map(f=>({...f,initial:''}))};
+        const {edits,error}=dpsStartEdits(dpsCandidate,values,{optional:true});
+        if(error)throw new Error(error);
+        if(edits.length){
+          edit.candidateInputs=edits;
+          preview=previewSlotEdit(state.document,state.report,edit,{includeSnapshot:true});
+        }
+      }
+    }
+    state.picker={...state.picker,candidate:id,edit,preview,dpsCandidate,
       levels:{...state.picker?.levels,...(level===undefined?{}:{[id]:level})},
       auraStates:{...state.picker?.auraStates,...(auraActive===undefined?{}:{[id]:auraActive})}};
   }
@@ -482,7 +499,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     const bar=root?.querySelector?.('.drawer-dps');
     if(bar)bar.outerHTML=renderSkillPickerFooter(state,id,status,disabled);
   }
-  const recalculate = () => {
+  const recalculate = ({newWorkspace=false}={}) => {
+    state.dpsStartValues=null;
+    state.dpsStartError='';
     state.dummyComparison = null;
     state.upgrades=null;
     state.analysis = null;
@@ -492,14 +511,15 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.picker.preview=previewSlotEdit(state.document,state.report,state.picker.edit);
       state.picker.removalPreview=null;
     }
-    if (editComparison) state.editComparison = editComparison.update(state.document, state.report);
+    if(newWorkspace && state.document){
+      const awaitFirstDps=!state.document.targetBuild.skills.active.some(row=>row?.skillId)
+        || Boolean(dpsStartPlan(state));
+      editComparison=createSeasonEditComparison(state.document,state.report,describeLoadoutChanges,{awaitFirstDps});
+      state.editComparison=editComparison.result();
+    }else if(editComparison)state.editComparison=editComparison.update(state.document,state.report);
     persistDraft();
   };
-  recalculate();
-  if (state.document) {
-    editComparison = createSeasonEditComparison(state.document, state.report, describeLoadoutChanges);
-    state.editComparison = editComparison.result();
-  }
+  recalculate({newWorkspace:true});
   const api = {
     active: true, state,
     workingDocument() {
@@ -737,7 +757,12 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const showReasons=['calculation-requirements','partial-dps-review'].includes(state.focusRole);
           const block=state.focusRole.startsWith('farm-point-')?'center'
             :showReasons||['skill-selection-pane','slate-board','slate-library','slate-inspector','slate-option-search','talent-tree','talent-gallery','talent-core-options','prism-tools','inverse-tools'].includes(state.focusRole)?'start':'nearest';
-          (focusTarget??detail).scrollIntoView?.({block});
+          const startPanel=detail.closest?.('.dps-start');
+          if(startPanel){
+            // Keep the submit button visible when jumping from the mobile bar.
+            startPanel.scrollIntoView?.({block:'start'});
+            if(state.focusRole!=='dps-start')focusTarget?.scrollIntoView?.({block:'nearest'});
+          }else (focusTarget??detail).scrollIntoView?.({block:state.focusRole==='dps-result'?'start':block});
           if(slateCell)showSlateFootprint(root,slateCell,state.slateDrag);
         }
         state.focusRole = null;
@@ -896,6 +921,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.history.record(state.document.targetBuild, next.targetBuild,
         ['skill-swap','support-swap'].includes(edit.kind)?{...edit}:undefined);
       state.document = next; state.dirty = true; state.error = ""; state.notice = "";
+      // Discard a committed preview before recalculation. Its missing-input
+      // edits are valid only against the original document, never twice.
+      if(state.picker?.edit===edit)state.picker=null;
       followSkillSwap(edit);
       recalculate();
     },
@@ -1095,8 +1123,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.history.clear(); state.supportIndex = null; state.picker = null; savedTarget = JSON.stringify(next.targetBuild);
       savedDocument=next;
       state.slateEditor=createSlateEditorState();
-      recalculate();
-      state.editComparison = editComparison.reset(state.document, state.report);
+      recalculate({newWorkspace:true});
       state.notice=next.targetBuild.name+" 빌드를 열었습니다.";
       try { storage.setItem(ACTIVE_SEASON_WORKSPACE_KEY, id); } catch { state.notice = "빌드를 열었지만 다음 시작 선택은 저장하지 못했습니다."; }
       if(backup)state.notice+=' 이전 편집은 사본으로 저장했습니다.';
@@ -1346,6 +1373,28 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
+      const inputKey=event.target.dataset?.candidateDps;
+      if(inputKey){
+        const field=event.target,draft=state.picker?.dpsCandidate;
+        if(!draft||field.dataset.id!==draft.id||state.picker.candidate!==draft.id||!draft.fields.some(f=>f.key===inputKey))return;
+        clearTimeout(skillCandidateTimer);
+        draft.values[inputKey]=field.value;
+        let error='';
+        try{selectSkillCandidate(draft.id);}
+        catch(e){error=e.message;}
+        field.setAttribute?.('aria-invalid',String(!!error));
+        paintSkillCandidate(draft.id,error,!!error);
+        return;
+      }
+      const startKey=event.target.dataset?.dpsStart;
+      if(startKey && !state.overlay){
+        if(dpsStartPlan(state)?.fields.some(field=>field.key===startKey)){
+          (state.dpsStartValues??={})[startKey]=event.target.value;
+          state.dpsStartError='';
+          root?.querySelector?.('.dps-start [role="alert"]')?.remove();
+        }
+        return;
+      }
       // Replacing the editor during composition would detach the live Korean IME.
       const replacement=event.target.hasAttribute?.('data-replacement-search');
       if(event.isComposing&&(replacement||event.target.hasAttribute?.('data-picker-filter'))){
@@ -2444,6 +2493,26 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         }
         if(action==='bing-event-add'||action==='bing-event-remove'){api.edit({kind:action,rowIndex:Number(d.row)});return;}
         if (action === "undo" || action === "redo") { api.restore(action === "redo"); return; }
+        if(action==='apply-dps-start'){
+          const plan=!state.overlay&&dpsStartPlan(state);
+          if(!plan?.fields?.length)return;
+          const {edits,error,invalid}=dpsStartEdits(plan,state.dpsStartValues);
+          if(error){
+            state.dpsStartError=error;
+            state.focusRole='dps-start-'+invalid;
+            return;
+          }
+          for(const edit of edits)state.pending.set(editKey(edit),edit);
+          api.flush();
+          if(state.report.fullDps.supported){
+            state.focusRole='dps-result';
+          }else{
+            state.resultTab='calculation';
+            state.showDpsNotes=true;
+            state.focusRole='calculation-requirements';
+          }
+          return;
+        }
         api.flush();
         if(action==='farm-save-copy'&&state.section==='farming'&&!state.overlay){
           const tab=state.farmUi?.tab;
@@ -3655,6 +3724,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       });
     },
     keydown(event) {
+      if(event.key==='Enter'&&!event.isComposing&&event.target?.dataset?.dpsStart){
+        event.preventDefault();
+        event.target.closest('.dps-start')?.querySelector('[data-ss14-action="apply-dps-start"]')?.click();
+        return;
+      }
       if(event.key==='Enter'&&!event.isComposing&&event.target?.hasAttribute?.('data-replacement-search')){
         event.preventDefault();
         api.run(()=>startReplacement(event.target.value));
