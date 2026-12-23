@@ -102,8 +102,9 @@ test('native and general support-slot editors enforce the same energy boundary',
   }
 });
 
-test('both activation media bind every tier and its roll endpoints without claiming trigger support', () => {
-  const host = getSeasonSelectionOptions('skills', 0).find(r => SS14_CARDS_EN.records[r.id]?.tags?.includes('Defensive'));
+test('영구·매직 버스트 촉발체 8개 등급은 수치를 보존하고 방어 스킬의 발동 횟수는 추정하지 않는다', () => {
+  const host = getSeasonSelectionOptions('skills', 0).find(r => r.id==='skills-tlidb-com-cn-forced-start');
+  assert.ok(SS14_CARDS_EN.records[host.id].tags.includes('Defensive'));
   let base = edit(workspace(), { kind: 'skill-selection', rowIndex: 0, value: host.id });
   base = edit(base, { kind: 'support-count', rowIndex: 0, value: 1 });
   const slot = { rowIndex: 0, supportIndex: 0 };
@@ -132,7 +133,10 @@ test('both activation media bind every tier and its roll endpoints without claim
       assert.equal(other.targetBuild.ss14Inputs.supports['0:0'].rolls,undefined);
       const result = support(restored(doc));
       assert.deepEqual(result.controls.map(c => c.value), [min, max]);
-      assert.ok(result.blockers.some(r => r.includes('효과 해석 미완료')));
+      assert.deepEqual(result.supportFacts.slice(0,2).map(f=>f.value), [min,max]);
+      assert.equal(result.supportFacts.find(f=>f.label==='원문 간격').value, name==='perpetual-motion' ? .2 : .1);
+      assert.ok(result.blockers.some(r => r.includes('촉발체의 실제 발동 주기와 대상 계산 미지원')));
+      assert.equal(report(restored(doc)).fullDps.dps,null);
       assert.deepEqual(result.effects, []);
     }
   }

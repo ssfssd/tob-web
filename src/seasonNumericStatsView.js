@@ -73,12 +73,15 @@ function manaBalance(budget, measured, assumed, otherBudget, survival, costs, ex
 function manaReservationRows(rows) {
   if (!rows?.length) return '';
   const percent = value => Number.isFinite(value) ? number(value)+'%' : '확인 필요';
-  const sourceLabel=rows.some(row=>Number.isInteger(row.supportIndex))?'스킬·보조':'오라';
+  const sourceLabel=rows.some(row=>Number.isInteger(row.gearSlot))?'출처':rows.some(row=>Number.isInteger(row.supportIndex))?'스킬·보조':'오라';
   const resource=rows.some(row=>Number.isInteger(row.lifeSupportIndex))?'HP·MP':'MP';
   return `<table aria-label="${sourceLabel}별 ${resource} 봉인"><thead><tr><th scope="col">${sourceLabel}</th><th scope="col">기본 봉인</th><th scope="col">적용 봉인</th></tr></thead><tbody>
     ${rows.map(row=>{
       const support=Number.isInteger(row.supportIndex);
       const name=esc(safeName(row.name));
+      if (Number.isInteger(row.gearSlot)) return `<tr data-role="mana-reservation-gear-${row.gearSlot}">
+        <th scope="row"><button type="button" data-ss14-action="inspect-gear" data-index="${row.gearSlot}" aria-label="${name} 장비 편집">${name}</button></th>
+        <td>${percent(row.base)}</td><td>${percent(row.applied)}</td></tr>`;
       return `<tr data-role="mana-reservation-${row.rowIndex}${support?'-support-'+row.supportIndex:''}">
         <th scope="row"><button type="button" data-ss14-action="inspect-socket" data-row="${row.rowIndex}" data-index="${row.supportIndex??-1}" aria-label="${name} ${support?'보조':'오라'} 편집">${name}</button></th>
         <td>${row.active===false?'—':percent(row.base)}</td><td>${row.blocked?'확인 필요':row.active===false?'꺼짐':
@@ -135,6 +138,7 @@ export function renderSeasonNumericStats(report,{query=''}={}) {
   const summaryLabel=summarySkill?activeSlotLabel(summarySkill.rowIndex):'';
   const mana = assumed?.manaReservation ?? c.values;
   const manaReservations = assumed?.manaReservations ?? c.manaReservations;
+  const gearInput = manaReservations?.find(row=>Number.isInteger(row.gearSlot)&&row.reason);
   const summaryCalculation = assumed?.rows.find(row => row.rowIndex === summarySkill?.rowIndex);
   const summaryDpsRow = activeRows.find(row => row.rowIndex === summarySkill?.rowIndex && row.id === summarySkill?.id);
   const observedUseRate = summaryDpsRow?.elixirDpsStates?.states.length && Number.isFinite(summaryDpsRow.values.manualRate);
@@ -182,11 +186,12 @@ export function renderSeasonNumericStats(report,{query=''}={}) {
     ${defenseRows ? `<details class="native-numeric-detail" data-role="numeric-defense-overview"><summary>방어·저항</summary><dl class="native-stat-list native-defense-overview" aria-label="캐릭터 방어">${defenseRows}</dl>
       ${hasRawResistance ? '<small class="native-stat-note">* 상한 적용 전</small>' : ''}</details>` : ''}
     <details class="native-numeric-detail"><summary>상세 수치</summary>
-    ${Number.isFinite(mana.mana)||budget||mana.reservedLifePercent>0?`<details data-role="numeric-mana"><summary data-role="numeric-mana-summary">${mana.reservedLifePercent>0?'HP·MP':'MP'} 상세${assumed?' · 방어 전 DPS 기준':''}${averagedElixir?' · 영약 유지율 평균':''}${manaStatus==='deficit'?' · 자연 회복 부족':manaStatus==='mixed'?' · 회복 기준별 차이':''}</summary>
+      ${Number.isFinite(mana.mana)||budget||mana.reservedLifePercent>0||manaReservations?.length?`<details data-role="numeric-mana"><summary data-role="numeric-mana-summary">${mana.reservedLifePercent>0?'HP·MP':'MP'} 상세${assumed?' · 방어 전 DPS 기준':''}${averagedElixir?' · 영약 유지율 평균':''}${manaStatus==='deficit'?' · 자연 회복 부족':manaStatus==='mixed'?' · 회복 기준별 차이':''}</summary>
       <dl class="native-stat-list">${cell("최대 MP", mana.mana, "mana")}${cell("봉인 MP", mana.reservedManaPercent, "reserved-mana", "%")}${cell("봉인 MP 보상", mana.sealedManaCompensation, "seal-compensation", "%")}</dl>
       ${mana.reservedLifePercent>0?`<dl class="native-stat-list">${cell("봉인 HP",mana.reservedLifePercent,"reserved-life","%")}${cell("사용 가능 HP",mana.unreservedLife,"available-life")}</dl>`:''}
       ${manaReservationRows(manaReservations)}
-      ${mana.reservedManaPercent===null?`<button type="button" data-ss14-action="result-tab" data-tab="conditions">${manaReservations?.some(row=>Number.isInteger(row.supportIndex))?'봉인 조건 확인':'오라 조건 확인'}</button>`:''}
+      ${gearInput?`<button type="button" data-ss14-action="inspect-gear" data-index="${gearInput.gearSlot}">${esc(gearInput.reason)}</button>`:''}
+      ${mana.reservedManaPercent===null&&manaReservations?.some(row=>row.blocked&&!Number.isInteger(row.gearSlot))?`<button type="button" data-ss14-action="result-tab" data-tab="conditions">${manaReservations?.some(row=>Number.isInteger(row.supportIndex))?'봉인 조건 확인':'오라 조건 확인'}</button>`:''}
       ${manaBalance(budget, averaged, assumed, otherBudget, c.survival, costs, [...new Set(excluded)],
         displayedDps.scope==='ss14-thea-joint-combat')}${manaByElixirState(elixirPhases)}</details>`:''}
     ${renderElixirRestoration(stats.elixirRestoration)}

@@ -58,7 +58,7 @@ export function seasonMinionDamageConversion(effect) {
 }
 
 export const SEASON_NATIVE_GEAR_STATS = new Set([...SEASON_GEAR_LEVEL_STATS,...SEASON_MINION_STATS,...SEASON_GEAR_COST_STATS,...SEASON_GEAR_NUMBED_STATS,...SEASON_REAPING_STATS,...outgoingConversions.keys(),'attack_elemental_damage',
-  ...SEASON_GEAR_NUMBED_MODIFIERS,
+  ...SEASON_GEAR_NUMBED_MODIFIERS,'sealed_mana_percent',
   ...['', 'attack_', 'spell_', 'projectile_', ...['physical','cold','fire','lightning','erosion'].map(t=>`${t}_skill_`)]
     .flatMap(prefix=>['rating','damage','lucky','unlucky','very_lucky'].map(s=>`${prefix}critical_strike_${s}`)),
   'max_spell_burst','spell_burst_charge_speed','spell_burst_hit_damage',

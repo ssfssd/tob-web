@@ -347,14 +347,14 @@ export function compareSeasonResourceCosts(report,after,basis,{allActive=false,r
     ]:[]),
   ];
   const reservations=(snapshot,dps)=>new Map((dps.manaReservations??snapshot.character.manaReservations??[])
-    .map(row=>[`${row.rowIndex}:${row.supportIndex??''}`,row]));
+    .map(row=>[Number.isInteger(row.gearSlot)?`gear:${row.gearSlot}`:`${row.rowIndex}:${row.supportIndex??''}`,row]));
   const oldReservations=reservations(report,beforeDps), newReservations=reservations(after,afterDps);
   const manaReservationChanges=[...new Set([...oldReservations.keys(),...newReservations.keys()])].flatMap(key=>{
     const a=oldReservations.get(key), b=newReservations.get(key);
     if(a?.name===b?.name&&a?.active===b?.active&&a?.blocked===b?.blocked&&!changed({a:a?.applied,b:b?.applied})
       &&!changed({a:a?.lifeApplied,b:b?.lifeApplied}))return [];
     return [{a,b}];
-  }).sort(({a,b},{a:left,b:right})=>(b??a).rowIndex-(right??left).rowIndex
+  }).sort(({a,b},{a:left,b:right})=>((b??a).rowIndex??-1)-((right??left).rowIndex??-1)
     ||((b??a).supportIndex??-1)-((right??left).supportIndex??-1));
   const beforeResources=beforeDps.manualResources, afterResources=afterDps.manualResources;
   const recovery = (resources, fallback) => resources?.recovery ?? fallback ?? [];

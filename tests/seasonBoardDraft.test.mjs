@@ -23,7 +23,9 @@ test('재능 미리보기·취소는 저장값을 보존하고 여러 변경을 
   choose();
   assert.equal(p.state.document,original);
   assert.deepEqual([...values],stored);
-  assert.match(renderSeasonPlanner(p.state),/미확정/);
+  const preview=renderSeasonPlanner(p.state);
+  assert.match(preview,/<small>전체 DPS <\/small><strong>비교 보류<\/strong>/u);
+  assert.doesNotMatch(preview,/미확정 → 미확정/u);
   p.closeOverlay();
   assert.equal(p.workingDocument(),original);
   choose();

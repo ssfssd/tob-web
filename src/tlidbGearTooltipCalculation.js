@@ -878,6 +878,15 @@ function parseExactTooltipText(sourceText, identity, flavorReceipt = null, parse
   return result(effects, blockers, flavorLines);
 }
 
+function parseLawOfGreedLine(line) {
+  const seal = line.match(/^Seals (10|\(1–5\)) % Max Mana\. Gains Insatiable Greed$/u);
+  if (!seal) return parseMechanicalLine(line);
+  // This line has two independent consequences. Only the reservation has
+  // a verified magnitude. Keep the special effect visible as unresolved.
+  return result([effect("sealed_mana_percent", "add", parsedValue(seal[1]), "percent", line)],
+    [{ sourceText: line, reason: "insatiable-greed-unresolved" }]);
+}
+
 function parseThunderManipulatorLine(line) {
   const stacks = /^Inflicts \((2–4|4–5)\) additional stack\(s\) of Numbed$/u.exec(line);
   const critical = /^\+\((20–30|30–40)\) % additional Numbed Effect on Critical Strike with Lightning Damage for 2 s$/u.exec(line);
@@ -1048,7 +1057,7 @@ export function parseTlidbGearTooltip(item, { locale = "en", season = "SS13", fl
     identity,
     season === "SS13" ? verifiedFlavorReceipt(item, verifiedLocale) : seasonalFlavor,
     season==='SS14'&&locale==='en'
-      ? ({Thunder_Manipulator:parseThunderManipulatorLine,Frostbolt:parseFrostboltLine}[verifiedLocale.sourceRecordKey]??parseMechanicalLine)
+      ? ({Thunder_Manipulator:parseThunderManipulatorLine,Frostbolt:parseFrostboltLine,Law_of_Greed:parseLawOfGreedLine}[verifiedLocale.sourceRecordKey]??parseMechanicalLine)
       : season==='SS14'&&locale==='ko'&&verifiedLocale.sourceRecordKey==='I_Am_Truth' ? parseIAmTruthKoreanLine : parseMechanicalLine,
   );
 }

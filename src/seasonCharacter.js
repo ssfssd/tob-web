@@ -1,6 +1,7 @@
 import { SS14_RULES } from "./data/ss14Rules.generated.js";
 import { calculateSeasonSurvival } from "./seasonSurvival.js";
 import { validSeasonGearEffects } from "./seasonGearEffects.js";
+import { lawOfGreedReservation } from "./seasonLawOfGreedReservation.js";
 import { netherSum } from "./seasonNetherRemaining.js";
 import { LUNAR_ECLIPSE_ID, validLunarEclipseLink, checkSeasonSupportHost } from "./seasonSupport.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
@@ -89,7 +90,9 @@ export function calculateSeasonCharacter(build, components, projection, { data =
     || !finite(stats[key]) || stats[key] < 0) stats[key] = null;
   const life = safe && finite(stats.strength) && [rules.life, rules.lifePerLevel, rules.lifePerStrength].every(finite)
     ? value("max_life", rules.life + (level - 1) * rules.lifePerLevel + stats.strength * rules.lifePerStrength) : null;
-  const mana = safe && finite(stats.intelligence) && [rules.mana, rules.manaPerLevel, rules.manaPerIntelligence].every(finite)
+  const necklaceSeal = lawOfGreedReservation(build, components);
+  if (necklaceSeal?.reason) blockers.push(necklaceSeal.reason);
+  const mana = !necklaceSeal?.missingMaxMana && safe && finite(stats.intelligence) && [rules.mana, rules.manaPerLevel, rules.manaPerIntelligence].every(finite)
     ? value("max_mana", rules.mana + (level - 1) * rules.manaPerLevel + stats.intelligence * rules.manaPerIntelligence) : null;
   const lifeAsShield = effects.filter(e => e.stat === "max_life_as_energy_shield").reduce((sum, e) => sum + e.value / 100, 0);
   const shield = safe && finite(stats.intelligence) && rules.shieldStartsZero && finite(rules.shieldPerIntelligence)
@@ -156,6 +159,9 @@ export function calculateSeasonCharacter(build, components, projection, { data =
       base:row.sealedManaPercent,applied:blocked?null:row.sealedManaPercent,active:true,blocked};
   });
   manaReservations.push(...supportReservations);
+  // The gear percentage is already in effects. This row supplies the
+  // source and validation state, never a second copy of the reservation.
+  if (necklaceSeal) manaReservations.push(necklaceSeal);
   const reservationPending=manaReservations.some(row=>row.blocked);
   const reservedManaPercent=reservationPending?null:supportReservations.reduce((sum,row)=>sum+row.applied,
     effects.filter(e=>e.stat==='sealed_mana_percent').reduce((n,e)=>n+e.value,0));

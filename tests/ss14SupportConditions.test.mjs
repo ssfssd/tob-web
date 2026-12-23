@@ -153,11 +153,29 @@ test('폭열은 원 시전의 적중·크리티컬을 기준으로 한 번만 �
   }
 });
 
-test('미지원 공격은 등급과 5레벨 배율만 분리하고 추가 적중을 만들지 않는다',()=>{
-  const id='supports-ss14-current-shadow-swamp-still-water-noble', card=seasonSupportItem(id).tlidbText.en;
-  const partial=inspectSeasonSupport({supportId:id,level:5},{rowIndex:0,supportIndex:4,isTarget:true,
-    binding:{itemId:id,sourcePageSha256:card.sourcePageSha256,tier:2,rolls:{'range-0':4}}});
-  assert.match(partial.blockers[0],/미지원/);
-  assert.deepEqual(partial.effects,[]);
-  check(partial.supportFacts[0].value,1.2*1.04);
+test('그림자 늪 고인물은 이동 보너스를 최대로 적용하되 별도 이동 적중을 만들지 않는다',()=>{
+  const id='supports-ss14-current-shadow-swamp-still-water-noble';
+  const card=seasonSupportItem(id).tlidbText.en;
+  assert.match(card.detail,/unable to move/);
+  assert.match(card.detail,/movement damage boost to the max/);
+  const host='skills-tlidb-com-cn-shadow-swamp';
+  let base=edit(ss14DpsDocument(),{kind:'skill-selection',value:host,rowIndex:0});
+  base=edit(base,{kind:'support-count',rowIndex:0,value:5});
+  base=edit(base,{kind:'offense-input',key:'0',value:500});
+  base=dps(base,{'enemy:erosion':0,'enemy:affliction':0,'0:dotUptime':100,
+    '0:terraCharges':1,'0:extraHits':0,'0:swampMoved':0});
+  const moving=dps(base,{'0:swampMoved':1});
+  assert.ok(total(moving)>total(base));
+  assert.ok(total(dps(moving,{'0:extraHits':1}))>total(moving));
+  const place={rowIndex:0,supportIndex:4};
+  let d=edit(dps(base,{'0:extraHits':1}),{kind:'support-selection',...place,value:id,level:5});
+  d=edit(d,{kind:'support-tier',...place,value:2});
+  d=edit(d,{kind:'support-roll',...place,key:'range-0',value:4});
+  const picked=support(d,id);
+  assert.deepEqual(picked.blockers,[]);
+  assert.ok(picked.mechanics.some(m=>m.kind==='stationary-swamp'));
+  const expected=total(moving)*1.20*1.04;
+  check(total(d),expected);
+  check(total(importSeasonWorkspace(exportSeasonWorkspace(d))),expected);
+  check(total(dps(d,{'0:extraHits':0})),expected);
 });

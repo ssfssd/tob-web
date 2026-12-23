@@ -20,3 +20,42 @@ test('selection-side change still revokes while nested slot stale',()=>{const b=
 test('normalizeBuild other/null cases retain no free grant',async()=>{const {normalizeBuild,createDefaultBuild}=await import('../src/engine.js');for(const nested of [null,{itemId:'other',instanceId:'other'}]){const b=createDefaultBuild();b.selections.gear=[null,null,null,null,id];b.selectionProjection={...b.selectionProjection,gear:[...b.selections.gear]};b.gear.slots=Array(10).fill(null);b.gear.slots[4]=nested;assert.equal(lv(b),undefined);assert.equal(lv(normalizeBuild(b)),undefined);}});
 test('normal app removeSlot-style selection change reconciles native removal',async()=>{const {normalizeBuild,createDefaultBuild}=await import('../src/engine.js');const b=createDefaultBuild();b.selections.gear=[null,null,null,null,id];b.gear.slots[4]={itemId:id,instanceId:'neck',legendaryDraft:{corrodedSlotIds:['slot-3']},corrupted:true};b.selectionProjection={...b.selectionProjection,gear:[...b.selections.gear]};b.selections.gear=[];const n=normalizeBuild(b);assert.equal(n.gear.slots[4],null);assert.equal(lv(n),undefined);});
 test('season removal updates both selection and native slot',async()=>{const {applySeasonSelections}=await import('../src/seasonSelections.js');const b=mk();applySeasonSelections(b,{gear:{4:null}});assert.equal(b.selections.gear[4],null);assert.equal(b.gear.slots[4],null);assert.equal(lv(b),undefined);});
+
+test('저장 문서 정규화 뒤에도 부여 레벨은 장착 개체의 옵션만 따른다',async()=>{
+  const {normalizeBuild,createDefaultBuild}=await import('../src/engine.js');
+  for(const [local,stale,want] of [[null,['slot-3'],20],[[],['slot-3'],20],[['slot-2'],['slot-3'],20],[['slot-3'],[],25]]){
+    const doc=createDefaultBuild();
+    doc.selections.gear=mk().selections.gear;
+    doc.selectionProjection={...doc.selectionProjection,gear:[...doc.selections.gear]};
+    doc.gear.slots[4]={itemId:id,instanceId:'test-necklace',corrupted:false,legendaryDraft:local&&{corrodedSlotIds:local}};
+    doc.gearLegendaryDrafts={[id]:{corrodedSlotIds:stale}};
+    doc.gearCorruptions={[id]:true};
+    const before=structuredClone(doc);
+    const after=normalizeBuild(doc);
+    assert.equal(lv(after),want);
+    assert.equal(lv(normalizeBuild(JSON.parse(JSON.stringify(after)))),want);
+    assert.deepEqual(doc,before);
+  }
+});
+test('SS14 침식은 장벽 폭발 옵션만 25레벨을 부여하며 일반 장벽 폭발 DPS는 보류한다',async()=>{
+  const {ss14DpsDocument}=await import('./fixtures/ss14DpsFixture.mjs');
+  const {editSeasonWorkspace:edit,exportSeasonWorkspace,importSeasonWorkspace}=await import('../src/seasonWorkspace.js');
+  const {calculateSeasonBuild:calc}=await import('../src/seasonBuild.js');
+  const source=ss14DpsDocument();
+  const baseline=calc(source.targetBuild).fullDps.dps;
+  assert.ok(baseline>0);
+  const equipped=edit(source,{kind:'gear-selection',slotIndex:4,value:id});
+  for(const [key,level] of [[null,20],['51521511',20],['51521541',25]]){
+    const chosen=key?edit(equipped,{kind:'gear-corrosion',slotIndex:4,key,value:true}):equipped;
+    const copy=importSeasonWorkspace(exportSeasonWorkspace(chosen));
+    assert.equal(lv(copy.targetBuild),level);
+    const report=calc(copy.targetBuild).fullDps;
+    assert.equal(report.dps,null);
+    assert.ok(report.blockers.some(s=>s.includes(level+'레벨')&&s.includes('장벽 폭발')));
+    assert.match(report.blockers.join(' '),/일반 장벽 폭발.*400%/);
+    const removed=edit(copy,{kind:'gear-selection',slotIndex:4,value:''});
+    assert.equal(lv(removed.targetBuild),undefined);
+    assert.equal(calc(removed.targetBuild).fullDps.dps,baseline);
+    assert.deepEqual(removed.sourceBuild,source.sourceBuild);
+  }
+});

@@ -1,7 +1,11 @@
 import {
   ADVANCED_BARRIER_BURST_MECHANIC,
+  FIREBIRD_NECKLACE_ITEM_ID,
+  FIREBIRD_NECKLACE_GEAR_SLOT_INDEX,
   REGULAR_BARRIER_BURST_MECHANIC,
 } from "./barrierBurstMechanics.js";
+import { corrosionCard } from "./seasonCorrosion.js";
+import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import {
   createIrisSpiritActiveSkillRecords,
   filterIrisSpiritActiveSkillRecords,
@@ -19,9 +23,8 @@ export const SUPPORT_SLOT_ENERGY_COSTS = Object.freeze([0, 10, 15, 50, 100]);
 export const PASSIVE_SUPPORT_SLOT_ENERGY_COSTS = Object.freeze([10, 10, 15, 50, 100]);
 export const SKILL_DEFAULT_LEVEL = 20;
 export const SKILL_MAX_LEVEL = 21;
-export const FIREBIRD_NECKLACE_ITEM_ID = "gear-tlidb-com-cn-necklace-of-firebird";
+export { FIREBIRD_NECKLACE_ITEM_ID, FIREBIRD_NECKLACE_GEAR_SLOT_INDEX };
 export const FIREBIRD_BARRIER_BURST_SKILL_ID = "active-barrier-burst-firebird";
-export const FIREBIRD_NECKLACE_GEAR_SLOT_INDEX = 4;
 export const FIREBIRD_BARRIER_BURST_AFFIX_SLOT_ID = "slot-3";
 
 const FIREBIRD_BARRIER_BURST_DESCRIPTION = [
@@ -1020,22 +1023,38 @@ export function createSkillRuntimeModel(datasets, catalogs = {}) {
   };
 }
 
+export function firebirdGrantLevel(build) {
+  const id = FIREBIRD_NECKLACE_ITEM_ID, index = FIREBIRD_NECKLACE_GEAR_SLOT_INDEX;
+  if (!Array.isArray(build?.selections?.gear) || build.selections.gear[index] !== id) return null;
+  const slots = build.gear?.slots, item = slots?.[index];
+  if (Object.hasOwn(build.gear ?? {}, "slots") && (!Array.isArray(slots) || item?.itemId !== id)) return null;
+  if (build.patchSnapshot?.season === "SS14") {
+    const binding = build.ss14Inputs?.gear?.[index], card = SS14_GEAR_EN.records[id];
+    if (!item || binding?.itemId !== id || binding.sourcePageSha256 !== card?.sourcePageSha256
+        || binding.logGear || item.corrupted || item.legendaryDraft?.corrodedSlotIds?.length) return null;
+    const source = corrosionCard(card, binding);
+    const grant = source?.detail.match(/^Replaces the Main Skill with Lv\. (20|25) Barrier Burst$/mu);
+    return grant ? Number(grant[1]) : null;
+  }
+  const draft = item ? item.legendaryDraft : build.gearLegendaryDrafts?.[id];
+  const corrupted = Array.isArray(draft?.corrodedSlotIds)
+    ? draft.corrodedSlotIds.includes(FIREBIRD_BARRIER_BURST_AFFIX_SLOT_ID)
+    : (item ? item.corrupted : build.gearCorruptions?.[id]) === true;
+  return corrupted ? 25 : 20;
+}
+
 export function getExternalMainSkillOverride(model, build, kind, rowIndex) {
   if (kind !== "active" || rowIndex !== 0) return null;
-  const equippedGearIds = Array.isArray(build?.selections?.gear) ? build.selections.gear : [];
-  if (equippedGearIds[FIREBIRD_NECKLACE_GEAR_SLOT_INDEX] !== FIREBIRD_NECKLACE_ITEM_ID) return null;
-  const nestedNecklace = build?.gear?.slots?.[FIREBIRD_NECKLACE_GEAR_SLOT_INDEX];
-  const legendaryDraft = build?.gearLegendaryDrafts?.[FIREBIRD_NECKLACE_ITEM_ID]
-    ?? (nestedNecklace?.itemId === FIREBIRD_NECKLACE_ITEM_ID ? nestedNecklace.legendaryDraft : null);
-  const hasExplicitCorrosionSlots = Array.isArray(legendaryDraft?.corrodedSlotIds);
-  const isBarrierBurstAffixCorroded = hasExplicitCorrosionSlots
-    ? legendaryDraft.corrodedSlotIds.includes(FIREBIRD_BARRIER_BURST_AFFIX_SLOT_ID)
-    : Boolean(build?.gearCorruptions?.[FIREBIRD_NECKLACE_ITEM_ID]);
+  const level = firebirdGrantLevel(build);
+  if (level === null) return null;
   const skill = model?.external?.find(({ id }) => id === FIREBIRD_BARRIER_BURST_SKILL_ID)
     ?? FIREBIRD_BARRIER_BURST_SKILL;
   return {
     skill,
-    level: isBarrierBurstAffixCorroded ? 25 : 20,
+    level,
+    grantBaseLevel: level,
+    effectiveLevel: null,
+    levelSource: "equipped-firebird-affix",
     sourceItemId: FIREBIRD_NECKLACE_ITEM_ID,
   };
 }

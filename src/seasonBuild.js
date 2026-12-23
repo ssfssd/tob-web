@@ -164,6 +164,8 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
   const remaining=charge?.blockers??parsedBlockers;
   const reasons = [...remaining, ...conditional.blockers, ...mapped.blockers, ...resolution.excluded];
   const effectReasons = [...new Set([...conditional.blockers,...parsedBlockers.filter(issue=>issue.sourceConflict)].map(issue=>issue.reason))];
+  if (parsedBlockers.some(issue=>issue.reason==='insatiable-greed-unresolved'))
+    effectReasons.push('끝없는 탐욕 효과는 아직 계산할 수 없습니다.');
   if (remaining.some(issue=>!issue.sourceConflict) || mapped.blockers.length || resolution.excluded.length)
     effectReasons.push("SS14 장비 효과·조건·선택 수치 해석 미완료");
   // Keep the native parser vocabulary for the season-neutral damage evaluator.

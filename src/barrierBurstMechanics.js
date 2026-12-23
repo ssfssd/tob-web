@@ -1,3 +1,6 @@
+export const FIREBIRD_NECKLACE_ITEM_ID = "gear-tlidb-com-cn-necklace-of-firebird";
+export const FIREBIRD_NECKLACE_GEAR_SLOT_INDEX = 4;
+
 const TAGS = Object.freeze({
   ko: Object.freeze(["힘", "지혜", "주술", "화염", "범위"]),
   en: Object.freeze(["Strength", "Intelligence", "Spell", "Fire", "Area"]),

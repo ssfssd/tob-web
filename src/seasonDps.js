@@ -17,6 +17,7 @@ import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { SS14_CARDS } from "./data/ss14Cards.generated.js";
+import { firebirdGrantLevel, FIREBIRD_NECKLACE_ITEM_ID } from "./skillRuntimeModel.js";
 import { bingRecovery } from "./seasonBingRecovery.js";
 import { SEASON_LOCAL_WEAPON_STATS, SEASON_GLOBAL_FLAT_STATS, SEASON_GEAR_LEVEL_STATS, SEASON_GEAR_COST_STATS, SEASON_GEAR_NUMBED_STATS, SEASON_GEAR_NUMBED_MODIFIERS, SEASON_DEFENSIVE_STATS, fixedSeasonErosionResistance, isSeasonTargetDamageTaken, seasonMinionDamageConversion, seasonOutgoingDamageConversion } from "./seasonGearEffects.js";
 import { SS14_GEAR_EN } from './data/ss14Gear.en.generated.js';
@@ -932,13 +933,13 @@ function coverage(build, report, effects, gearEffects) {
     if (attributes.has(effect.stat) && !["add", "add_percent", "more", "set"].includes(effect.operation))
       blockers.push(`속성 효과 연산 미지원: ${effect.sourceText ?? effect.stat}`);
   }
-  const replacement = SS14_CARDS.records["gear-tlidb-com-cn-necklace-of-firebird"];
-  const replacementLine = replacement?.koreanTextVerified && replacement.season === "SS14"
-    ? replacement.detail?.split("\n").find(line => line === "메인 스킬을 20레벨 장벽 폭발 로 교체합니다.") : null;
-  if (replacementLine && report.components.some(c => c.id === replacement.itemId)
-    && build.skills?.active?.[0]?.skillId !== "skills-tlidb-com-cn-barrier-burst")
-    blockers.unshift(`${replacement.name}: 주력 스킬은 일반 장벽 폭발로 교체됩니다. 다른 주력 스킬의 대미지를 대신 합산하지 않습니다.`);
-  if(report.components.some(c=>c.id===replacement?.itemId) || ['active-barrier-burst-firebird','skills-tlidb-com-cn-barrier-burst'].includes(build.skills?.active?.[0]?.skillId))
+  const replacement = SS14_CARDS.records[FIREBIRD_NECKLACE_ITEM_ID];
+  const hasFirebird = report.components.some(c=>c.id===FIREBIRD_NECKLACE_ITEM_ID);
+  if (hasFirebird && replacement?.koreanTextVerified && replacement.season === "SS14") {
+    const level = firebirdGrantLevel(build);
+    blockers.unshift(`${replacement.name}: 주력 스킬은 일반 장벽 폭발로 교체됩니다. ${level===null?'부여 레벨 미확인':'기본 '+level+'레벨'}`);
+  }
+  if(hasFirebird || ['active-barrier-burst-firebird','skills-tlidb-com-cn-barrier-burst'].includes(build.skills?.active?.[0]?.skillId))
     blockers.push('일반 장벽 폭발: SS14 장벽 계수와 장벽량을 읽는 시점 미확인. 고급 장벽 폭발의 400%는 적용하지 않습니다.');
   return blockers;
 }

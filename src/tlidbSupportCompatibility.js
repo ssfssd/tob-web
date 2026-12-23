@@ -72,12 +72,17 @@ export function getCurrentTlidbSupportCompatibility(item, { season = CURRENT_SEA
 
   function parseAllowedBody(rawBody) {
     const body = rawBody.replace(/[.]$/u, "").trim();
+    if (season === 'SS14' && body.includes(',')) {
+      // A comma list names alternate skill families. Tags belonging to
+      // one family (e.g. Area Spell) must still all match the host.
+      const list = body.match(/^(.+?),? (?:and|or) ([^,]+) Skills?$/u);
+      if (!list) return false;
+      const families = [...list[1].split(/,\s*/u), list[2]];
+      if (!families.every(name => Object.hasOwn(SUPPORT_TAG_GROUPS, name))) return false;
+      for (const name of families) requiredTagGroups.push([...SUPPORT_TAG_GROUPS[name]]);
+      return true;
+    }
     if(season==='SS14'&&item.tlidbText?.en?.sourceRecordKey?.startsWith('Activation_Medium_')){
-      const list=body.match(/^(Empower, Defensive, Restoration, Curse, (?:Mobility, )?(?:Warcry, )?and Elixir) Skills$/u);
-      if(list){
-        for(const tag of list[1].replace(', and ', ', ').split(', '))requiredTagGroups.push([...SUPPORT_TAG_GROUPS[tag]]);
-        return true;
-      }
       const types=body.match(/^(Attack Skills and Spell|Attack|Spell) Skills that deal damage$/u);
       if(types){
         for(const type of types[1].split(' Skills and '))requiredTagGroups.push([...SUPPORT_TAG_GROUPS[type]]);
@@ -199,6 +204,9 @@ export function getCurrentTlidbSupportCompatibility(item, { season = CURRENT_SEA
       sourceTexts.push(line);
       continue;
     }
+    // An unreadable allow-list cannot become an exclusion-only permission
+    // because the exclusion happened to be on another line.
+    if (season === 'SS14' && clauses.some(clause=>/^Supports?\s+.*,/iu.test(clause))) return null;
     requiredTagGroups.length = snapshot.requiredTagGroupCount;
     excludedTags.length = snapshot.excludedTagCount;
     specificHostSkillNames.length = snapshot.specificHostSkillNameCount;

@@ -3,6 +3,7 @@ import {
   createBuildDocument,
   normalizeBuildDocument as normalizeCoreBuildDocument,
 } from "./buildDocumentCore.js";
+import { FIREBIRD_NECKLACE_ITEM_ID, FIREBIRD_NECKLACE_GEAR_SLOT_INDEX } from "./barrierBurstMechanics.js";
 
 export { BUILD_DOCUMENT_SCHEMA_VERSION, createBuildDocument };
 
@@ -76,7 +77,20 @@ function removeStaleGearCompatibilityProjection(input) {
 }
 
 export function normalizeBuildDocument(input) {
-  return normalizeCoreBuildDocument(removeStaleGearCompatibilityProjection(input));
+  let prepared = removeStaleGearCompatibilityProjection(input);
+  // An equipped instance can explicitly clear corrosion. Rebuild its legacy
+  // maps from the slot before the core reconciler can replay an old grant.
+  const necklace = prepared?.gear?.slots?.[FIREBIRD_NECKLACE_GEAR_SLOT_INDEX];
+  if (prepared?.schemaVersion === BUILD_DOCUMENT_SCHEMA_VERSION && necklace?.itemId === FIREBIRD_NECKLACE_ITEM_ID
+      && (Object.hasOwn(necklace, "legendaryDraft") || Object.hasOwn(necklace, "corrupted"))) {
+    for (const field of ["gearLegendaryDrafts", "gearCorruptions"]) {
+      if (!Object.hasOwn(prepared[field] ?? {}, necklace.itemId)) continue;
+      const map = { ...prepared[field] };
+      delete map[necklace.itemId];
+      prepared = { ...prepared, [field]: map };
+    }
+  }
+  return normalizeCoreBuildDocument(prepared);
 }
 
 export function cloneBuildDocument(input) {

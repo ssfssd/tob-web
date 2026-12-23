@@ -140,13 +140,15 @@ export function renderResourceChanges(p,esc,{board=false,skill=false,action=boar
   const sealValue=row=>!row?'미장착':row.blocked?'확인 필요':row.active===false?'꺼짐':
     Number.isInteger(row.lifeSupportIndex)?'HP '+resourceValue(row.lifeApplied,'%'):(includesLife?'MP ':'')+resourceValue(row.applied,'%');
   const sealName=row=>row.name&&/[가-힣]/u.test(row.name)&&!/\p{Script=Han}/u.test(row.name)?row.name:'한국어 이름 미제공';
-  const reservations=p.manaReservationChanges?.length?`<details data-role="slot-mana-reservation-changes"><summary>오라·보조별 ${includesLife?'HP·MP':'MP'} 봉인 변화</summary>
-    <table class="slot-dps-table"><thead><tr><th scope="col">오라·보조</th><th scope="col">${p.previous?'직전':'변경 전'}</th><th scope="col">변경 후</th></tr></thead>
+  const sealSource=p.manaReservationChanges?.some(({a,b})=>Number.isInteger((b??a).gearSlot))?'출처':'오라·보조';
+  const reservations=p.manaReservationChanges?.length?`<details data-role="slot-mana-reservation-changes"><summary>${sealSource}별 ${includesLife?'HP·MP':'MP'} 봉인 변화</summary>
+    <table class="slot-dps-table"><thead><tr><th scope="col">${sealSource}</th><th scope="col">${p.previous?'직전':'변경 전'}</th><th scope="col">변경 후</th></tr></thead>
     <tbody>${p.manaReservationChanges.map(({a,b})=>{
       const {rowIndex,supportIndex}=b??a;
       const socket=Number.isInteger(supportIndex)?` · 보조 ${supportIndex+1}`:'';
       const name=a&&b&&a.name!==b.name?`${sealName(a)} → ${sealName(b)}`:sealName(b??a);
-      return `<tr><th scope="row">${esc(`${slotName(rowIndex)}${socket} · ${name}`)}</th><td>${esc(sealValue(a))}</td><td>${esc(sealValue(b))}</td></tr>`;
+      const source=Number.isInteger((b??a).gearSlot)?'장비':slotName(rowIndex)+socket;
+      return `<tr><th scope="row">${esc(`${source} · ${name}`)}</th><td>${esc(sealValue(a))}</td><td>${esc(sealValue(b))}</td></tr>`;
     }).join('')}</tbody></table></details>`:'';
   const elixirMana=p.elixirManaBalanceChanges?.length?`<details data-role="slot-elixir-mana-changes"><summary>영약 상태별 MP 수지 변화</summary>
     <table class="slot-dps-table"><thead><tr><th scope="col">영약 · 자연 회복 기준</th><th scope="col">${p.previous?'직전':'변경 전'} MP/초</th><th scope="col">변경 후 MP/초</th></tr></thead>
