@@ -1,5 +1,6 @@
 import { prismValue } from './seasonPrismEffects.js';
 import {chargeRecovery,regularCharge} from './seasonImpactGroups.js';
+import {leapTimingProfile} from './seasonLeapAttack.js';
 import { findItemById } from "./catalog.js";
 import { parseSeasonSkillMechanics, VOLTAIC_RIPPLE_ID } from "./seasonSkillMechanics.js";
 import { evaluateTlidbSkillDamage } from "./tlidbSkillDamageRuntime.js";
@@ -272,21 +273,6 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       } } }, { season: "SS14", level: entry.level, combat: build.ss14Inputs?.dps?.skills?.[entry.rowIndex] ?? {}, affliction: build.ss14Inputs?.dps?.enemy?.affliction, voltageTurmoil, terraChargeMaximum, maxMana, maxLife, moonRainbow, linkedMechanics,
         steepStrikeBonus:prismValue(componentProjection.effects,'steep_strike_chance')
           +supportEffects.filter(e=>e.stat==='supported-skill-steep-strike-chance'&&e.operation==='add'&&!e.condition&&!e.per).reduce((sum,e)=>sum+e.value,0) });
-      if(parsed.mechanics.some(m=>m.field==='leapRate')){
-        // Measure the final cadence at this distance. Buff damage is additive,
-        // so feed the weighted stack count into the normal increase pool.
-        const b=build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
-        if(b?.leapRate>0){
-          const recovery=chargeRecovery([...componentProjection.effects,...gear.flatMap(g=>g.rawEffects??[])]);
-          const rate=b.leapRate*b.useShare/100;
-          leapCharge=regularCharge(record,b,rate,recovery,linkedMechanics,reasons);
-          const fraction=b.leapBuffHits*leapCharge.share;
-          if(leapCharge.automatic&&fraction>1+1e-8)reasons.push('버프를 받은 점프 횟수가 실제 점프 횟수를 초과합니다.');
-          const stacks=leapCharge.automatic?b.leapGain*fraction:b.leapStacks;
-          if(stacks>0&&stacks<=20+1e-8)parsed.effects.push({stat:'skill-damage',operation:'add',unit:'percent',
-            value:20*stacks,sourceText:'+20 % damage to the skill per bonus gained'});
-        }
-      }
       moonStrike = parsed.mechanics.find(m=>m.kind==='moon-strike-forms');
       if (moonStrike && waxAndWane) moonStrike={...moonStrike,waxAndWane};
       if (moonStrike && moonStrike.manaBonus===null) reasons.push('문 스트라이크의 최대 MP를 확인하세요.');
@@ -405,6 +391,16 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         &&['supports-tlidb-com-cn-steamroll','supports-tlidb-com-cn-precision-strike','supports-tlidb-com-cn-enhanced-ailment'].includes(e.effectSource?.itemId)))
         .map(e=>e.perWiltingBeam ? {...e,value:e.value*beamCount} : e)];
       const context = seasonDamageContext(build, entry.rowIndex, row.id);
+      const binding=build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
+      const leapBuff=parsed.mechanics.find(m=>m.field==='leapRate')?.leapBuff;
+      const leapEffects=leapBuff&&binding
+        ?[...componentProjection.effects,...gear.flatMap(g=>g.rawEffects??[])]:null;
+      if(leapEffects){
+        const [main,off]=build.gear.slots;
+        const twoHand=findItemById(main?.itemId)?.tags?.includes('twoHand')&&!off?.itemId;
+        const heroId=build.ss14Inputs.heroSelection?.heroId??build.hero?.branchId;
+        context.leapAttack=leapTimingProfile({binding,heroId,twoHand,effects:leapEffects},reasons);
+      }
       if (context.addedDamage?.lightning) addedDamageSources.push({type:'lightning',...context.addedDamage.lightning,source:{name:'직접 입력'}});
       context.actionRateCap = seasonActionRateCap('SS14');
       context.damageConversion = 'ss14';
@@ -443,6 +439,22 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         context: { addedDamage: 0, criticalStrikeRating: 0, criticalStrikeDamage: 100,
           enemyArmor: 0, enemyResistances: {}, damageTags: [...tags], target: "self", ...combatContext, weaponDamage } });
       evaluation = evaluate(context.weaponDamage);
+      if(leapEffects&&evaluation.cadence?.leap){
+        // Weight the additive damage once using the final, capped attack rate.
+        // A second hit evaluation is needed only if a buff actually contributes.
+        const {rate,leap}=evaluation.cadence;
+        leapCharge=regularCharge(record,binding,rate*binding.useShare/100,chargeRecovery(leapEffects),linkedMechanics,reasons);
+        leapCharge.cadence={...leap,rate};
+        const fraction=binding.leapBuffHits*leapCharge.share;
+        if(leapCharge.automatic&&fraction>1+1e-8)reasons.push('버프를 받은 점프 횟수가 실제 점프 횟수를 초과합니다.');
+        const stacks=leapCharge.automatic?binding.leapGain*fraction:binding.leapStacks;
+        if(stacks>0&&stacks<=20+1e-8){
+          const {sourceText,value}=leapBuff;
+          evaluatedEffects.push({stat:'skill-damage',operation:'add',unit:'percent',value:value*stacks,sourceText,
+            effectSource:{path:'skills.rows.'+entry.rowIndex,itemId:row.id,sourceText,stat:'skill-damage'}});
+          evaluation=evaluate(context.weaponDamage);
+        }
+      }
       if (candidateHands) {
         const rotations = candidateHands.map((hand,index)=>{
           const result = index===0 ? evaluation : evaluate(hand.weaponDamage);

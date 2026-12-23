@@ -53,13 +53,16 @@ export const observedStrikeFields={
   galeWake:{label:'적중 시 유지한 버프 중첩 (전 타격 동일)',min:0,max:20,integer:true},
   galeSpeed:{label:'공격 속도 보너스 (%)',min:0,max:10000},
   focusTriggers:{label:'대상에 닿은 번개의 주입 발동 횟수 / 초 (후속타 제외)',min:0,max:100},
-  leapRate:{label:'점프 공격 전담 시 초당 공격 횟수',min:0.01,max:100,hint:'점프 거리와 공격 속도를 반영한 실측값'},
+  leapDistance:{label:'점프 거리 (최대 거리 대비 %)',min:0,max:100,defaultValue:100},
+  leapMode:{label:'점프 공격 속도',min:0,max:1,integer:true,defaultValue:1,
+    choices:[[0,'거리로 자동 계산'],[1,'실측값 사용']]},
+  leapRate:{label:'실측 공격 횟수 (회/초)',min:0.01,max:100},
   leapStacks:{label:'점프 공격 전체 적중의 평균 버프 중첩',min:0,max:20},
   leapGain:{label:'버프를 받은 점프 공격의 평균 중첩',min:0,max:20},
   leapBuffHits:{label:'충전 1회당 2초 동안 버프를 받은 점프 횟수',min:0,max:200,hint:'같은 점프는 한 번만 셉니다.'},
   spikeWaves:{label:'첫 타부터 연속으로 적중한 얼음 가시 웨이브 수',min:1,max:7,integer:true},
-  spikeFirst:{label:'충전 소모 시 30% 증폭 시작 지점',min:0,max:1,integer:true,
-    choices:[[0,'두 번째 웨이브부터'],[1,'첫 웨이브부터']]},
+  // Retain the obsolete field for lossless import of earlier SS14 documents.
+  spikeFirst:{label:'이전 얼음 가시 설정',min:0,max:1,integer:true},
   hammerHits:{label:'첫 강타도 같은 적에게 적중',min:0,max:1,integer:true,choices:[[0,'아니요'],[1,'예']]},
   hammerExplosions:{label:'같은 적에 닿은 폭발 수 (투사체 직접 적중 제외)',min:0,max:9,integer:true},
   hammerShots:{label:'같은 적에 닿은 투사체 수 (폭발 제외)',min:0,max:3,integer:true},
@@ -270,7 +273,6 @@ const profiles={
     'This skill gains Demolisher Charge once every 4 s.',
     'This skill grants the following buff upon consuming Demolisher Charge : Gains a buff once for each enemy hit, up to 20 time(s).',
     'The buff lasts 2 s.',
-    '+20 % damage to the skill per bonus gained',
     '+10 % Skill Area to the skill per bonus gained',
     '-40 % additional Attack Speed for this skill',
     '75 % of the bonuses for Movement Speed is also applied to the additional Attack Speed of the skill, up to +60 % additional Attack Speed',
@@ -463,17 +465,35 @@ const profiles={
     'Each channeled stack increases Movement Speed for Gale.',"Bonuses and additional bonuses for Cast Speed are also applied to Gale's Attack Frequency"]},
 };
 
-export function bindObservedStrikes(locale,parsed,mechanics,options){
+export function bindObservedStrikes(locale,parsed,mechanics,options,sourceDetail=locale.detail){
   const profile=profiles[locale.sourceRecordKey];
   if(!profile||!profile.lines.every(line=>locale.detail.includes(line)))return;
   const {field,perCast,bonus}=profile;
   const lines=new Set(profile.lines);
-  if(field==='spikeWaves'&&!locale.detail.includes('When the skill consumes Demolisher Charge , generates 3 additional waves of Ice Spikes'))return;
+  // The authenticated SS14 level row replaces Details, omitting Simple. Use
+  // the original card for the wave count and the resolved row for all rolls.
+  if(field==='spikeWaves'&&!sourceDetail.includes('When the skill consumes Demolisher Charge , generates 3 additional waves of Ice Spikes'))return;
+  let pair=profile.pair,leapBuff;
+  if(field==='leapRate'||field==='spikeWaves'){
+    const progressed=locale.progressionReceipt?.season==='SS14';
+    const attack=field==='leapRate'
+      ?/^Leap Attack:\nDeals (\d+)% Weapon Attack Damage\.$/mu
+      :/^Ice Spike:\nDeals (\d+)% Weapon Attack Damage\.$/mu;
+    const damage=attack.exec(locale.detail);
+    if(!damage||!(Number(damage[1])>0))return;
+    if(progressed)pair=[Number(damage[1])];
+    if(field==='leapRate'){
+      const buff=/^\+?(\d+(?:\.\d+)?) % damage to the skill per bonus gained$/mu.exec(locale.detail);
+      if(!buff||!progressed&&Number(buff[1])!==20)return;
+      leapBuff={value:Number(buff[1]),sourceText:buff[0]};
+      lines.add(buff[0]);
+    }
+  }
   if(field==='hammerHits'&&(!locale.detail.includes('generates 3 auto-tracing Ember Projectiles, dealing 369% Weapon Attack Damage')
     ||!locale.detail.includes('Embers cause explosion on hit, dealing 369% Weapon Attack Damage')))return;
-  if(profile.pair){
+  if(pair){
     const coefficients=parsed.effects.filter(e=>e.stat==='weapon-attack-damage-coefficient');
-    if(coefficients.length!==profile.pair.length||coefficients.some((e,i)=>e.value!==profile.pair[i]))return;
+    if(coefficients.length!==pair.length||coefficients.some((e,i)=>e.value!==pair[i]))return;
     // The first hit establishes the damage pools. The other form is weighted
     // separately, never as an extra weapon coefficient on every attack.
     const omit=new Set(['skill-steep-strike-chance']);
@@ -611,7 +631,7 @@ export function bindObservedStrikes(locale,parsed,mechanics,options){
     parsed.effects.push({stat:'persistent-cold-damage-per-second',operation:'set',unit:'flat',value:storm.value,sourceText:storm.sourceText});
     return;
   }
-  mechanics.push({...source,kind:field?'observed-strikes':'single-target-route',field,perCast});
+  mechanics.push({...source,kind:field?'observed-strikes':'single-target-route',field,perCast,...(leapBuff&&{leapBuff})});
   for(const key of profile.checks??[])mechanics.push({...source,kind:'strike-route',field:key});
   if(field==='singleBladeStrikes')mechanics.push({...source,kind:'blade-overlap',field:'bladeOverlap'});
   if(!bonus)return;

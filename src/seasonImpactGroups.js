@@ -255,14 +255,17 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   if(key==='Frost_Impact'){
     const available=1+(mod('spike-waves')??0);
     const charged=charge?.automatic||b.demolishCharge;
-    if(b.spikeWaves>available+3*(charged?1:0))reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
+    const limit=available+3*(charged?1:0);
+    if(charge&&charged!==undefined)charge.waveLimit=limit;
+    if(b.spikeWaves>limit)reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
     const base=Math.min(available,b.spikeWaves);
     let waves=b.spikeWaves;
     if(!mod('flat-waves')&&charged){
-      // The two SS14 graph routes both contain 30%. Their first application
-      // is not ordered by the card, so only use an observed consecutive series.
-      if(![0,1].includes(b.spikeFirst))reasons.push('충전을 소모한 얼음 가시의 웨이브 증폭 시작 지점을 선택하세요.');
-      else waves=Array.from({length:b.spikeWaves},(_,i)=>1.3**(i+b.spikeFirst)).reduce((sum,x)=>sum+x,0);
+      // 428171 runs the first attack separately. For both movement states
+      // each delayed repeat updates damage slot 1 before its queued hit reads it.
+      waves=0;
+      for(let i=0;i<b.spikeWaves;i++)waves+=1.3**i;
+      if(charge&&b.spikeWaves<=limit)charge.waveMultiplier=waves;
     }
     if(charge?.automatic)waves=base+(waves-base)*charge.share;
     return casts*waves*(1+(mod('spike-wave-more')??0)/100);

@@ -341,7 +341,7 @@ export function renderResultConditions(s) {
     return `<details data-role="dock-skill-conditions-${row.rowIndex}"><summary>${slotName} · ${esc(component.name)}</summary>
       ${keys.map(key=>renderSeasonDpsField(`${row.rowIndex}:${key}`, seasonDpsSkillFieldDefinition(row.id,key,row.terraChargeMaximum),
         key==='moonBaseManaCost'&&dpsRow?.moonCostStale?'':inputs.dps?.skills?.[row.rowIndex]?.[key], '조건 탭',
-        {minionMaximum,sharedCommand,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})).join('')}
+        {minionMaximum,sharedCommand,demolisher:dpsRow?.demolisher,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})).join('')}
       ${observedCosts}
       <div class="native-slot-actions">${button('스킬 계산 보기','result-tab',`data-tab="calculation" data-index="${row.rowIndex}" data-focus-role="calculation-skill"`)}
       ${hasSeasonSkillConditionOverrides(inputs.dps,row.rowIndex)?button('이 스킬 조건 초기화','clear-skill-conditions',`data-index="${row.rowIndex}"`):''}</div></details>`;
@@ -878,6 +878,8 @@ function renderSkillNumbedContribution(dps,row) {
 function renderSkillCadence(cadence,trace, rates, weaponHands) {
   const speed=cadence.kind==='attack'?'공격':'시전';
   const fmt=value=>value.toLocaleString('ko-KR',{maximumFractionDigits:4});
+  const leap=cadence.leap;
+  if(leap?.measured)return calcGroup('점프 공격 실측값',fmt(cadence.rate)+'회/초',calcRows(rates),'selected-skill-cadence');
   const sourceRows=(trace??[]).filter(e=>/-(?:attack-speed|cast-speed|cooldown-recovery-speed)$/u.test(e.stat))
     .map(e=>[e.stage==='cooldown'?'쿨타임 회복 속도':speed+' 속도',
       e.operation==='more'?'×'+fmt(1+e.resolvedValue/100):fmt(e.resolvedValue)+'%',conversionSource(e.effectSource??undefined)]);
@@ -888,6 +890,13 @@ function renderSkillCadence(cadence,trace, rates, weaponHands) {
     ['기본 '+speed+' 간격',fmt(cadence.baseTime)+'초'],
     [speed+' 속도 증가 합계',fmt(cadence.speedIncrease)+'%'],
     ...(cadence.speedMore!==1?[[speed+' 속도 추가 배율','×'+fmt(cadence.speedMore)]]:[]),
+    ...(leap?[
+      ['점프 거리',fmt(leap.distance)+'%'],
+      ['이동 속도 증가 → 추가 공격 속도',fmt(leap.movement)+'% → '+fmt(leap.movementMore)+'%'],
+      ['추가 공격 속도 적용 비율','80%'],
+      ['준비·착지 시간',fmt(leap.grounded)+'초'],
+      ['도약 시간',fmt(leap.airborne)+'초'],
+    ]:[]),
     ...(cadence.rateCap?[[speed+' 속도 상한',fmt(cadence.rateCap)+'회/초']]:[]),
     ...(cadence.effectiveCooldown?[['적용 쿨타임',fmt(cadence.effectiveCooldown)+'초']]:[]),
     ...sourceRows,

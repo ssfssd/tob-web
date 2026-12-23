@@ -431,9 +431,24 @@ function theaControls(document, report, formValues) {
     </details>`;
 }
 
-export function renderSeasonDpsField(key, definition, selected = "", prefix = "SS14 DPS", {minionMaximum,sharedCommand,fixedValue} = {}) {
+export function leapRateHint(cadence){
+  return cadence&&!cadence.measured?'자동 계산 · 초당 '+Number(cadence.rate.toFixed(3))+'회':'';
+}
+export function renderSeasonDpsField(key, definition, selected = "", prefix = "SS14 DPS", {minionMaximum,sharedCommand,fixedValue,demolisher} = {}) {
     if (fixedValue !== undefined) return `<dl class="native-stat-list"><dt>${escape(definition.label)}</dt><dd>${escape(fixedValue)}</dd></dl>`;
     if (selected === "" && definition.defaultValue !== undefined) selected = definition.defaultValue;
+    if(key.endsWith(':leapDistance')){
+      const distance=Number(selected);
+      const presets=[...new Set([100,75,50,25,10,5,0,distance])].sort((a,b)=>b-a);
+      definition={...definition,choices:presets.map(n=>[n,n===100?'최대 거리 (100%)':n+'%'])};
+    }
+    if(key.endsWith(':spikeWaves')){
+      const limit=demolisher?.waveLimit??definition.max;
+      const hint=demolisher?.waveMultiplier
+        ?'두 번째부터 매번 ×1.3 · 충전 시 합계 ×'+Number(demolisher.waveMultiplier.toFixed(3))
+        :Number(selected)>limit?'현재 조건에서 최대 '+limit+'회':undefined;
+      definition={...definition,choices:Array.from({length:limit},(_,i)=>[i+1,(i+1)+'회']),hint};
+    }
     if (key.endsWith(":minionCount") && Number.isInteger(minionMaximum)) {
       definition = {...definition,max:minionMaximum,label:`현재 소환체 수 (최대 ${minionMaximum}기)`};
     }
@@ -444,7 +459,8 @@ export function renderSeasonDpsField(key, definition, selected = "", prefix = "S
     return `<label>${escape(definition.label)}${definition.choices
       ? `<select ${attributes}>${definition.defaultValue === undefined ? '<option value="">미정</option>' : ''}${definition.choices.map(([v, label]) => `<option value="${v}"${selected !== "" && Number(selected) === v ? " selected" : ""}>${escape(label)}</option>`).join("")}</select>`
       : `<input type="number" min="${definition.min}" max="${definition.max}" step="${definition.integer ? 1 : "any"}" ${attributes} value="${escape(selected)}" />`}
-      ${definition.hint?`<small>${escape(definition.hint)}</small>`:''}</label>`;
+      ${key.endsWith(':leapDistance')?`<small data-leap-rate="${Number(key.split(':')[0])}">${escape(leapRateHint(demolisher?.cadence))}</small>`
+        :definition.hint?`<small>${escape(definition.hint)}</small>`:''}</label>`;
 }
 export function usesTargetNumbedInput(build,report) {
   return !theaCombatEnabled(build) && !report.componentProjection.rows.some(row=>
@@ -482,7 +498,7 @@ function dpsControls(document, report, formValues, showDummy = false, {skillRows
     const fields=seasonDpsSkillFieldKeys(entry,r.id,build).flatMap(key=>{
       const def=seasonDpsSkillFieldDefinition(r.id,key,r.terraChargeMaximum);
       return def?[field(`${r.rowIndex}:${key}`,def,input?.skills?.[r.rowIndex]?.[key],
-        {minionMaximum,sharedCommand,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})]:[];
+        {minionMaximum,sharedCommand,demolisher:dpsRow?.demolisher,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})]:[];
     }).join('');
     const limitations=entry?.mechanics?.filter(m=>m.limitation)??[];
     if(skillRows&&!fields&&!limitations.length)return '';

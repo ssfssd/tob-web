@@ -29,7 +29,7 @@ import { createItemWorkshop, editItemWorkshop, finishedWorkshopItem, openGearWor
 import { itemGearKind } from './seasonItemCraft.js';
 import { activeSkillExtension, nativeElixirOptions, nativeModuleForItem } from './seasonNativeExtensions.js';
 import { compareSeasonDamageBreakdown, compareSeasonResourceCosts, compareSeasonSkillLevels, compareSavedGear, previewSlotEdit } from './seasonGearPicker.js';
-import { observedManaInputState } from './seasonWorkspaceView.js';
+import { leapRateHint, observedManaInputState } from './seasonWorkspaceView.js';
 import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { createDefaultBuild, normalizeBuild } from './engine.js';
@@ -2059,6 +2059,12 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         }
         if(!state.error && root?.querySelectorAll){
           const committed=readSeasonPlannerEdit(event.target);
+          // A numeric edit (e.g. weapon speed) keeps the input mounted.
+          // Refresh the derived speed next to the distance selector too.
+          for(const note of root.querySelectorAll('[data-leap-rate]')){
+            const row=state.report.fullDps.rows.find(r=>r.rowIndex===Number(note.dataset.leapRate));
+            note.textContent=leapRateHint(row?.demolisher?.cadence);
+          }
           if(committed.kind==='hero-level'){
             const path=root.querySelector('.hunter-path');
             if(path){

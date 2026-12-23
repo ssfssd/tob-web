@@ -79,7 +79,7 @@ function prismInputs(s,effect){
     const add=(key,label)=>{
       if(!keys.includes(key))return;
       const field=SEASON_DPS_SKILL_FIELDS[key];
-      fields.push(renderSeasonDpsField(index+':'+key,{...field,shared:true,label:slot+' · '+(label??field.label)},b[key],'프리즘'));
+      fields.push(renderSeasonDpsField(index+':'+key,{...field,shared:true,label:slot+' · '+(label??field.label)},b[key],'프리즘',{demolisher}));
     };
     const tags=card.tags??[];
     switch(effect.stat){
@@ -99,7 +99,7 @@ function prismInputs(s,effect){
       case 'demolisher_charge_recovery_speed': {
         if(!tags.includes('Demolisher'))continue;
         add('chargeMode');
-        for(const key of ['leapRate','leapStacks','leapGain','leapBuffHits','spikeWaves','spikeFirst'])add(key);
+        for(const key of ['leapMode','leapDistance','leapRate','leapStacks','leapGain','leapBuffHits','spikeWaves'])add(key);
         const interval=fissure?.interval??demolisher?.interval;
         if(Number.isFinite(interval))summary.push(interval.toFixed(2)+'초 간격');
         break;

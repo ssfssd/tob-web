@@ -3,6 +3,7 @@ import { parseTlidbSkillTooltipCalculation } from "./tlidbSkillTooltipCalculatio
 import { SS14_ICE_LANCES_CADENCE } from "./data/ss14IceLancesCadence.generated.js";
 import { resolveSeasonSkillLevel } from "./seasonSkillLevels.js";
 import { bindObservedStrikes } from './seasonObservedStrikes.js';
+import { bindLeapEffectiveness } from './seasonLeapAttack.js';
 
 export const VOLTAIC_RIPPLE_ID='skills-ss14-current-voltaic-ripple';
 export const MOON_STRIKE_ID='skills-tlidb-com-cn-moon-strike';
@@ -74,7 +75,9 @@ export function parseSeasonSkillMechanics(item, options) {
   }
   if(options.season==='SS14'&&locale?.sourceSeasonEvidence?.actualSeason===14&&locale.sourceSeasonEvidence.verificationComplete) {
     bindFlameFocus(locale,parsed,options);
-    bindObservedStrikes(locale,parsed,mechanics,options);
+    bindObservedStrikes(locale,parsed,mechanics,options,sourceDetail);
+    if(locale.sourceRecordKey==='Leap_Attack'&&mechanics.some(m=>m.leapBuff))
+      bindLeapEffectiveness(locale,parsed,sourceDetail);
     const geometry = parsed.blockers.filter(b=>b.sourceText==='The skill fires 1 Projectile in its base state.'
       || b.sourceText==='Projectiles from this skill always Penetrate' || /^\+\d+ Penetration for this skill$/u.test(b.sourceText));
     for(const b of geometry)mechanics.push({kind:'single-target-projectile-geometry',sourceText:b.sourceText,

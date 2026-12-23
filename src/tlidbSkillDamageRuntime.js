@@ -1,4 +1,5 @@
 import { resolveTlidbTooltipEffects } from "./tlidbTooltipEffectRuntime.js";
+import { leapCadence } from "./seasonLeapAttack.js";
 import {
   TLIDB_HELP_CALCULATION_SOURCES,
   getTlidbAfflictionDamageMultiplier,
@@ -1237,6 +1238,7 @@ export function evaluateTlidbSkillDamage(input = {}) {
       );
       let speedIncrease = inheritedSpeedIncrease ?? 0;
       let speedMore = inheritedSpeedMore ?? 1;
+      const leap=cadenceKind==='attack' && context.damageConversion==='ss14' ? context.leapAttack : undefined;
       if (inheritedSpeedIncrease !== null && inheritedSpeedIncrease < -100) {
         synthetic("cadence", "inherited-speed-increase-out-of-range");
       }
@@ -1251,13 +1253,14 @@ export function evaluateTlidbSkillDamage(input = {}) {
           exclude(index, "cadence", "cadence-speed-kind-not-selected");
           continue;
         }
-        if (effect.operation === "add") speedIncrease += effect.value;
-        else if (effect.operation === "more") speedMore *= 1 + (effect.value / 100);
+        const value=effect.operation==='more' ? effect.value*(leap?.moreEffectiveness??1) : effect.value;
+        if (effect.operation === "add") speedIncrease += value;
+        else if (effect.operation === "more") speedMore *= 1 + (value / 100);
         else {
           exclude(index, "cadence", "cadence-speed-operation-unsupported", true);
           continue;
         }
-        apply(index, "cadence", { resolvedValue: effect.value });
+        apply(index, "cadence", { resolvedValue: value });
       }
       const speedFactor = (1 + (speedIncrease / 100)) * speedMore;
       if (!Number.isFinite(speedFactor) || speedFactor < 0) {
@@ -1265,6 +1268,15 @@ export function evaluateTlidbSkillDamage(input = {}) {
       } else {
         actionRate = speedFactor / baseTime;
         cadence = {kind:cadenceKind,baseTime,speedIncrease,speedMore};
+        if(leap){
+          const timing=leapCadence(leap,baseTime,speedIncrease,speedMore);
+          if(!(Number.isFinite(timing.rate)&&timing.rate>0))synthetic('cadence','cadence-speed-result-invalid');
+          else {
+            actionRate=timing.rate;
+            cadence.leap=timing;
+            cadence.speedMore=timing.additional??speedMore;
+          }
+        }
         // Season callers supply an evidenced cap; historical callers retain
         // their original cadence. This limits actions, not hits or burst procs.
         if (context.actionRateCap !== undefined) {

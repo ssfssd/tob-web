@@ -37,7 +37,9 @@ export function seasonWeaponRestrictionIssue(build, card) {
   }
   if(!mainTypes.length)return '메인 무기의 SS14 종류를 확인할 수 없습니다.';
   if(!mainTypes.some(t=>allowed.has(t)))return '메인 무기가 스킬의 무기 제한에 맞지 않습니다.';
-  if(!dual)return null;
+  const alternatingSlam=['Leap_Attack','Frost_Impact'].includes(card.sourceRecordKey)
+    &&findItemById(off?.itemId)?.tags?.includes('mainHand');
+  if(!dual&&!alternatingSlam)return null;
   const offTypes=weaponIndexes.get(off?.itemId)??[];
   return offTypes.some(t=>allowed.has(t)&&seasonGearSlotsForIndex(t).includes(1))&&findItemById(off?.itemId)?.tags?.includes('mainHand')
     ? null : '스킬의 무기 제한에 맞는 서브 무기를 선택하세요.';

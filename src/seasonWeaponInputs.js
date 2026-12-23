@@ -40,7 +40,8 @@ export function seasonDamageContext(build, index, id) {
   // No hand-order assumption for two thrusts. Both hands must give the same
   // damage, base speed and critical rating before the shared hand path is safe.
   const thrusts=card?.sourceRecordKey==='Double_Thrusts'&&card.detail.includes('thrusts forward twice');
-  const usesAlternation = thrusts || card?.sourceRecordKey === 'Moon_Strike' || singleHitAlternatingSkills.has(card?.sourceRecordKey)
+  // SS14 manual rule 1001010121. The attack belongs to one weapon per cast.
+  const usesAlternation = thrusts || ['Moon_Strike','Leap_Attack','Frost_Impact'].includes(card?.sourceRecordKey) || singleHitAlternatingSkills.has(card?.sourceRecordKey)
     && singlePhysicalHitDetail.test(card.detail);
   const canAlternate = weapon?.enabled && usesAlternation
     && card.sourceSeasonEvidence?.actualSeason === 14 && card.sourceSeasonEvidence.verificationComplete

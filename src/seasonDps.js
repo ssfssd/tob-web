@@ -9,6 +9,7 @@ import { attackCycle } from './seasonAttackCycles.js';
 import { cardHelp } from './seasonLinkedHelp.js';
 import { chargeRecovery,chargeFields,chargeModeField,chargeSkill,regularCharge,comboCycle,groupDamage,linkedContactWeight,resolveChannelGroup,resolveImpactGroup } from './seasonImpactGroups.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
+import { usesMeasuredLeap } from './seasonLeapAttack.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
 import { logReviewRows } from "./seasonLogReview.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
@@ -445,10 +446,12 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
     if (timedFissure(build)) keys.push("channelCostTimes");
   }
   const links=slots?.[index]?.supports??[];
-  if(card?.sourceRecordKey==='Frost_Impact'&&(current?.chargeMode===1||current?.demolishCharge===1)
-    &&!links.some(s=>['supports-ss14-current-frost-impact-ice-cluster-magnificent',
-      'supports-ss14-current-frost-impact-chilling-surge-noble'].includes(s?.supportId)))keys.push('spikeFirst');
-  if(card?.sourceRecordKey==='Leap_Attack'&&current?.chargeMode===1)keys.push('leapGain','leapBuffHits');
+  const leap=keys.indexOf('leapRate');
+  if(card?.sourceRecordKey==='Leap_Attack'&&leap>=0){
+    const timing=usesMeasuredLeap(current)?'leapRate':'leapDistance';
+    keys.splice(leap,1,...(current?.leapRate!==undefined||current?.leapMode!==undefined?['leapMode']:[]),timing);
+    if(current?.chargeMode===1)keys.push('leapGain','leapBuffHits');
+  }
   if(chargeSkill(SS14_CARDS_EN.records[id])&&!timedFissure(build)){
     keys.push('chargeMode');
     if(current?.chargeMode===1)return [...new Set(keys)].filter(k=>!chargeFields.includes(k));
@@ -1181,6 +1184,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       reasons.push('이 주입 스킬의 버프와 주입 수치 회복 계산은 미지원입니다.');
     for(const m of entry?.mechanics??[])if(['observed-strikes','strike-bonus','blade-overlap','strike-route'].includes(m.kind)
       &&!(m.field==='glacialSpikes'&&iceStorm)
+      &&!(m.field==='leapRate'&&!usesMeasuredLeap(b))
       &&!(b?.chargeMode===1&&chargeSkill(record)&&chargeFields.includes(m.field))
       &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind)))
       &&!validValue(SEASON_DPS_SKILL_FIELDS[m.field],b?.[m.field]))reasons.push(SEASON_DPS_SKILL_FIELDS[m.field].label+' 미입력');
@@ -1387,7 +1391,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       reasons.push('복합 발동에서는 문링 환형 공격과 다른 공격에 같은 적중률을 적용해야 합니다.');
     const eligibleBurst = !core && !(clockworkHero && direct.rowIndex !== 0) && hasHit && (tags.includes("Spell") || Boolean(waxAndWane))
       && !tags.some(t => ["Summon", "Sentry", "Channeled", "Channel", "Trigger", "Combo"].includes(t)) && !(entry?.values?.cooldown > 0);
-    const possibleManualRate = (strikes?.field==='leapRate'?b?.leapRate:basis?.rate) * (b?.useShare / 100);
+    const possibleManualRate = (strikes?.field==='leapRate'?direct.leapCharge?.cadence?.rate:basis?.rate) * (b?.useShare / 100);
     let manualRate = possibleManualRate;
     const refreshed=linkedMechanics.find(m=>m.kind==='frigid-rate');
     if(refreshed){
@@ -1590,12 +1594,24 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     let targetRate=channelHits?.targetRate??ordinaryRate*(sequence?.damageWeight??1);
     const recovery=chargeRecovery(effects);
     const charge=direct.leapCharge??regularCharge(record,b,ordinaryRate,recovery,linkedMechanics,reasons);
+    // An aggregate recharge rate cannot identify which alternating hits were
+    // charged. The exact per-hand outcome is irrelevant for equal hits.
+    if(weaponHands&&charge?.automatic&&charge.share>0&&charge.share<1
+      &&Math.abs(weaponHands[0].landedHit-weaponHands[1].landedHit)>1e-8){
+      const extra=linkedMechanics.find(m=>m.kind==='spike-waves')?.value??0;
+      const changesWaves=record.sourceRecordKey==='Frost_Impact'
+        &&b.spikeWaves>(linkedMechanics.some(m=>m.kind==='flat-waves')?1+extra:1);
+      const changesBuff=record.sourceRecordKey==='Leap_Attack'&&b.leapGain>0&&b.leapBuffHits>0
+        &&b.leapBuffHits*charge.share<1-1e-8;
+      if(changesWaves||changesBuff)
+        reasons.push('쌍수의 무기별 충전 적용 순서가 필요합니다. 파괴 에너지 사용을 입력한 소모·적중값으로 바꾸세요.');
+    }
     if(strikes){
       if(combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||heroMechanics.some(m=>m.kind==='nether-core-trigger'))
         reasons.push('개별 타격 시각이 필요한 복합 발동과 관측 공격 횟수의 결합은 미지원입니다.');
       const strikeInput=prismSteep?.applyToShare===1&&strikes.field==='slashShare'
         ?{...b,slashShare:Math.min(100,b?.slashShare+prismSteep.value)}:b;
-      targetRate=b?.[strikes.field]*(strikes.perCast?ordinaryRate:1);
+      targetRate=strikes.field==='leapRate'?ordinaryRate:b?.[strikes.field]*(strikes.perCast?ordinaryRate:1);
       let shadowNumbed;
       if(record.sourceRecordKey==='Thunder_Spike'&&b?.shadowContacts>0){
         const fixed=report.componentProjection.fixedNumbed;
