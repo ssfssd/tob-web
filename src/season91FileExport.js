@@ -3,7 +3,7 @@ import {loadBuildImportValidationContext,validateBuildImportText} from './buildI
 import {normalizeBuild} from './engine.js';
 import {validGameCriticalBinding} from './seasonGameData.js';
 import {captureSeasonConfiguration,SEASON_CONFIGURATION_GROUPS} from './seasonConfiguration.js';
-import {exportSeasonWorkspace} from './seasonWorkspace.js';
+import {defaultSeasonDummyInputs,exportSeasonWorkspace} from './seasonWorkspace.js';
 import {season91SlateExportIssue} from './seasonDivinity.js';
 
 // These indexes and receipts duplicate the effective build fields or identify
@@ -41,7 +41,12 @@ function documentIssueLabels(issues) {
 function unsupportedInputs(build) {
   const labels=new Set();
   let mechanicReceipt=false;
-  for (const [key,value] of Object.entries(build.ss14Inputs)) {
+  // A 91TOB import recreates the default target. Omit only that exact set
+  // of defenses and rule bindings, including the absence of skill inputs.
+  const {dps,dpsRuleReceipts,mechanicReceipts,...inputs}=build.ss14Inputs;
+  const combat={dps,dpsRuleReceipts,mechanicReceipts};
+  if(stable(combat)!==stable(defaultSeasonDummyInputs()))Object.assign(inputs,combat);
+  for (const [key,value] of Object.entries(inputs)) {
     if (bindings.has(key)||!populated(value)) continue;
     if (['gear','skills','supports'].includes(key) && Object.values(value).every(row=>
       Object.entries(row).every(([field,input])=>receiptFields.has(field)||!populated(input)))) continue;

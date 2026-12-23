@@ -30,7 +30,7 @@ import { validMemoryRollValue } from "./seasonMemoryRolls.js";
 import { validSeasonDestinyRolls } from "./seasonDestiny.js";
 import { validSeasonExtensionInputs, validExtensionValue } from "./seasonExtensions.js";
 import { validSeasonDpsInputs, editSeasonDpsInput, clearSeasonDpsConditionOverrides, clearSeasonSkillConditionOverrides, observedSkillCostFields, seasonDotWindowAssignment } from "./seasonDps.js";
-import { trainingDummyDefenseFields, trainingDummyLevels } from "./seasonTrainingDummy.js";
+import { defaultTrainingDummyLevel, trainingDummyDefenseFields, trainingDummyLevels } from "./seasonTrainingDummy.js";
 import { validMemoryQuality } from './seasonMemoryQuality.js';
 import { validHeroCombatInputs, SEASON_HERO_COMBAT_FIELDS, validCombatValue, seasonMechanicPins } from "./seasonMechanicInputs.js";
 import { validBingEvents, editBingEvents } from './seasonBingRecovery.js';
@@ -346,6 +346,23 @@ function validDocument(document) {
   return json(target) === json(targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
 
+function applyTrainingDummy(target, level) {
+  const dummy = trainingDummyLevels.find(row => row.level === level);
+  if (!dummy && level !== "") throw new Error("허수아비 레벨을 확인하세요.");
+  for (const field of trainingDummyDefenseFields) {
+    const value = dummy ? (field === "armor" ? dummy.armor : dummy.resistance) : "";
+    editSeasonDpsInput(target, "enemy:" + field, value);
+  }
+}
+
+// Seed new workspaces only. Rebuilding an existing target must preserve even
+// an explicitly cleared or partially filled defense.
+export function defaultSeasonDummyInputs() {
+  const ss14Inputs = {};
+  applyTrainingDummy({ ss14Inputs }, defaultTrainingDummyLevel);
+  return ss14Inputs;
+}
+
 export function createSeasonWorkspace(draft, { now = new Date(), id = globalThis.crypto.randomUUID() } = {}) {
   const checked = reopenSeasonResearchCopy(draft);
   const sourceBuild = structuredClone(checked.sourceBuild);
@@ -367,8 +384,9 @@ export function createSeasonWorkspace(draft, { now = new Date(), id = globalThis
     const record = seasonSupportItem(support?.supportId)?.tlidbText.en;
     if (record) inputs.supports[`${row}:${column}`] = { itemId: support.supportId, sourcePageSha256: record.sourcePageSha256 };
   }));
-  return { schemaVersion: 1, id, revision: 0, createdAt: now.toISOString(), updatedAt: now.toISOString(), sourceBuild,
-    targetBuild: targetFor(sourceBuild, id, `${sourceBuild.name || "빌드"} · SS14`, normalized.skillLevels, inputs) };
+  Object.assign(inputs, defaultSeasonDummyInputs());
+  const targetBuild = targetFor(sourceBuild, id, `${sourceBuild.name || "빌드"} · SS14`, normalized.skillLevels, inputs);
+  return { schemaVersion: 1, id, revision: 0, createdAt: now.toISOString(), updatedAt: now.toISOString(), sourceBuild, targetBuild };
 }
 
 export function resetSeasonWorkspace(document) {
@@ -377,7 +395,7 @@ export function resetSeasonWorkspace(document) {
   const empty=normalizeBuild({id:document.id,name:document.targetBuild.name,patchSnapshot:patch(),heroLevel:90});
   const inputs={schemaVersion:1,gear:{},skills:{},supports:{},
     componentReceipts:pinSeasonComponentReceipts(empty),ruleReceipts:seasonRulePins(),
-    selections:{gear:{},skills:{}},selectionMode:'isolated-v1',
+    selections:{gear:{},skills:{}},selectionMode:'isolated-v1',...defaultSeasonDummyInputs(),
     configurations:Object.fromEntries(SEASON_CONFIGURATION_GROUPS.map(g=>[g.id,captureSeasonConfiguration(empty,g.id)]))};
   next.targetBuild=targetFor(next.sourceBuild,next.id,empty.name,empty.skillLevels,inputs);
   next.updatedAt=new Date().toISOString();
@@ -720,12 +738,7 @@ export function editSeasonWorkspace(document, edit) {
       target.ss14Inputs.mechanicReceipts = seasonMechanicPins();
     }
   } else if (edit.kind === "dummy-level") {
-    const dummy = trainingDummyLevels.find(row => row.level === edit.value);
-    if (!dummy && edit.value !== "") throw new Error("허수아비 레벨을 확인하세요.");
-    for (const field of trainingDummyDefenseFields) {
-      const value = dummy ? (field === "armor" ? dummy.armor : dummy.resistance) : "";
-      editSeasonDpsInput(target, "enemy:" + field, value);
-    }
+    applyTrainingDummy(target, edit.value);
   } else if (edit.kind === 'confirm-dot-allocation') {
     const group=calculateSeasonBuild(target,{includeTheaAverage:false}).fullDps.dotAllocationGroups?.find(group=>group.id===edit.key);
     if(!group||group.overflow||group.slots.some(slot=>slot.uptime===null))

@@ -1,6 +1,7 @@
 // SS14 installed mount 6346940, config_c 1249/1250 → config_char_buff
 // 55300–55303. Effects 851405/560655/602222 feed armor/elemental/erosion
 // attributes 4001/5741/5401. Values are the level buff at base effect scale.
+export const defaultTrainingDummyLevel = 85;
 export const trainingDummyLevels = [
   { level: 40, armor: 7321, resistance: 10 },
   { level: 60, armor: 12330, resistance: 15 },
