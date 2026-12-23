@@ -1,3 +1,4 @@
+import {displayedCharge} from './seasonDemolisher.js';
 import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdvisor.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -228,7 +229,8 @@ function skillConditionKeys(s, index, id) {
   if ((index >= 5 && !seasonMinionProfile(id)) || !s.report.coupledSkills.rows.some(row => row.rowIndex === index && row.id === id)) return [];
   const entry = seasonSkillSlotCalculation(s.report,index);
   if (!entry || entry.mechanics?.some(m => m.kind === 'utility-skill')) return [];
-  return seasonDpsSkillFieldKeys(entry,id,s.document.targetBuild).filter(key => SEASON_DPS_SKILL_FIELDS[key]);
+  const charge=displayedCharge(s.report,index);
+  return seasonDpsSkillFieldKeys(entry,id,s.document.targetBuild,charge).filter(key => SEASON_DPS_SKILL_FIELDS[key]);
 }
 
 export function seasonCastShareSlots(s) {
@@ -341,7 +343,7 @@ export function renderResultConditions(s) {
     return `<details data-role="dock-skill-conditions-${row.rowIndex}"><summary>${slotName} · ${esc(component.name)}</summary>
       ${keys.map(key=>renderSeasonDpsField(`${row.rowIndex}:${key}`, seasonDpsSkillFieldDefinition(row.id,key,row.terraChargeMaximum),
         key==='moonBaseManaCost'&&dpsRow?.moonCostStale?'':inputs.dps?.skills?.[row.rowIndex]?.[key], '조건 탭',
-        {minionMaximum,sharedCommand,demolisher:dpsRow?.demolisher,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})).join('')}
+        {minionMaximum,sharedCommand,demolisher:displayedCharge(s.report,row.rowIndex),fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})).join('')}
       ${observedCosts}
       <div class="native-slot-actions">${button('스킬 계산 보기','result-tab',`data-tab="calculation" data-index="${row.rowIndex}" data-focus-role="calculation-skill"`)}
       ${hasSeasonSkillConditionOverrides(inputs.dps,row.rowIndex)?button('이 스킬 조건 초기화','clear-skill-conditions',`data-index="${row.rowIndex}"`):''}</div></details>`;
@@ -875,6 +877,31 @@ function renderSkillNumbedContribution(dps,row) {
     +'<p>스킬 DPS에 이미 반영된 수치입니다.</p>','selected-skill-numbed');
 }
 
+function renderDemolisher(row){
+  const c=row?.demolisher;
+  if(!row?.supported||!c?.handMode||!Number.isFinite(c.landedPerSecond))return '';
+  const rows=[];
+  if(c.automatic&&c.every){
+    rows.push(['자연 회복 시간',number(c.interval)+'초'],['충전 소모','공격 '+c.every+'회당 1회']);
+    if(c.handMode==='alternate'&&c.waveLimit>1&&(c.needsHand||c.firstHand===null))
+      rows.push(['충전 공격 무기',c.firstHand===null?'메인·서브 교대':c.firstHand?'서브':'메인']);
+  }
+  if(c.handMode==='both')rows.push(['쌍수 동시 공격','한 번 착지 · 무기당 50%']);
+  if(c.manualDpsByHand)rows.push(['메인 무기 일반 시전 DPS',number(c.manualDpsByHand[0])],
+    ['서브 무기 일반 시전 DPS',number(c.manualDpsByHand[1])]);
+  if(c.cadence){
+    if(Number.isFinite(c.buffHits))rows.push(['충전 후 2초 내 중첩이 적용되는 점프',c.buffHits+'회']);
+    if(Number.isFinite(c.averageStacks))rows.push(['모든 점프의 평균 중첩',number(c.averageStacks)]);
+  }else{
+    rows.push(['적중 웨이브',c.chargedContacts+' / '+c.waveLimit+'회']);
+    if(c.waveLimit>1)rows.push(['웨이브 간격',number(c.waveInterval)+'초']);
+    if(c.waveMultiplier)rows.push(['적중한 웨이브 배율 합계','×'+Number(c.waveMultiplier.toFixed(3))]);
+  }
+  rows.push(['적중률 반영 전',number(c.contactsPerSecond)+'회/초']);
+  if(c.landedPerSecond>0)rows.push(['적중당 평균 대미지',number(row.values.manualDps/c.landedPerSecond)]);
+  return calcGroup('파괴 에너지와 적중',number(c.landedPerSecond)+'회/초',calcRows(rows),'selected-skill-charge');
+}
+
 function renderSkillCadence(cadence,trace, rates, weaponHands) {
   const speed=cadence.kind==='attack'?'공격':'시전';
   const fmt=value=>value.toLocaleString('ko-KR',{maximumFractionDigits:4});
@@ -1097,18 +1124,20 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   const useRate=assumed?displayRow?.useRate:direct?.offenseBasis?.rate;
   const criticalChance=critical?.effectiveCriticalChance;
   const summary=displayRow?.supported?[
-    ...(!averaged&&Number.isFinite(v.averageLandedHit)?[[displayRow.moonStrike?.waxWeaponShares?'기본 교대 적중 평균':'1회 평균 명중',number(v.averageLandedHit)]]:[]),
+    ...(!averaged&&Number.isFinite(v.averageLandedHit)?[[displayRow.moonStrike?.waxWeaponShares?'기본 교대 적중 평균'
+      :displayRow.demolisher?.waveLimit>1?'증폭 전 1타 평균':'1회 평균 명중',number(v.averageLandedHit)]]:[]),
     ...(useRate>0?[[averaged?'시작 시 사용 속도':'사용 속도',number(useRate)+'/초']]:[]),
     ...(Number.isFinite(criticalChance)&&Number.isFinite(v.averageLandedHit)?[[averaged?'시작 시 크리티컬 확률':'크리티컬 확률',number(criticalChance)+'%']]:[]),
   ]:[];
   let steps='';
-  if (displayRow?.weaponHands) steps+=calcGroup('쌍수 교대 공격','',displayRow.weaponHands.map(hand=>{
+  const both=displayRow?.demolisher?.handMode==='both';
+  if (displayRow?.weaponHands) steps+=calcGroup(both?'쌍수 동시 공격':'쌍수 교대 공격',both?'무기당 50%':'',displayRow.weaponHands.map(hand=>{
     const label=hand.slotIndex===0?'메인 무기':'서브 무기';
     return calcRows([[`${label} 적중당 평균 대미지`,number(hand.landedHit)],
       [`${label} 크리티컬 확률`,number(hand.effectiveCriticalChance)+'%']])
       + renderSkillConversion(hand.conversionTrace,`${index}-weapon-${hand.slotIndex}`)
       + renderAddedHitSources(hand.addedDamageTrace,addedDamageSources,hand.slotIndex);
-  }).join('')+`<p><a href="${DUAL_WIELD_ATTACK_SOURCE}" target="_blank" rel="noopener noreferrer">쌍수 공격 도움말</a></p>`,'selected-skill-dual-wield');
+  }).join('')+(both?'':`<p><a href="${DUAL_WIELD_ATTACK_SOURCE}" target="_blank" rel="noopener noreferrer">쌍수 공격 도움말</a></p>`),'selected-skill-dual-wield');
   const trace=assumed?displayRow?.conversionTrace:row?.conversionTrace??direct?.trace;
   const conversion=renderSkillElixirDps(displayRow?.elixirDpsStates,index)
     +(elixirRoutes||renderSkillConversion(trace,index));
@@ -1168,7 +1197,7 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   if(steps)steps=calcGroup(averaged?'전투 시작 상태의 계산 단계':assumed?'방어 전 계산 단계':'대미지 계산 단계','',steps);
   const details = conversion + minionDamage + (averaged?dotDetails:'') + excluded + steps;
   const defense=assumed?'':renderHitTargetDefense(displayRow,s.document.targetBuild.ss14Inputs?.dps?.enemy,averaged);
-  return `<section class="skill-calculation" aria-label="선택 스킬 계산">${selector}${total}${remainingInputs}${typedDamage}${hitOnly}${summary.length?`<div data-role="skill-combat-summary">${calcRows(summary)}</div>`:''}${defense}${dotDefense}${levelDetails}${moonStrike}${frostDetails}${numbed}${burstCadence}${costs}${actions}${details?calcGroup('세부 계산','',details,'selected-skill-details'):''}</section>`;
+  return `<section class="skill-calculation" aria-label="선택 스킬 계산">${selector}${total}${remainingInputs}${typedDamage}${hitOnly}${summary.length?`<div data-role="skill-combat-summary">${calcRows(summary)}</div>`:''}${renderDemolisher(displayRow)}${defense}${dotDefense}${levelDetails}${moonStrike}${frostDetails}${numbed}${burstCadence}${costs}${actions}${details?calcGroup('세부 계산','',details,'selected-skill-details'):''}</section>`;
 }
 
 export function renderNumbedCalculation(s) {

@@ -1,4 +1,5 @@
 import {cardHelp} from './seasonLinkedHelp.js';
+import {castCycle,frostContacts,usesNaturalCharge} from './seasonDemolisher.js';
 import {SS14_EXTENSION_RULES} from './data/ss14ExtensionRules.generated.js';
 
 // All counts describe a single target and a single volley. A volley with
@@ -142,7 +143,10 @@ export function regularCharge(record,b,casts,recovery,links,reasons){
   const rate=record.sourceRecordKey==='Savage_Charge'?b.finishRate:record.sourceRecordKey==='Charged_Pummel'?b.pummelRate:casts;
   const max=Math.min(rate,1/interval);
   if(!(interval>0&&Number.isFinite(interval)))reasons.push('파괴 에너지 회복 속도를 확인하세요.');
-  const automatic=b.chargeMode===1;
+  const key=record.sourceRecordKey;
+  const automatic=usesNaturalCharge(key,b);
+  if(key==='Leap_Attack'||key==='Frost_Impact')
+    return {interval,max,automatic,...(automatic&&castCycle(interval,rate))};
   if(automatic&&links.some(m=>m.kind==='demolish-reset'))
     reasons.push('최대 중첩에서 충전을 초기화할 때는 마지막 타격의 실제 소모 여부를 선택하세요.');
   return {interval,max,automatic,...(automatic&&{share:rate>0?max/rate:0})};
@@ -252,24 +256,7 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     }
     return casts*(1+shadowMultiplier*shadowNumbed*shotgun(b.shadowContacts,cardHelp(136).falloff));
   }
-  if(key==='Frost_Impact'){
-    const available=1+(mod('spike-waves')??0);
-    const charged=charge?.automatic||b.demolishCharge;
-    const limit=available+3*(charged?1:0);
-    if(charge&&charged!==undefined)charge.waveLimit=limit;
-    if(b.spikeWaves>limit)reasons.push('얼음 가시 생성 웨이브 수를 초과합니다.');
-    const base=Math.min(available,b.spikeWaves);
-    let waves=b.spikeWaves;
-    if(!mod('flat-waves')&&charged){
-      // 428171 runs the first attack separately. For both movement states
-      // each delayed repeat updates damage slot 1 before its queued hit reads it.
-      waves=0;
-      for(let i=0;i<b.spikeWaves;i++)waves+=1.3**i;
-      if(charge&&b.spikeWaves<=limit)charge.waveMultiplier=waves;
-    }
-    if(charge?.automatic)waves=base+(waves-base)*charge.share;
-    return casts*waves*(1+(mod('spike-wave-more')??0)/100);
-  }
+  if(key==='Frost_Impact')return frostContacts({b,casts,charge,links,reasons,hitChance});
   if(key==='Hammer_of_Ash'){
     if(b.hammerExplosions>3*(1+(mod('hammer-extra')??0))||b.hammerExplosions&&!b.demolishCharge&&!charge?.automatic)
       reasons.push('파괴 충전 소모 여부와 폭발 횟수를 확인하세요.');

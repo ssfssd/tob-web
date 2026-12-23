@@ -191,10 +191,10 @@ export function calculateEditorSeasonBuild(build, options = {}) {
       effect:scenario.theaAverage.numbedEffectAverage, duration:scenario.theaAverage.playerNumbedDuration,
       playerHits:scenario.theaAverage.playerNumbedHits,
     },
-    rows:estimate.rows.map(({id,rowIndex,supported,values,blockers,conversionTrace,elixirDamageRoutes,elixirDpsStates,manaPerUse,lifePerUse,manualManaPerSecond,manualLifePerSecond,channelCost,reaping,fissure,dotBreakdown,dotDefense,frostDefense,pools,takenMultiplier,weaponHands,moonStrike,permafrostBreakdown,hitBreakdown,minionDamageByType,damageByType,executeDps,measuredManualUses,castCostObservation,numbedDotCoverage,measuredBurst})=>{
+    rows:estimate.rows.map(({id,rowIndex,supported,values,blockers,conversionTrace,elixirDamageRoutes,elixirDpsStates,manaPerUse,lifePerUse,manualManaPerSecond,manualLifePerSecond,channelCost,reaping,fissure,dotBreakdown,dotDefense,frostDefense,pools,takenMultiplier,demolisher,weaponHands,moonStrike,permafrostBreakdown,hitBreakdown,minionDamageByType,damageByType,executeDps,measuredManualUses,castCostObservation,numbedDotCoverage,measuredBurst})=>{
       const direct=scenario.coupledSkills.rows.find(row=>row.rowIndex===rowIndex);
       const offense=scenario.offense.rows.find(row=>row.rowIndex===rowIndex);
-      return {id,rowIndex,supported,values,blockers,weaponHands,moonStrike,permafrostBreakdown,hitBreakdown,dotDefense,frostDefense,useRate:direct?.offenseBasis?.rate,
+      return {id,rowIndex,supported,values,blockers,demolisher,weaponHands,moonStrike,permafrostBreakdown,hitBreakdown,dotDefense,frostDefense,useRate:direct?.offenseBasis?.rate,
         conversionTrace:conversionTrace??direct?.trace,elixirDamageRoutes,elixirDpsStates,minionDamageByType,damageByType,executeDps,
         detail:{damageStages:direct?.damageStages, hasHitPools:direct?.offenseBasis?.pools?.some(p=>p.min||p.max),
           critical:offense?.values, pools, takenMultiplier, skillLevel:seasonSkillCalculationLevel(scenario,rowIndex),

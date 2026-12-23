@@ -1,6 +1,7 @@
 import { prismValue } from './seasonPrismEffects.js';
 import {chargeRecovery,regularCharge} from './seasonImpactGroups.js';
 import {leapTimingProfile} from './seasonLeapAttack.js';
+import {leapContactStacks} from './seasonDemolisher.js';
 import { findItemById } from "./catalog.js";
 import { parseSeasonSkillMechanics, VOLTAIC_RIPPLE_ID } from "./seasonSkillMechanics.js";
 import { evaluateTlidbSkillDamage } from "./tlidbSkillDamageRuntime.js";
@@ -445,9 +446,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         const {rate,leap}=evaluation.cadence;
         leapCharge=regularCharge(record,binding,rate*binding.useShare/100,chargeRecovery(leapEffects),linkedMechanics,reasons);
         leapCharge.cadence={...leap,rate};
-        const fraction=binding.leapBuffHits*leapCharge.share;
-        if(leapCharge.automatic&&fraction>1+1e-8)reasons.push('버프를 받은 점프 횟수가 실제 점프 횟수를 초과합니다.');
-        const stacks=leapCharge.automatic?binding.leapGain*fraction:binding.leapStacks;
+        const stacks=leapContactStacks(leapCharge,binding,rate*binding.useShare/100,reasons);
+        leapCharge.averageStacks=stacks;
         if(stacks>0&&stacks<=20+1e-8){
           const {sourceText,value}=leapBuff;
           evaluatedEffects.push({stat:'skill-damage',operation:'add',unit:'percent',value:value*stacks,sourceText,

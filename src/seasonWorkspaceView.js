@@ -15,6 +15,7 @@ import { formatAppDateTime } from "./dateTimePresentation.js";
 import { SEASON_COMPONENT_LABELS } from "./seasonComponents.js";
 import { matchingNearbyEnemyCounts, nearbyEnemyConditionValue, nearbyEnemyCountInput, nearbyEnemyCountLabel, nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { SEASON_CHARACTER_INPUTS } from "./seasonCharacter.js";
+import {displayedCharge} from './seasonDemolisher.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, SEASON_DPS_PARTS } from "./seasonDps.js";
 import { hasPeriodicBurstSupport, PERIODIC_BURST_INPUT, readPeriodicBurstUptime } from './seasonSkillInputs.js';
 import { theaCombatEnabled } from "./seasonTheaCombatInputs.js";
@@ -353,11 +354,11 @@ function offenseControls(document, report, formValues) {
     ${supported.length < report.coupledSkills.rows.length ? "<p>현재 원문이 연결되지 않은 스킬의 크리티컬 계산은 미지원입니다. 다른 확인 입력은 저장할 수 있습니다.</p>" : ""}</fieldset>`;
 }
 
-export function weaponSummary(build, slotIndex = 0) {
+export function weaponSummary(build, slotIndex = 0, title = '무기 수치') {
   const weapon = seasonWeaponProfile(build, slotIndex, {individual:true});
   if (!weapon.enabled || !findItemById(weapon.itemId)?.tags?.includes('mainHand')) return '';
   const v = weapon.values, value = n => Number.isFinite(n) ? number(n) : '미확인';
-  return `<section class="season-weapon-summary" aria-label="무기 자동 수치"><h5>무기 수치</h5>
+  return `<section class="season-weapon-summary" aria-label="${escape(title)}"><h5>${escape(title)}</h5>
     <p>${Object.entries({physical:'물리',fire:'화염',cold:'냉기',lightning:'번개',erosion:'부식'}).filter(([type]) => type === 'physical' || v[`weapon${type}Max`] > 0)
       .map(([type,label]) => {
         const min=v[`weapon${type}Min`],max=v[`weapon${type}Max`];
@@ -367,6 +368,11 @@ export function weaponSummary(build, slotIndex = 0) {
     <details><summary>${weapon.blockers.length ? '미확정 사유 · 수치 출처' : '수치 출처'}</summary>
       ${[...new Set(weapon.blockers)].map(reason => `<p>${escape(reason===WEAPON_PHYSICAL_BASE_UNVERIFIED?'기본 물리 대미지 원문 미확인':reason)}</p>`).join('')}
       ${weapon.receipts.map(sourceLink).join(' · ')}</details></section>`;
+}
+
+function combatWeapons(build){
+  const off=weaponSummary(build,1,'서브 무기 수치');
+  return off?weaponSummary(build,0,'메인 무기 수치')+off:weaponSummary(build);
 }
 
 function gameCriticalControl(document, row) {
@@ -434,8 +440,43 @@ function theaControls(document, report, formValues) {
 export function leapRateHint(cadence){
   return cadence&&!cadence.measured?'자동 계산 · 초당 '+Number(cadence.rate.toFixed(3))+'회':'';
 }
+export function chargeHint(c){
+  if(!c?.automatic||!c.every)return '';
+  const parts=[c.every===1?'매번 충전 소모':c.every+'회마다 충전 소모'];
+  if(c.handMode==='both')parts.push('양쪽 무기 동시 적용');
+  if(c.handMode==='alternate'&&c.every%2)parts.push('충전 무기 교대');
+  if(c.needsHand)parts.push(c.firstHand?'서브 충전':'메인 충전');
+  if(Number.isFinite(c.landedPerSecond))parts.push('초당 '+Number(c.landedPerSecond.toFixed(3))+'회 적중');
+  if(Number.isFinite(c.averageStacks))parts.push('평균 '+Number(c.averageStacks.toFixed(2))+'중첩');
+  return parts.join(' · ');
+}
+
+function waveChoices(key,prefix,c){
+  const limit=c.waveLimit,all=2**limit-1;
+  const invalid=c.mask>all;
+  if(limit===1&&!invalid)return '';
+  const mask=c.mask||all;
+  const index=Number(key.split(':')[0]);
+  const hint=invalid?'현재 최대 '+limit+'회 · 전부를 눌러 다시 선택하세요.'
+    :c.chargedContacts+'회 적중'+(c.waveMultiplier?' · 합계 ×'+Number(c.waveMultiplier.toFixed(3)):'')
+      +(limit>1?' · 간격 '+Number(c.waveInterval.toFixed(3))+'초':'');
+  const buttons=Array.from({length:limit+1},(_,i)=>{
+    const bit=i?1<<(i-1):all;
+    const pressed=i?!!(mask&bit):mask===all;
+    const disabled=i&&mask===bit;
+    return `<button type="button" data-ss14-action="spike-contact" data-index="${index}" data-wave="${i}" aria-label="${i?i+'번째 웨이브':'모든 웨이브'}" aria-pressed="${pressed}"${disabled?' disabled':''}>${i||'전부'}</button>`;
+  }).join('');
+  return `<div class="frost-contacts" role="group" aria-label="${escape(prefix)} ${index+1}번 칸 적중 웨이브"><span>적중 웨이브</span><div>${buttons}</div><small>${escape(hint)}</small></div>`;
+}
 export function renderSeasonDpsField(key, definition, selected = "", prefix = "SS14 DPS", {minionMaximum,sharedCommand,fixedValue,demolisher} = {}) {
     if (fixedValue !== undefined) return `<dl class="native-stat-list"><dt>${escape(definition.label)}</dt><dd>${escape(fixedValue)}</dd></dl>`;
+    const chargeControl=key.endsWith(':chargeMode')&&demolisher?.handMode;
+    if(chargeControl){
+      definition={...definition,defaultValue:Number(demolisher.automatic),choices:[
+        [1,demolisher.cadence?'일정 간격 · 자연 회복':'일정 간격 · 자연 회복만'],[0,'직접 지정']]};
+    }
+    if(key.endsWith(':leapTarget')&&demolisher?.target!==undefined)selected=demolisher.target;
+    if(key.endsWith(':spikeWaves')&&demolisher?.waveLimit)return waveChoices(key,prefix,demolisher);
     if (selected === "" && definition.defaultValue !== undefined) selected = definition.defaultValue;
     if(key.endsWith(':leapDistance')){
       const distance=Number(selected);
@@ -460,6 +501,7 @@ export function renderSeasonDpsField(key, definition, selected = "", prefix = "S
       ? `<select ${attributes}>${definition.defaultValue === undefined ? '<option value="">미정</option>' : ''}${definition.choices.map(([v, label]) => `<option value="${v}"${selected !== "" && Number(selected) === v ? " selected" : ""}>${escape(label)}</option>`).join("")}</select>`
       : `<input type="number" min="${definition.min}" max="${definition.max}" step="${definition.integer ? 1 : "any"}" ${attributes} value="${escape(selected)}" />`}
       ${key.endsWith(':leapDistance')?`<small data-leap-rate="${Number(key.split(':')[0])}">${escape(leapRateHint(demolisher?.cadence))}</small>`
+        :chargeControl?`<small data-charge-hint="${Number(key.split(':')[0])}" data-prefix="${escape(prefix)}">${escape(chargeHint(demolisher))}</small>`
         :definition.hint?`<small>${escape(definition.hint)}</small>`:''}</label>`;
 }
 export function usesTargetNumbedInput(build,report) {
@@ -495,10 +537,11 @@ function dpsControls(document, report, formValues, showDummy = false, {skillRows
     const dpsRow=report.fullDps.rows.find(row=>row.rowIndex===r.rowIndex);
     const minionMaximum=dpsRow?.minionMaximum;
     const sharedCommand=report.fullDps.observedCommandRow===r.rowIndex;
-    const fields=seasonDpsSkillFieldKeys(entry,r.id,build).flatMap(key=>{
+    const demolisher=displayedCharge(report,r.rowIndex);
+    const fields=seasonDpsSkillFieldKeys(entry,r.id,build,demolisher).flatMap(key=>{
       const def=seasonDpsSkillFieldDefinition(r.id,key,r.terraChargeMaximum);
       return def?[field(`${r.rowIndex}:${key}`,def,input?.skills?.[r.rowIndex]?.[key],
-        {minionMaximum,sharedCommand,demolisher:dpsRow?.demolisher,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})]:[];
+        {minionMaximum,sharedCommand,demolisher,fixedValue:key==='reapingOverlap'&&dpsRow?.reapingOverlapFixed?'100% 자동':undefined})]:[];
     }).join('');
     const limitations=entry?.mechanics?.filter(m=>m.limitation)??[];
     if(skillRows&&!fields&&!limitations.length)return '';
@@ -526,7 +569,7 @@ function dpsControls(document, report, formValues, showDummy = false, {skillRows
           : `<input type="number" ${attributes} min="${d.min}" max="${d.max}" step="${d.integer ? 1 : "any"}" value="${escape(value)}" />`;
         return `<label>${escape(d.label)}${control}</label>`;
       }).join("")}</fieldset>` : ""}
-    ${report.coupledSkills.rows.some(r => getSeasonSelectionRecord('skills', r.id)?.tags?.includes('Attack')) ? weaponSummary(build) : ''}
+    ${report.coupledSkills.rows.some(r => getSeasonSelectionRecord('skills', r.id)?.tags?.includes('Attack')) ? combatWeapons(build) : ''}
     ${skillInputs}
     <details data-role="combat-input-help"><summary>전투 입력 기준</summary><p>적 한 명을 기준으로 입력하세요. 적 저항은 상한 적용 후의 값을 입력하면 관통과 저항 감소가 계산에 반영됩니다. 쓰이지 않는 대미지 유형의 저항은 비워둘 수 있습니다. 시전 시간 배분 합계는 100% 이하이며, 비어 있는 값을 0으로 계산하지 않습니다.</p>
     <p>적중률과 시전 시간 배분은 자원 소모·이동을 고려한 입력입니다. 복합 계산은 첫 매직 버스트 충전도 포함합니다. ${seasonWeaponProfile(build).enabled ? '무기 수치는 선택한 장비에서 자동 반영합니다.' : '무기 대미지는 무기 자체 수치로 입력하세요.'} 추가 번개는 스킬 계수 적용 전 수치입니다. 점화와 기본 마취 확률은 주력 스킬에 적용하며, 마취된 대상의 추가 중첩은 각 번개 적중에서 계산합니다.</p></details>

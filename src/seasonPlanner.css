@@ -49,8 +49,14 @@
 .season-native [data-role="season-dps-input"] > fieldset > label {display:grid;grid-template-columns:minmax(0,1fr) 110px;align-items:center;gap:10px;margin:0;overflow-wrap:anywhere}
 .season-native [data-role="season-dps-input"] > fieldset > label > input,.season-native [data-role="season-dps-input"] > fieldset > label > select {width:100%;min-width:0}
 .season-native [data-role="season-dps-input"] > fieldset > label:has(> select:is(
-  [data-key$=":leapDistance"],[data-key$=":leapMode"],[data-key$=":chargeMode"],[data-key$=":spikeWaves"]
+  [data-key$=":leapDistance"],[data-key$=":leapMode"],[data-key$=":chargeMode"],[data-key$=":spikeWaves"],
+  [data-key$=":chargeHand"],[data-key$=":leapTarget"],[data-key$=":demolishCharge"]
 )) {grid-template-columns:minmax(0,1fr);align-content:start;gap:4px}
+.season-native .frost-contacts {display:grid;gap:6px;min-width:0;align-content:start;grid-column:1/-1}
+.season-native .frost-contacts>div {display:flex;flex-wrap:wrap;gap:5px}
+.season-native .frost-contacts button {min-width:36px;min-height:36px;padding:4px 10px}
+.season-native .frost-contacts button[aria-pressed=true] {background:#234658;color:#fff1bd;border-color:#e2be6c;opacity:1}
+.season-native .frost-contacts small,.season-native [data-charge-hint] {line-height:1.5;word-break:keep-all;overflow-wrap:anywhere;color:#bdccd5}
 .season-native [data-role="season-dps-input"] > fieldset > details {grid-column:1/-1;margin:0}
 .season-native [data-role="season-dps-input"] > fieldset > label:has([data-season-edit="dummy-level"]) {grid-column:1/-1;grid-template-columns:1fr}
 @media(max-width:520px){

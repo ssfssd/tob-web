@@ -8,6 +8,7 @@ import { SS14_EXTENSION_NATIVE } from './data/ss14ExtensionNative.generated.js';
 import { attackCycle } from './seasonAttackCycles.js';
 import { cardHelp } from './seasonLinkedHelp.js';
 import { chargeRecovery,chargeFields,chargeModeField,chargeSkill,regularCharge,comboCycle,groupDamage,linkedContactWeight,resolveChannelGroup,resolveImpactGroup } from './seasonImpactGroups.js';
+import {usesNaturalCharge,leapTarget} from './seasonDemolisher.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
 import { usesMeasuredLeap } from './seasonLeapAttack.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
@@ -354,7 +355,7 @@ function stationaryAttack(card,entry){
     &&!card.tags.some(t=>['Mobility','Channeled','Channel','Sentry','Combo'].includes(t))
     &&!entry?.mechanics?.some(m=>['observed-strikes','groundshaker-fissure'].includes(m.kind));
 }
-export function seasonDpsSkillFieldKeys(entry, id, build) {
+export function seasonDpsSkillFieldKeys(entry, id, build, demolisher) {
   if(entry?.mechanics?.some(m=>m.utility==='thunderlight'))return ['thunderArea'];
   const slots = build?.skills?.active;
   const index = entry?.rowIndex ?? slots?.findIndex(s => s?.skillId === id);
@@ -450,11 +451,21 @@ export function seasonDpsSkillFieldKeys(entry, id, build) {
   if(card?.sourceRecordKey==='Leap_Attack'&&leap>=0){
     const timing=usesMeasuredLeap(current)?'leapRate':'leapDistance';
     keys.splice(leap,1,...(current?.leapRate!==undefined||current?.leapMode!==undefined?['leapMode']:[]),timing);
-    if(current?.chargeMode===1)keys.push('leapGain','leapBuffHits');
   }
   if(chargeSkill(SS14_CARDS_EN.records[id])&&!timedFissure(build)){
-    keys.push('chargeMode');
-    if(current?.chargeMode===1)return [...new Set(keys)].filter(k=>!chargeFields.includes(k));
+    const key=card.sourceRecordKey;
+    const frost=key==='Frost_Impact';
+    const natural=usesNaturalCharge(key,current);
+    if(frost||key==='Leap_Attack'){
+      const first=keys.findIndex(k=>['spikeWaves','demolishCharge','leapStacks'].includes(k));
+      keys.splice(first<0?keys.length:first,0,'chargeMode');
+      if(natural&&key==='Leap_Attack'){
+        keys.push('leapTarget');
+        if(leapTarget(current)===3)keys.push('leapGain','leapBuffHits');
+      }
+      if(natural&&frost&&demolisher?.needsHand)keys.push('chargeHand');
+    }else keys.push('chargeMode');
+    if(natural)return [...new Set(keys)].filter(k=>!chargeFields.includes(k));
   }
   if((id==='skills-tlidb-com-cn-corrosion-focus'&&current?.orbContacts>1&&current.wiltStacks>0)
     ||(id==='skills-tlidb-com-cn-hammer-of-ash'&&current?.hammerHits+current?.hammerShots+current?.hammerExplosions>1
@@ -1185,10 +1196,11 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     for(const m of entry?.mechanics??[])if(['observed-strikes','strike-bonus','blade-overlap','strike-route'].includes(m.kind)
       &&!(m.field==='glacialSpikes'&&iceStorm)
       &&!(m.field==='leapRate'&&!usesMeasuredLeap(b))
-      &&!(b?.chargeMode===1&&chargeSkill(record)&&chargeFields.includes(m.field))
+      &&!(chargeSkill(record)&&usesNaturalCharge(record.sourceRecordKey,b)&&chargeFields.includes(m.field))
+      &&!(m.field==='spikeWaves'&&record?.sourceRecordKey==='Frost_Impact')
       &&!(m.field==='slashShare'&&linkedMechanics.some(link=>['force-steep','no-steep'].includes(link.kind)))
       &&!validValue(SEASON_DPS_SKILL_FIELDS[m.field],b?.[m.field]))reasons.push(SEASON_DPS_SKILL_FIELDS[m.field].label+' 미입력');
-    if(strikes?.field==='leapRate'&&b?.chargeMode===1){
+    if(strikes?.field==='leapRate'&&usesNaturalCharge('Leap_Attack',b)&&leapTarget(b)===3){
       for(const k of ['leapGain','leapBuffHits'])if(!validValue(SEASON_DPS_SKILL_FIELDS[k],b[k]))
         reasons.push(SEASON_DPS_SKILL_FIELDS[k].label+' 미입력');
     }
@@ -1576,7 +1588,6 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       }
     }
     const weaponShareValue = (field,share) => weaponHands[0][field]*share+weaponHands[1][field]*(1-share);
-    const ordinaryHit = waxWeaponShares ? weaponShareValue('landedHit',waxWeaponShares.normal) * hitChance/100 : hit;
     const burstHit = waxWeaponShares ? weaponShareValue('landedHit',waxWeaponShares.burst) * hitChance/100 : hit;
     const waxBurstMultiplier = 1+(waxAndWane?.burstBonus??0)/100;
     if(linkedMechanics.some(m=>m.kind==='bomb-burst'&&m.value)){
@@ -1594,17 +1605,16 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     let targetRate=channelHits?.targetRate??ordinaryRate*(sequence?.damageWeight??1);
     const recovery=chargeRecovery(effects);
     const charge=direct.leapCharge??regularCharge(record,b,ordinaryRate,recovery,linkedMechanics,reasons);
-    // An aggregate recharge rate cannot identify which alternating hits were
-    // charged. The exact per-hand outcome is irrelevant for equal hits.
-    if(weaponHands&&charge?.automatic&&charge.share>0&&charge.share<1
-      &&Math.abs(weaponHands[0].landedHit-weaponHands[1].landedHit)>1e-8){
-      const extra=linkedMechanics.find(m=>m.kind==='spike-waves')?.value??0;
-      const changesWaves=record.sourceRecordKey==='Frost_Impact'
-        &&b.spikeWaves>(linkedMechanics.some(m=>m.kind==='flat-waves')?1+extra:1);
-      const changesBuff=record.sourceRecordKey==='Leap_Attack'&&b.leapGain>0&&b.leapBuffHits>0
-        &&b.leapBuffHits*charge.share<1-1e-8;
-      if(changesWaves||changesBuff)
-        reasons.push('쌍수의 무기별 충전 적용 순서가 필요합니다. 파괴 에너지 사용을 입력한 소모·적중값으로 바꾸세요.');
+    if(charge&&['Frost_Impact','Leap_Attack'].includes(record.sourceRecordKey)){
+      const jumping=record.sourceRecordKey==='Leap_Attack';
+      charge.handMode=!weaponHands?'single':jumping?'both':'alternate';
+      if(jumping){
+        charge.contactsPerSecond=ordinaryRate;
+        charge.landedPerSecond=ordinaryRate*hitChance/100;
+      }else if(weaponHands){
+        charge.handsDiffer=weaponHands[0].landedHit!==weaponHands[1].landedHit
+          || JSON.stringify(basis.weaponHands[0].pools)!==JSON.stringify(basis.weaponHands[1].pools);
+      }
     }
     if(strikes){
       if(combat||automaticCycle||core||burstRate>0||heroRate>0||observedHits||heroMechanics.some(m=>m.kind==='nether-core-trigger'))
@@ -1809,7 +1819,14 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       targetRate*=1+(medium.manual??0)/100;
     }
     const triggeredDps=medium?hit*medium.value*(1+medium.bonus/100)*(medium.burst?(1+maxBurst)*burstHitMore:1):0;
+    const mainWeight=charge?.mainWeight??waxWeaponShares?.normal;
+    const ordinaryHit=mainWeight===undefined?hit:weaponShareValue('landedHit',mainWeight)*hitChance/100;
     const manualDps = ordinaryHit * shotgun.multiplier * targetRate;
+    if(charge?.handMode&&weaponHands&&Number.isFinite(manualDps)&&!reasons.length){
+      const main=mainWeight??.5;
+      charge.manualDpsByHand=weaponHands.map(hand=>hand.landedHit*(hand.slotIndex===0?main:1-main)
+        *hitChance/100*shotgun.multiplier*targetRate);
+    }
     // The activating manual cast also receives Spell Burst-only damage.
     const burstDps = burstHit * shotgun.multiplier * burstRate * burstHitMore * waxBurstMultiplier;
     // Violent Blast triggers once per original crit against this target. The
@@ -2021,7 +2038,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     // Hammer's targetRate includes the 215% hit-only bonus and shotgun
     // weights. Exactly one contact per cast gives one application roll.
     const singleHammer=strikes?.field==='hammerHits'&&b?.hammerHits+b?.hammerShots+b?.hammerExplosions===1;
-    const statusRate=singleHammer?ordinaryRate:targetRate;
+    const statusRate=charge?.contactsPerSecond??(singleHammer?ordinaryRate:targetRate);
     const statuses=b&&!blockedAtSupport?statusDamageList({key:record?.sourceRecordKey,b,links:linkedMechanics,combat,timed,effects,igniteSpeed,
       irregular:!!(burstRate||repeatDps||heroRate||sequence||strikes&&!singleHammer||observedHits||shotgun.hits>1||statusRate!==manualRate),
       focuses:heroMechanics.filter(m=>m.kind==='focus-ailment'),
@@ -2069,7 +2086,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
           : [meanHit(typedPools,offense?.values)*criticalMultiplier*attributeAndTaken];
         const equalHandValue=landed.reduce((sum,value)=>sum+value,0)/landed.length;
         if(combat||sampledProjectile)landedByType[type]=equalHandValue;
-        const normal=waxWeaponShares?landed[0]*waxWeaponShares.normal+landed[1]*(1-waxWeaponShares.normal):equalHandValue;
+        const normal=mainWeight===undefined?equalHandValue:landed[0]*mainWeight+landed[1]*(1-mainWeight);
         const bursting=waxWeaponShares?landed[0]*waxWeaponShares.burst+landed[1]*(1-waxWeaponShares.burst):equalHandValue;
         // Nether's fixed-rate activations and returns reuse this skill's resolved hit.
         const typedDps=(normal*targetRate+bursting*burstRate*burstHitMore*waxBurstMultiplier)*shotgun.multiplier*hitChance/100
@@ -2084,7 +2101,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const observedDecay=b?.settledPerHit>0||linkedMechanics.some(m=>m.kind==='deterioration-count'&&m.value>0);
     const prismChance=observedDecay&&prismDecay?.addToSettled===0?0:decayChance;
     const settled=b&&!reasons.length?settledDamage({key:record?.sourceRecordKey,b,links:linkedMechanics,effects,prismChance,
-      erosionHits:erosionHitDps,rate:targetRate,finisherRate:combo?ordinaryRate/3:0,combat,timed,reasons,profane}):null;
+      erosionHits:erosionHitDps,rate:charge?.contactsPerSecond??targetRate,finisherRate:combo?ordinaryRate/3:0,combat,timed,reasons,profane}):null;
     const settledDps=settled?.dps??0;
     if(settledDps)addTypedDamage('true',settledDps);
     if(!finite(settledDps)||settledDps<0)reasons.push('악화 중첩과 정산 대미지를 확인하세요.');
@@ -2126,7 +2143,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       ...(charge&&{demolisher:charge}),
       ...(customCycle&&sequence&&{attackCycle:sequence}),
       ...(channelHits&&{channelHits}),
-      ...(strikes&&{observedStrikes:{field:strikes.field,targetRate}}),
+      ...(strikes&&{observedStrikes:{field:strikes.field,targetRate:charge?.contactsPerSecond??targetRate,
+        ...(charge?.contactsPerSecond!==undefined&&{damageEquivalentRate:targetRate})}}),
       ...(medium&&{activation:{rate:medium.value,bonus:medium.bonus,dps:reasons.length?null:round(triggeredDps)}}),
       ...(sequence&&{sequence}),
       ...(!reasons.length && pools.length && !weaponHands && { hitBreakdown:{

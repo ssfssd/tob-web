@@ -1,4 +1,5 @@
 import { SEASON_DPS_SKILL_FIELDS,seasonDpsSkillFieldKeys } from './seasonDps.js';
+import {displayedCharge} from './seasonDemolisher.js';
 import { renderSeasonDpsField } from './seasonWorkspaceView.js';
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
 import { prismLabels } from './seasonPrismEffects.js';
@@ -69,12 +70,13 @@ function prismInputs(s,effect){
   const build=s.document.targetBuild,report=s.report,dps=report.fullDps;
   const fields=[],summary=[];
   let inactive=true;
-  for(const {id,rowIndex:index,damageByType,pools,fissure,demolisher} of dps?.rows??[]){
+  for(const {id,rowIndex:index,damageByType,pools,fissure} of dps?.rows??[]){
+    const demolisher=displayedCharge(report,index);
     const card=SS14_CARDS_EN.records[id];
     if(!card)continue;
     const b=build.ss14Inputs.dps?.skills?.[index]??{};
     const entry=report.components.find(c=>c.id===id&&c.category==='skills')?.calculations?.find(e=>e.rowIndex===index);
-    const keys=seasonDpsSkillFieldKeys(entry,id,build);
+    const keys=seasonDpsSkillFieldKeys(entry,id,build,demolisher);
     const slot=(index+1)+'번 칸';
     const add=(key,label)=>{
       if(!keys.includes(key))return;
@@ -99,7 +101,7 @@ function prismInputs(s,effect){
       case 'demolisher_charge_recovery_speed': {
         if(!tags.includes('Demolisher'))continue;
         add('chargeMode');
-        for(const key of ['leapMode','leapDistance','leapRate','leapStacks','leapGain','leapBuffHits','spikeWaves'])add(key);
+        for(const key of ['chargeHand','leapMode','leapDistance','leapRate','leapTarget','leapStacks','leapGain','leapBuffHits','demolishCharge','spikeWaves'])add(key);
         const interval=fissure?.interval??demolisher?.interval;
         if(Number.isFinite(interval))summary.push(interval.toFixed(2)+'초 간격');
         break;

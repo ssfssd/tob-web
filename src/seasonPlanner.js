@@ -29,7 +29,8 @@ import { createItemWorkshop, editItemWorkshop, finishedWorkshopItem, openGearWor
 import { itemGearKind } from './seasonItemCraft.js';
 import { activeSkillExtension, nativeElixirOptions, nativeModuleForItem } from './seasonNativeExtensions.js';
 import { compareSeasonDamageBreakdown, compareSeasonResourceCosts, compareSeasonSkillLevels, compareSavedGear, previewSlotEdit } from './seasonGearPicker.js';
-import { leapRateHint, observedManaInputState } from './seasonWorkspaceView.js';
+import { chargeHint, leapRateHint, observedManaInputState, renderSeasonDpsField } from './seasonWorkspaceView.js';
+import {displayedCharge} from './seasonDemolisher.js';
 import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { createDefaultBuild, normalizeBuild } from './engine.js';
@@ -2062,8 +2063,22 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           // A numeric edit (e.g. weapon speed) keeps the input mounted.
           // Refresh the derived speed next to the distance selector too.
           for(const note of root.querySelectorAll('[data-leap-rate]')){
-            const row=state.report.fullDps.rows.find(r=>r.rowIndex===Number(note.dataset.leapRate));
-            note.textContent=leapRateHint(row?.demolisher?.cadence);
+            note.textContent=leapRateHint(displayedCharge(state.report,Number(note.dataset.leapRate))?.cadence);
+          }
+          for(const note of root.querySelectorAll('[data-charge-hint]')){
+            const index=Number(note.dataset.chargeHint);
+            const charge=displayedCharge(state.report,index);
+            note.textContent=chargeHint(charge);
+            // Changing cast share can switch between odd and even cycles.
+            // Keep all other inputs mounted until the pending click finishes.
+            const anchor=note.parentElement,key=index+':chargeHand';
+            const hand=anchor.parentElement.querySelector('select[data-key="'+key+'"]');
+            if(!charge?.needsHand)hand?.parentElement.remove();
+            else if(!hand){
+              const next=note.ownerDocument.createElement('div');
+              setPlannerHtml(next,renderSeasonDpsField(key,SEASON_DPS_SKILL_FIELDS.chargeHand,charge.firstHand,note.dataset.prefix));
+              anchor.after(next.firstElementChild);
+            }
           }
           if(committed.kind==='hero-level'){
             const path=root.querySelector('.hunter-path');
@@ -2704,6 +2719,17 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           api.edit({kind:action});
           state.notice = action==='clear-effect-conditions'?'효과 조건을 자동으로 복원했습니다.':'수동 전투 조건을 초기화했습니다.';
           state.focusRole = 'training-dummy-picker';
+          return;
+        }
+        if(action==='spike-contact'){
+          api.flush();
+          const index=Number(d.index),wave=Number(d.wave);
+          const active=state.overlay?.type==='board'?state.overlay:state;
+          const c=displayedCharge(active.report,index);
+          if(!c?.waveLimit||!Number.isInteger(wave)||wave<0||wave>c.waveLimit)return;
+          const all=2**c.waveLimit-1;
+          const mask=wave?((c.mask||all)&all)^(1<<(wave-1)):all;
+          if(mask)api.edit({kind:'dps-input',key:index+':spikeMask',value:mask===all?0:mask});
           return;
         }
         if(action==='clear-skill-conditions'){
