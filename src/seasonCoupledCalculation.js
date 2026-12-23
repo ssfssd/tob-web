@@ -1,5 +1,6 @@
 import { prismValue } from './seasonPrismEffects.js';
 import {chargeRecovery,regularCharge} from './seasonImpactGroups.js';
+import {chargeEquipment} from './seasonChargeGear.js';
 import {leapTimingProfile} from './seasonLeapAttack.js';
 import {leapContactStacks} from './seasonDemolisher.js';
 import { findItemById } from "./catalog.js";
@@ -164,7 +165,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         }
         effects.push({ ...effect, ...conversion, operation: 'set', optionalConversionSource: true,
           effectSource: { path: `gear.slots.${entry.slotIndex}`, itemId: entry.itemId, sourceText: effect.sourceText, stat: effect.stat } });
-      } else if (outsideScope.has(effect.stat)||isObservedTerraGearEffect(effect)) {
+      } else if (outsideScope.has(effect.stat)||isObservedTerraGearEffect(effect)||entry.chargeGear&&effect.stat==='skill_area') {
         omitted.push({ slotIndex: entry.slotIndex, stat: effect.stat, sourceText: effect.sourceText, reason: "outside-direct-damage-scope" });
       } else if (damageStats[effect.stat] && effect.roll && !Number.isFinite(effect.value)) {
         blockers.push(`장비 옵션 수치를 입력하세요: ${effect.sourceText ?? effect.stat}`);
@@ -264,6 +265,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
     let evaluation = null;
     let swampProjectile;
     let leapCharge;
+    let joinedForce;
     let weaponHands = null;
     const addedDamageSources=[];
     let moonStrike = null;
@@ -391,7 +393,8 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       } })), ...applicable, ...supportEffects.filter(e=>!(e.stat==='supported-skill-ailment-damage'
         &&['supports-tlidb-com-cn-steamroll','supports-tlidb-com-cn-precision-strike','supports-tlidb-com-cn-enhanced-ailment'].includes(e.effectSource?.itemId)))
         .map(e=>e.perWiltingBeam ? {...e,value:e.value*beamCount} : e)];
-      const context = seasonDamageContext(build, entry.rowIndex, row.id);
+      const context = seasonDamageContext(build, entry.rowIndex, row.id,componentProjection);
+      joinedForce=context.joinedForce;
       const binding=build.ss14Inputs?.dps?.skills?.[entry.rowIndex];
       const leapBuff=parsed.mechanics.find(m=>m.field==='leapRate')?.leapBuff;
       const leapEffects=leapBuff&&binding
@@ -444,13 +447,13 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
         // Weight the additive damage once using the final, capped attack rate.
         // A second hit evaluation is needed only if a buff actually contributes.
         const {rate,leap}=evaluation.cadence;
-        leapCharge=regularCharge(record,binding,rate*binding.useShare/100,chargeRecovery(leapEffects),linkedMechanics,reasons);
+        leapCharge=regularCharge(record,binding,rate*binding.useShare/100,chargeRecovery(leapEffects),linkedMechanics,reasons,rate,chargeEquipment(gear));
         leapCharge.cadence={...leap,rate};
         const stacks=leapContactStacks(leapCharge,binding,rate*binding.useShare/100,reasons);
         leapCharge.averageStacks=stacks;
         if(stacks>0&&stacks<=20+1e-8){
           const {sourceText,value}=leapBuff;
-          evaluatedEffects.push({stat:'skill-damage',operation:'add',unit:'percent',value:value*stacks,sourceText,
+          evaluatedEffects.push({stat:'skill-damage',operation:'add',unit:'percent',value:value*(leapCharge.weightedStacks??stacks),sourceText,
             effectSource:{path:'skills.rows.'+entry.rowIndex,itemId:row.id,sourceText,stat:'skill-damage'}});
           evaluation=evaluate(context.weaponDamage);
         }
@@ -533,6 +536,7 @@ export function calculateSeasonCoupledSkills(components, skills, componentProjec
       ...(leapCharge&&{leapCharge}),
       addedDamageSources: supported ? addedDamageSources : [],
       offenseBasis: supported ? { hitDps: alternatingHitDps??evaluation.hit.dps, dotDps: evaluation.dot.dps, weaponHands, moonStrike,
+        ...(joinedForce&&{joinedForce}),
         cadence:evaluation.cadence,
         cadenceTrace:evaluation.applied.filter(effect=>effect.stage==='cadence'||effect.stage==='cooldown')
           .map(effect=>({...effect,effectSource:evaluatedEffects[effect.inputIndex]?.effectSource??null})),

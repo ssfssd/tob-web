@@ -877,6 +877,23 @@ function renderSkillNumbedContribution(dps,row) {
     +'<p>스킬 DPS에 이미 반영된 수치입니다.</p>','selected-skill-numbed');
 }
 
+function chargeHistory(c){
+  const t=c.timeline;
+  if(!t)return '';
+  const gainStatus={extra:'추가 충전',frozen:'동결로 충전',full:'이미 가득 참',cooldown:'동결 회복 대기 중',
+    sentry:'보초병으로 충전',sentryCooldown:'진형 파괴 대기 중'};
+  const items=t.attacks.slice(0,100).map((cast,i)=>{
+    const weapon=c.handMode==='alternate'&&c.firstHand!==null?((c.firstHand+i)%2?'서브 ':'메인 '):'';
+    const detail=cast.contacts!==undefined?'웨이브 '+cast.contacts+'회'
+      :cast.stacks!==undefined?cast.stacks+'중첩 적용':c.cadence&&cast.time+c.cadence.airborne>=t.seconds?'구간 밖 착지':'';
+    return {time:cast.time,description:weapon+(cast.charged?'충전 소모':'일반 공격'),detail,index:cast.index};
+  });
+  for(const e of t.gains)items.push({time:e.time,description:gainStatus[e.status],index:e.index});
+  items.sort((a,b)=>a.index-b.index);
+  const lines=items.slice(0,100).map(e=>[Number(e.time.toFixed(3))+'초',e.description,e.detail]);
+  return calcGroup('공격·충전 기록',t.attacks.length+t.gains.length>100?'처음 100건':'',calcRows(lines),'charge-history');
+}
+
 function renderDemolisher(row){
   const c=row?.demolisher;
   if(!row?.supported||!c?.handMode||!Number.isFinite(c.landedPerSecond))return '';
@@ -887,10 +904,27 @@ function renderDemolisher(row){
       rows.push(['충전 공격 무기',c.firstHand===null?'메인·서브 교대':c.firstHand?'서브':'메인']);
   }
   if(c.handMode==='both')rows.push(['쌍수 동시 공격','한 번 착지 · 무기당 50%']);
+  if(c.timeline){
+    const t=c.timeline;
+    rows.push(['계산 구간',t.seconds+'초 · '+(t.start?'충전 상태로 시작':'빈 상태로 시작')],
+      ['공격 횟수',t.attacks.length+'회'],['충전 소모',t.spent+'회'],['자연 회복',t.natural+'회']);
+    if(t.frozen)rows.push(['동결로 회복',t.frozen+'회']);
+    if(t.sentry)rows.push(['진형 파괴로 회복',t.sentry+'회']);
+    if(t.sentryCooldown)rows.push(['진형 파괴 0.25초 제한으로 제외',t.sentryCooldown+'회']);
+    if(t.extra)rows.push(['추가 충전',t.extra+'회']);
+    if(t.full)rows.push(['이미 가득 차서 제외',t.full+'회']);
+    if(t.cooldown)rows.push(['동결 회복 3초 제한으로 제외',t.cooldown+'회']);
+  }
+  if(c.targets>1)rows.push(['적중 대상',c.targets+'마리 · '+(c.damageTargets>1?'합산':'주 대상만 계산')]);
+  if(c.spentMore)rows.push(['파괴 전투화 · 충전 소모 공격만','+'+c.spentMore+'%']);
+  if(c.nearMore)rows.push(['진형 파괴 · 보초병 근처의 적','+'+c.nearMore+'%']);
   if(c.manualDpsByHand)rows.push(['메인 무기 일반 시전 DPS',number(c.manualDpsByHand[0])],
     ['서브 무기 일반 시전 DPS',number(c.manualDpsByHand[1])]);
   if(c.cadence){
-    if(Number.isFinite(c.buffHits))rows.push(['충전 후 2초 내 중첩이 적용되는 점프',c.buffHits+'회']);
+    if(c.refreshes)rows.push(['중첩을 유지한 채 2초 갱신',c.refreshes+'회']);
+    if(c.continuous)rows.push(['연속 충전','첫 중첩 구간 이후 최대 20중첩 유지']);
+    if(c.targets>1)rows.push(['착지 후 획득',c.gainPerHit+'중첩 · 최대 20']);
+    if(Number.isFinite(c.buffHits))rows.push([c.timeline?'중첩을 적용한 착지':'충전 후 2초 내 중첩이 적용되는 점프',c.buffHits+'회']);
     if(Number.isFinite(c.averageStacks))rows.push(['모든 점프의 평균 중첩',number(c.averageStacks)]);
   }else{
     rows.push(['적중 웨이브',c.chargedContacts+' / '+c.waveLimit+'회']);
@@ -899,7 +933,7 @@ function renderDemolisher(row){
   }
   rows.push(['적중률 반영 전',number(c.contactsPerSecond)+'회/초']);
   if(c.landedPerSecond>0)rows.push(['적중당 평균 대미지',number(row.values.manualDps/c.landedPerSecond)]);
-  return calcGroup('파괴 에너지와 적중',number(c.landedPerSecond)+'회/초',calcRows(rows),'selected-skill-charge');
+  return calcGroup('파괴 에너지와 적중',number(c.landedPerSecond)+'회/초',calcRows(rows)+chargeHistory(c),'selected-skill-charge');
 }
 
 function renderSkillCadence(cadence,trace, rates, weaponHands) {
@@ -1124,13 +1158,20 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   const useRate=assumed?displayRow?.useRate:direct?.offenseBasis?.rate;
   const criticalChance=critical?.effectiveCriticalChance;
   const summary=displayRow?.supported?[
+    ...(displayRow.joinedForce?[['협력','메인 무기만 공격 · 서브 무기 대미지의 '+displayRow.joinedForce.percent+'% 추가',
+      displayRow.joinedForce.sources.map(group=>group==='talents'?'재능':'신격 석판').join(' + ')]]:[]),
+    ...(displayRow.demolisher?.damageTargets>1?[['적중 대미지 계산 범위',displayRow.demolisher.damageTargets+'마리 합산']]:[]),
     ...(!averaged&&Number.isFinite(v.averageLandedHit)?[[displayRow.moonStrike?.waxWeaponShares?'기본 교대 적중 평균'
       :displayRow.demolisher?.waveLimit>1?'증폭 전 1타 평균':'1회 평균 명중',number(v.averageLandedHit)]]:[]),
-    ...(useRate>0?[[averaged?'시작 시 사용 속도':'사용 속도',number(useRate)+'/초']]:[]),
+    ...(displayRow.demolisher?.timeline?[['구간 내 공격 속도',number(displayRow.demolisher.timeline.rate)+'/초']]
+      :useRate>0?[[averaged?'시작 시 사용 속도':'사용 속도',number(useRate)+'/초']]:[]),
     ...(Number.isFinite(criticalChance)&&Number.isFinite(v.averageLandedHit)?[[averaged?'시작 시 크리티컬 확률':'크리티컬 확률',number(criticalChance)+'%']]:[]),
   ]:[];
   let steps='';
   const both=displayRow?.demolisher?.handMode==='both';
+  if(displayRow?.joinedForce)steps+=calcGroup('협력 · 서브 무기에서 더한 대미지','전환 전',
+    calcRows(Object.entries(displayRow.joinedForce.transferred).filter(([,v])=>v.max>0)
+      .map(([type,v])=>[damageTypes[type],number(v.min)+' – '+number(v.max)])),'joined-weapon-damage');
   if (displayRow?.weaponHands) steps+=calcGroup(both?'쌍수 동시 공격':'쌍수 교대 공격',both?'무기당 50%':'',displayRow.weaponHands.map(hand=>{
     const label=hand.slotIndex===0?'메인 무기':'서브 무기';
     return calcRows([[`${label} 적중당 평균 대미지`,number(hand.landedHit)],

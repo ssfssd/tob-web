@@ -9,6 +9,8 @@ import { attackCycle } from './seasonAttackCycles.js';
 import { cardHelp } from './seasonLinkedHelp.js';
 import { chargeRecovery,chargeFields,chargeModeField,chargeSkill,regularCharge,comboCycle,groupDamage,linkedContactWeight,resolveChannelGroup,resolveImpactGroup } from './seasonImpactGroups.js';
 import {usesNaturalCharge,leapTarget} from './seasonDemolisher.js';
+import {chargeEquipment} from './seasonChargeGear.js';
+import {observedTimeList,chargeEventFields,timedDemolisher} from './seasonChargeTimeline.js';
 import { observedStrikeFields } from './seasonObservedStrikes.js';
 import { usesMeasuredLeap } from './seasonLeapAttack.js';
 import { SS14_THEA_COMBAT } from './data/ss14TheaCombat.generated.js';
@@ -187,6 +189,7 @@ export const SEASON_DPS_SKILL_FIELDS = {
   chainActive: { label: "계산 대상에 노예의 사슬 적용", min: 0, max: 1, integer: true, choices: [[0, "미적용"], [1, "적용"]] },
   extraHits: { label: "대지 이동으로 실제 적중한 추가 폭발 (초당)", min: 0, max: 1000 },
   chargeMode:chargeModeField,
+  ...chargeEventFields,
   shadowNumbedStacks:{...FIXED_NUMBED_FIELD,label:'환영 적중 직전의 마취 중첩'},
   fissureHits: { label: "균열 후속 적중 횟수 (초당)", min: 0, max: 30 },
   fissureTimes: { label: "균열 후속 적중 시각 (초)", times: true },
@@ -336,15 +339,6 @@ export function seasonDotWindowTrim(build, bound) {
   const value=remaining.join(', ')||'없음';
   return dotWindowRanges(value) ? {kind:'dps-input',key,value} : null;
 }
-function observedTimeList(value, allowZero = false) {
-  if (typeof value !== 'string' || value.length > 4096) return null;
-  if (value.trim() === '없음') return [];
-  const entries = value.split(',');
-  if (entries.length > 100 || entries.some(entry => !/^\s*\d+(?:\.\d{1,3})?\s*$/u.test(entry))) return null;
-  const times = entries.map(Number);
-  if (times.some(time => time < 0 || (!allowZero && time === 0) || time >= 3600) || new Set(times).size !== times.length) return null;
-  return times.sort((a,b)=>a-b);
-}
 const timedFissure = build => theaCombatEnabled(build) && build?.ss14Inputs?.theaCycle?.mode === 'automatic';
 const validValue = (field, value) => field && (field.windows ? !!dotWindowRanges(value) : field.times ? !!observedTimeList(value, field.allowZero)
   : typeof value === "number" && finite(value) && value >= field.min && value <= field.max && (!field.integer || Number.isInteger(value)) && (!field.choices || field.choices.some(([v]) => v === value)));
@@ -459,9 +453,25 @@ export function seasonDpsSkillFieldKeys(entry, id, build, demolisher) {
     if(frost||key==='Leap_Attack'){
       const first=keys.findIndex(k=>['spikeWaves','demolishCharge','leapStacks'].includes(k));
       keys.splice(first<0?keys.length:first,0,'chargeMode');
+      if(!natural&&!frost&&demolisher?.spentMore)keys.push('demolishCharge');
+      if(demolisher?.formation)keys.push('sentryNear');
+      if(current?.chargeMode===2){
+        keys.push('chargeSeconds','chargeStart','attackTimes');
+        if(frost)keys.push('freezeTimes');
+        if(demolisher?.formation)keys.push('sentryTimes');
+        keys.push('extraChargeTimes');
+        if(demolisher?.timeline?.simultaneous)keys.push('chargeOrder');
+        if(demolisher?.timeline?.simultaneousGrants)keys.push('grantOrder');
+        if(demolisher?.timeline?.triple)keys.push('tripleOrder');
+      }
       if(natural&&key==='Leap_Attack'){
         keys.push('leapTarget');
+        if(leapTarget(current)===4)keys.push('leapCommon','leapRare','leapBoss','impactScope');
         if(leapTarget(current)===3)keys.push('leapGain','leapBuffHits');
+      }
+      if(frost){
+        keys.push('impactScope');
+        if(current?.impactScope===1)keys.push('spikeTargets');
       }
       if(natural&&frost&&demolisher?.needsHand)keys.push('chargeHand');
     }else keys.push('chargeMode');
@@ -492,6 +502,7 @@ export function validSeasonDpsInputs(inputs) {
       || !object(d.enemy) || !object(d.skills) || !Object.entries(d.enemy).every(([k, v]) => validValue(SEASON_DPS_ENEMY_FIELDS[k], v))) return false;
     for (const [key, b] of Object.entries(d.skills)) {
       if (!/^[0-8]$/u.test(key) || !object(b) || typeof b.itemId !== "string" || !hash(b.sourcePageSha256)
+        || b.chargeMode===2&&!timedDemolisher(SS14_CARDS_EN.records[b.itemId]?.sourceRecordKey)
         || !Object.entries(b).every(([k, v]) => ["itemId", "sourcePageSha256"].includes(k)
           || (k==='observedSkillCostBasis' ? validObservedSkillCostBasis(v)
             : k==='moonBaseManaCostBasis' ? b.itemId===MOON_STRIKE_ID&&Object.hasOwn(b,'moonBaseManaCost')&&finite(v)&&v>=0
@@ -519,6 +530,8 @@ export function editSeasonDpsInput(target, key, value) {
     const index = Number(slot); const skill = index < 5 ? target.skills.active[index] : target.skills.passive[index - 5];
     const record = SS14_CARDS_EN.records[skill?.skillId];
     if (record?.season !== "SS14" || record.status !== "collected-preview") throw new Error("SS14 원문이 연결된 스킬을 먼저 선택하세요.");
+    if(field==='chargeMode'&&value===2&&!timedDemolisher(record.sourceRecordKey))
+      throw new Error('이 스킬은 시각별 충전을 지원하지 않습니다.');
     if (field==='moonBaseManaCost'&&value!==''&&skill.skillId!==MOON_STRIKE_ID) throw new Error('문 스트라이크를 먼저 선택하세요.');
     const old = inputs.dps.skills[slot];
     binding = old?.itemId === skill.skillId && old.sourcePageSha256 === record.sourcePageSha256 ? old
@@ -561,9 +574,10 @@ const double = /^(?:(?:attack|spell)_)?double_damage_chance$/u;
 const body = (rules, name) => rules.pages[`en/${name}`]?.body ?? "";
 
 export function manualResourceBalance(rows, scenarios, skills) {
-  const active=rows.filter(row=>row.id!==FLAME_FOCUS_ID&&row.rowIndex<5&&(skills?.[row.rowIndex]?.useShare!==0||row.channelCost?.times?.length));
+  const shareOf=row=>row.demolisher?.timeline?.useShare??skills?.[row.rowIndex]?.useShare;
+  const active=rows.filter(row=>row.id!==FLAME_FOCUS_ID&&row.rowIndex<5&&(shareOf(row)!==0||row.channelCost?.times?.length));
   if(!active.length)return null;
-  const shareTotal=active.reduce((total,row)=>total+(skills?.[row.rowIndex]?.useShare??0),0);
+  const shareTotal=active.reduce((total,row)=>total+(shareOf(row)??0),0);
   const shareOverflow=shareTotal>100+1e-8;
   const unresolved=active.filter(row=>!finite(row.manualManaPerSecond)||!finite(row.manualLifePerSecond));
   const sum=key=>round(active.reduce((total,row)=>total+row[key],0));
@@ -915,6 +929,7 @@ function coverage(build, report, effects, gearEffects) {
 }
 
 export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {}) {
+  const chargeGear=chargeEquipment(report.components.filter(c=>c.category==='gear').flatMap(c=>c.calculations??[]));
   const combat = theaCombatEnabled(build);
   const combatState = theaState(build)?.events ?? {};
   const input = build.ss14Inputs?.dps;
@@ -1296,7 +1311,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const dotUptime = dotWindows ? (dotWindows.length ? 100 : 0) : b?.dotUptime;
     const dotDisabled = dotUptime === 0;
     for (const key of observedReaping && !hasHit ? ["useShare"] : ["useShare", "hitChance"])
-      if (!validValue(SEASON_DPS_SKILL_FIELDS[key], b?.[key])) reasons.push(`${SEASON_DPS_SKILL_FIELDS[key].label} 미입력`);
+      if (!(key==='useShare'&&b?.chargeMode===2&&b.attackTimes!==undefined&&timedDemolisher(record?.sourceRecordKey))
+        &&!validValue(SEASON_DPS_SKILL_FIELDS[key], b?.[key])) reasons.push(`${SEASON_DPS_SKILL_FIELDS[key].label} 미입력`);
     if (!offense?.supported) reasons.push(...(offense?.blockers ?? ["속성·크리티컬 계산 미지원"]));
     const iceRing = entry?.mechanics?.find(m => m.kind === "ice-ring-on-kill");
     // Observed kills specify landed repeat hits independently of the ordinary hit chance.
@@ -1404,7 +1420,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     const eligibleBurst = !core && !(clockworkHero && direct.rowIndex !== 0) && hasHit && (tags.includes("Spell") || Boolean(waxAndWane))
       && !tags.some(t => ["Summon", "Sentry", "Channeled", "Channel", "Trigger", "Combo"].includes(t)) && !(entry?.values?.cooldown > 0);
     const possibleManualRate = (strikes?.field==='leapRate'?direct.leapCharge?.cadence?.rate:basis?.rate) * (b?.useShare / 100);
-    let manualRate = possibleManualRate;
+    const timedCharge=direct.leapCharge??(b?.chargeMode===2&&record?.sourceRecordKey==='Frost_Impact'
+      ?regularCharge(record,b,possibleManualRate,chargeRecovery(effects),linkedMechanics,reasons,basis?.rate,chargeGear):undefined);
+    let manualRate = timedCharge?.timeline?.rate??possibleManualRate;
     const refreshed=linkedMechanics.find(m=>m.kind==='frigid-rate');
     if(refreshed){
       const castTime=basis?.cadenceTrace?.find(e=>e.stat==='cast-time')?.actionTime;
@@ -1604,13 +1622,13 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(carpet&&!['Blizzard','Inexhaustible_Barrage'].includes(record?.sourceRecordKey))reasons.push('이 스킬의 개별 웨이브 증가 대미지는 미지원입니다.');
     let targetRate=channelHits?.targetRate??ordinaryRate*(sequence?.damageWeight??1);
     const recovery=chargeRecovery(effects);
-    const charge=direct.leapCharge??regularCharge(record,b,ordinaryRate,recovery,linkedMechanics,reasons);
+    const charge=timedCharge??regularCharge(record,b,ordinaryRate,recovery,linkedMechanics,reasons,ordinaryRate,chargeGear);
     if(charge&&['Frost_Impact','Leap_Attack'].includes(record.sourceRecordKey)){
       const jumping=record.sourceRecordKey==='Leap_Attack';
-      charge.handMode=!weaponHands?'single':jumping?'both':'alternate';
+      charge.handMode=basis?.joinedForce?'joined':!weaponHands?'single':jumping?'both':'alternate';
       if(jumping){
-        charge.contactsPerSecond=ordinaryRate;
-        charge.landedPerSecond=ordinaryRate*hitChance/100;
+        charge.contactsPerSecond=(charge.impactsPerSecond??ordinaryRate)*(charge.damageTargets??1);
+        charge.landedPerSecond=charge.contactsPerSecond*hitChance/100;
       }else if(weaponHands){
         charge.handsDiffer=weaponHands[0].landedHit!==weaponHands[1].landedHit
           || JSON.stringify(basis.weaponHands[0].pools)!==JSON.stringify(basis.weaponHands[1].pools);
@@ -2047,6 +2065,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       tags,attribute:offense?.values.attributeMultiplier,localTaken,afflictionMultiplier,profane,
       affliction:input?.enemy?.affliction,resistanceBreakdown,reasons,hitChance,rate:statusRate}):[];
     const status=statuses[0];
+    if(charge?.damageTargets>1&&statuses.length)
+      reasons.push('여러 대상의 상태 이상 중첩은 미지원입니다. 적중 대미지 계산 범위를 주 대상으로 바꾸세요.');
     const statusDps=statuses.reduce((n,r)=>n+r.dps,0);
     const burnSecondary=status?.explosion?5*(report.beforeDefense?1:1-reduction*.6)*b.burnExplosions:0;
     const burnBlastDps=(status?.explosion??0)+burnSecondary;
@@ -2141,6 +2161,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       ...(dotWindows && {dotWindows}),
       ...(fissureResult && {fissure:fissureResult}),
       ...(charge&&{demolisher:charge}),
+      ...(basis?.joinedForce&&{joinedForce:basis.joinedForce}),
       ...(customCycle&&sequence&&{attackCycle:sequence}),
       ...(channelHits&&{channelHits}),
       ...(strikes&&{observedStrikes:{field:strikes.field,targetRate:charge?.contactsPerSecond??targetRate,

@@ -1,4 +1,5 @@
 import { SEASON_DPS_SKILL_FIELDS,seasonDpsSkillFieldKeys } from './seasonDps.js';
+import {chargeEventFields} from './seasonChargeTimeline.js';
 import {displayedCharge} from './seasonDemolisher.js';
 import { renderSeasonDpsField } from './seasonWorkspaceView.js';
 import { SS14_CARDS_EN } from './data/ss14Cards.en.generated.js';
@@ -101,7 +102,7 @@ function prismInputs(s,effect){
       case 'demolisher_charge_recovery_speed': {
         if(!tags.includes('Demolisher'))continue;
         add('chargeMode');
-        for(const key of ['chargeHand','leapMode','leapDistance','leapRate','leapTarget','leapStacks','leapGain','leapBuffHits','demolishCharge','spikeWaves'])add(key);
+        for(const key of keys)if(Object.hasOwn(chargeEventFields,key)||['chargeHand','leapMode','leapDistance','leapRate','leapTarget','leapStacks','leapGain','leapBuffHits','demolishCharge','spikeWaves'].includes(key))add(key);
         const interval=fissure?.interval??demolisher?.interval;
         if(Number.isFinite(interval))summary.push(interval.toFixed(2)+'초 간격');
         break;

@@ -2071,14 +2071,24 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             note.textContent=chargeHint(charge);
             // Changing cast share can switch between odd and even cycles.
             // Keep all other inputs mounted until the pending click finishes.
-            const anchor=note.parentElement,key=index+':chargeHand';
-            const hand=anchor.parentElement.querySelector('select[data-key="'+key+'"]');
-            if(!charge?.needsHand)hand?.parentElement.remove();
-            else if(!hand){
-              const next=note.ownerDocument.createElement('div');
-              setPlannerHtml(next,renderSeasonDpsField(key,SEASON_DPS_SKILL_FIELDS.chargeHand,charge.firstHand,note.dataset.prefix));
-              anchor.after(next.firstElementChild);
-            }
+            const anchor=note.parentElement;
+            const values=state.document.targetBuild.ss14Inputs.dps?.skills?.[index];
+            const toggle=(field,needed,value)=>{
+              const key=index+':'+field;
+              const element=anchor.parentElement.querySelector('select[data-key="'+key+'"]');
+              if(!needed)element?.parentElement.remove();
+              else if(!element){
+                const next=note.ownerDocument.createElement('div');
+                setPlannerHtml(next,renderSeasonDpsField(key,SEASON_DPS_SKILL_FIELDS[field],value,note.dataset.prefix,{demolisher:charge}));
+                anchor.after(next.firstElementChild);
+              }
+            };
+            toggle('chargeHand',charge?.needsHand,charge?.firstHand);
+            toggle('chargeOrder',charge?.timeline?.simultaneous,values?.chargeOrder);
+            toggle('grantOrder',charge?.timeline?.simultaneousGrants,values?.grantOrder);
+            toggle('tripleOrder',charge?.timeline?.triple,values?.tripleOrder);
+            const share=anchor.parentElement.querySelector('input[data-key="'+index+':useShare"]');
+            if(share)share.parentElement.hidden=values?.chargeMode===2&&values.attackTimes!==undefined;
           }
           if(committed.kind==='hero-level'){
             const path=root.querySelector('.hunter-path');

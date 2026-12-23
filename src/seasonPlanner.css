@@ -50,7 +50,13 @@
 .season-native [data-role="season-dps-input"] > fieldset > label > input,.season-native [data-role="season-dps-input"] > fieldset > label > select {width:100%;min-width:0}
 .season-native [data-role="season-dps-input"] > fieldset > label:has(> select:is(
   [data-key$=":leapDistance"],[data-key$=":leapMode"],[data-key$=":chargeMode"],[data-key$=":spikeWaves"],
-  [data-key$=":chargeHand"],[data-key$=":leapTarget"],[data-key$=":demolishCharge"]
+  [data-key$=":chargeHand"],[data-key$=":leapTarget"],[data-key$=":demolishCharge"],
+  [data-key$=":impactScope"],[data-key$=":chargeOrder"],[data-key$=":chargeStart"],[data-key$=":sentryNear"],
+  [data-key$=":grantOrder"],[data-key$=":tripleOrder"]
+)) {grid-template-columns:minmax(0,1fr);align-content:start;gap:4px}
+.season-native label[hidden]:has(>input[data-key$=":useShare"]) {display:none!important}
+.season-native [data-role="season-dps-input"] > fieldset > label:has(>input:is(
+  [data-key$=":attackTimes"],[data-key$=":freezeTimes"],[data-key$=":extraChargeTimes"],[data-key$=":sentryTimes"]
 )) {grid-template-columns:minmax(0,1fr);align-content:start;gap:4px}
 .season-native .frost-contacts {display:grid;gap:6px;min-width:0;align-content:start;grid-column:1/-1}
 .season-native .frost-contacts>div {display:flex;flex-wrap:wrap;gap:5px}

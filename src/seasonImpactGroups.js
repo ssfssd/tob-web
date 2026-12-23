@@ -1,5 +1,6 @@
 import {cardHelp} from './seasonLinkedHelp.js';
 import {castCycle,frostContacts,usesNaturalCharge} from './seasonDemolisher.js';
+import {timedDemolisher,chargeTimeline} from './seasonChargeTimeline.js';
 import {SS14_EXTENSION_RULES} from './data/ss14ExtensionRules.generated.js';
 
 // All counts describe a single target and a single volley. A volley with
@@ -126,8 +127,8 @@ export function resolveChannelGroup({route,phase,links,casts,hitChance,reasons,u
   return {explosions,targetRate,self:{rate:explosions,baseRemoval:self.cost,increasePerStack:self.selfIncrease}};
 }
 
-export const chargeModeField={label:'파괴 에너지 사용',defaultValue:0,min:0,max:1,integer:true,
-  choices:[[0,'입력한 소모·적중값'],[1,'자연 회복 상한까지 소모·적중']]};
+export const chargeModeField={label:'파괴 에너지 사용',defaultValue:0,min:0,max:2,integer:true,
+  choices:[[0,'입력한 소모·적중값'],[1,'자연 회복 상한까지 소모·적중'],[2,'시각별 공격·충전']]};
 export const chargeFields=['leapStacks','fissureHits','demolishCharge','chargedFinish','pummelCharged'];
 export function chargeSkill(record){
   return record?.tags?.includes('Demolisher')&&['Leap_Attack','Groundshaker','Savage_Charge','Charged_Pummel','Hammer_of_Ash','Frost_Impact'].includes(record.sourceRecordKey);
@@ -137,7 +138,7 @@ export function chargeSkill(record){
 // The SS14 cards pin 4 s for Leap Attack and 3 s for the other routes.
 export const chargeRecovery=effects=>effects.reduce((n,e)=>e.stat==='demolisher_charge_recovery_speed'
   &&e.operation==='add_percent'?n+e.value:n,0);
-export function regularCharge(record,b,casts,recovery,links,reasons){
+export function regularCharge(record,b,casts,recovery,links,reasons,maxRate=casts,gear={}){
   if(!chargeSkill(record)||record.sourceRecordKey==='Groundshaker'||!b)return;
   const interval=(record.sourceRecordKey==='Leap_Attack'?4:3)/(1+recovery/100);
   const rate=record.sourceRecordKey==='Savage_Charge'?b.finishRate:record.sourceRecordKey==='Charged_Pummel'?b.pummelRate:casts;
@@ -145,8 +146,14 @@ export function regularCharge(record,b,casts,recovery,links,reasons){
   if(!(interval>0&&Number.isFinite(interval)))reasons.push('파괴 에너지 회복 속도를 확인하세요.');
   const key=record.sourceRecordKey;
   const automatic=usesNaturalCharge(key,b);
-  if(key==='Leap_Attack'||key==='Frost_Impact')
-    return {interval,max,automatic,...(automatic&&castCycle(interval,rate))};
+  if(timedDemolisher(key)){
+    const {spentMore,formation,nearMore}=gear;
+    if(!automatic&&key==='Leap_Attack'&&spentMore&&b.demolishCharge===undefined)
+      reasons.push('파괴 전투화 적용을 위해 파괴 에너지 소모 여부를 선택하세요.');
+    return {interval,max,automatic,...(spentMore&&{spentMore}),...(formation&&{formation,nearMore:b.sentryNear===1?nearMore:0}),
+      ...(b.chargeMode===2?chargeTimeline(key,b,interval,rate,maxRate,reasons,formation)
+      :automatic&&castCycle(interval,rate))};
+  }
   if(automatic&&links.some(m=>m.kind==='demolish-reset'))
     reasons.push('최대 중첩에서 충전을 초기화할 때는 마지막 타격의 실제 소모 여부를 선택하세요.');
   return {interval,max,automatic,...(automatic&&{share:rate>0?max/rate:0})};
@@ -156,7 +163,7 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
   if(!b)return rate;
   const mod=kind=>links.find(m=>m.kind===kind)?.value;
   const shotgun=(n,falloff,more)=>groupDamage(n,falloff,hitChance,reasons,more);
-  if(key==='Leap_Attack')return casts;
+  if(key==='Leap_Attack')return (charge?.contactsPerSecond??casts)*(charge?.spentMultiplier??1)*(1+(charge?.nearMore??0)/100);
   if(key==='Wilt_Spike'){
     const wave=n=>shadowMultiplier*shotgun(n,cardHelp(136).falloff);
     return casts*(1+wave(b.wiltShadows))+(mod('wilt-shadow-rate')??0)*wave(mod('wilt-extra-shadows')??0);
@@ -256,7 +263,7 @@ export function resolveImpactGroup({key,b,rate,casts,links,hitChance,reasons,sec
     }
     return casts*(1+shadowMultiplier*shadowNumbed*shotgun(b.shadowContacts,cardHelp(136).falloff));
   }
-  if(key==='Frost_Impact')return frostContacts({b,casts,charge,links,reasons,hitChance});
+  if(key==='Frost_Impact')return frostContacts({b,casts,charge,links,reasons,hitChance})*(1+(charge?.nearMore??0)/100);
   if(key==='Hammer_of_Ash'){
     if(b.hammerExplosions>3*(1+(mod('hammer-extra')??0))||b.hammerExplosions&&!b.demolishCharge&&!charge?.automatic)
       reasons.push('파괴 충전 소모 여부와 폭발 횟수를 확인하세요.');

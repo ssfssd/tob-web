@@ -73,6 +73,17 @@ Object.assign(stats,{'skill effect duration':'skill_effect_duration','origin of 
 stats['curse effect']='curse_effect';
 const safeKo = (text) => typeof text === "string" && /[가-힣]/u.test(text) && !/\p{Script=Han}/u.test(text) ? text : "한국어 원문 미제공";
 const populated = (x) => x && typeof x === "object" && Object.keys(x).length > 0;
+// 22001200 uses affixes 101070114 and 101080192. A different effect,
+// Conspire, also disables the off hand but changes base damage instead.
+function joinedForce(group,page,record,text,multiplier) {
+  if(multiplier!==1||!['talents','divinity'].includes(group)||page.season!=='SS14'
+    ||!page.sourceSeasonEvidence?.verificationComplete||page.sourceSeasonEvidence.actualSeason!==14
+    ||!/^data-id:22001200:(core|regular)$/u.test(record))return null;
+  const lines='Off-Hand Weapons do not participate in Attacks while Dual Wielding\n'
+    +'Adds 60 % of the damage of the Off-Hand Weapon to the final damage of the Main-Hand Weapon';
+  if(text!==lines&&text!==lines+' (Max Active Divinity: 1)')return null;
+  return {effects:[],blockers:[],mechanics:[{kind:'joined-force',value:60,sourceText:text}]};
+}
 const receipt = (page, key) => page && ({ season: "SS14", sourceUrl: page.sourceUrl,
   sourcePageSha256: page.sourcePageSha256, sourceRecordKey: key, authorityScope: key?.startsWith('installed-modifier:')?'installed-ss14':'preview-site-deployment' });
 
@@ -304,7 +315,8 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
       : nether ? parseNetherTalent(nether,{parseLines:parseSeasonComponentLines,build,path,topology})
       : replacement ? parseRevelation(replacement, { build, multiplier, parseLines: parseSeasonComponentLines,
         options: { path, sourcePageSha256: page.sourcePageSha256, conditions: build.ss14Inputs?.componentConditions, blessingStacks: boundBlessingStacks(build) } })
-      : group === "hero" && parseSeasonHeroMechanics(text, { build, recordKey: record, parseLines: parseSeasonComponentLines })
+      : joinedForce(group,page,record,text,multiplier)
+        || group === "hero" && parseSeasonHeroMechanics(text, { build, recordKey: record, parseLines: parseSeasonComponentLines })
         || parseTheaBlessingSources(text, build, multiplier, parseSeasonComponentLines, { path, sourcePageSha256: page.sourcePageSha256,
           conditions: build.ss14Inputs?.componentConditions, blessingStacks: boundBlessingStacks(build) })
         || parseSeasonComponentLines(text, multiplier, { path, sourcePageSha256: page.sourcePageSha256, conditions: build.ss14Inputs?.componentConditions,
@@ -521,6 +533,15 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
   for (const row of rows.filter((r) => r.group === "divinity" && r.maxActive)) {
     const active = rows.filter((r) => r.group === "divinity" && (row.netherTalentId ? r.netherTalentId===row.netherTalentId : r.itemId === row.itemId)).reduce((sum, r) => sum + r.selectionCount, 0);
     if (active > row.maxActive) { row.effects = []; row.status = "partial"; row.blockers.push({ reason: "신격 옵션의 SS14 원문 활성 개수 상한을 초과했습니다." }); }
+  }
+  // Max Active Divinity limits slate copies only. A separately allocated
+  // talent contributes a second 108 field modifier, not a second attack.
+  for(const group of ['talents','divinity']){
+    const joined=rows.filter(r=>r.group===group&&r.mechanics?.some(m=>m.kind==='joined-force'));
+    if(joined.length>1)for(const row of joined)if(!row.blockers.length){
+      row.status='partial';
+      row.blockers.push({reason:'같은 출처의 협력이 중복 선택됐습니다.'});
+    }
   }
   rows.push(...projectSeasonCustomOptions(build,data));
   const netherElixirBonus=rows.flatMap(r=>r.effects).filter(e=>e.stat==='elixir_effect').reduce((n,e)=>n+e.value,0);

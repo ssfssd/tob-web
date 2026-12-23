@@ -69,7 +69,7 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
         supported: known, values: { attributeMultiplier, attributedDps: known ? 0 : null, expectedDps: known ? 0 : null, hitMultiplier: known ? 1 : null },
         blockers, receipts, assumption: "지속 대미지에는 크리티컬·더블 대미지를 적용하지 않습니다." };
     }
-    const weapon = record?.tags?.includes('Attack') ? seasonWeaponProfile(build) : null;
+    const weapon = record?.tags?.includes('Attack') ? seasonWeaponProfile(build,0,{individual:!!basis?.joinedForce}) : null;
     const hands = basis?.weaponHands;
     const melting=row.meltingStrike?cardHelp(387):null;
     if(melting)receipts.push(melting);
@@ -78,6 +78,7 @@ export function calculateSeasonOffense(build, components, skills, projection, ch
       weapon?.enabled ? weapon.supported ? { itemId: row.id, sourcePageSha256: record?.sourcePageSha256,
       baseCriticalRating: weapon.values.baseCriticalRating } : null : build.ss14Inputs?.offense?.[row.rowIndex];
     if (hands) receipts.push({season:'SS14',sourceUrl:DUAL_WIELD_ATTACK_SOURCE},...hands.flatMap(hand=>hand.receipts));
+    else if(basis?.joinedForce) receipts.push(...basis.joinedForce.receipts);
     else if (weapon?.enabled) { criticalBlockers.push(...weapon.blockers); receipts.push(...weapon.receipts); }
     const hasBaseRating = input?.itemId === row.id && input.sourcePageSha256 === record?.sourcePageSha256
       && validBaseCriticalRating(input.baseCriticalRating) && validGameCriticalBinding(input);

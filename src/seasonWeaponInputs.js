@@ -30,7 +30,7 @@ export function manualAddedLightningRange(binding) {
   return { min, max };
 }
 
-export function seasonDamageContext(build, index, id) {
+export function seasonDamageContext(build, index, id, projection) {
   const stored = build?.ss14Inputs?.dps?.skills?.[index];
   const b = stored?.itemId === id && stored.sourcePageSha256 === SS14_CARDS_EN.records[id]?.sourcePageSha256 ? stored : {};
   const attack = SS14_CARDS_EN.records[id]?.tags?.includes('Attack');
@@ -43,14 +43,17 @@ export function seasonDamageContext(build, index, id) {
   // SS14 manual rule 1001010121. The attack belongs to one weapon per cast.
   const usesAlternation = thrusts || ['Moon_Strike','Leap_Attack','Frost_Impact'].includes(card?.sourceRecordKey) || singleHitAlternatingSkills.has(card?.sourceRecordKey)
     && singlePhysicalHitDetail.test(card.detail);
-  const canAlternate = weapon?.enabled && usesAlternation
+  const sources=projection?.rows?.filter(r=>r.status==='mapped'&&!r.blockers.length
+    &&r.mechanics?.some(m=>m.kind==='joined-force'))??[];
+  const joined=sources.length>0;
+  const useBothProfiles = weapon?.enabled && (usesAlternation||joined)
     && card.sourceSeasonEvidence?.actualSeason === 14 && card.sourceSeasonEvidence.verificationComplete
     && offhandTags?.includes('mainHand') && !offhandTags.includes('twoHand');
-  const hands = canAlternate ? [0,1].map(slotIndex => seasonWeaponProfile(build,slotIndex,{individual:true})) : [];
-  const alternating = hands.length === 2 && hands.every(hand=>hand.supported)
-    && (!thrusts||hands[0].weaponSpeedBase===hands[1].weaponSpeedBase
+  const hands = useBothProfiles ? [0,1].map(slotIndex => seasonWeaponProfile(build,slotIndex,{individual:true})) : [];
+  const paired = hands.length === 2 && hands.every(hand=>hand.supported)
+    && (joined||!thrusts||hands[0].weaponSpeedBase===hands[1].weaponSpeedBase
       &&Object.keys(hands[0].values).every(k=>hands[0].values[k]===hands[1].values[k]));
-  const values = alternating ? hands[0].values : weapon?.enabled ? weapon.supported ? weapon.values : {} : b;
+  const values = paired ? hands[0].values : weapon?.enabled ? weapon.supported ? weapon.values : {} : b;
   const valid = key => Number.isFinite(values[key]) && values[key] >= 0 && values[key] <= 1e9;
   const context = {};
   if (attack && Object.keys(types).every(type => valid(`weapon${type}Min`) && valid(`weapon${type}Max`) && values[`weapon${type}Min`] <= values[`weapon${type}Max`])
@@ -59,9 +62,23 @@ export function seasonDamageContext(build, index, id) {
       .filter(type => !weapon?.enabled || type === 'physical' || stats[`weapon${type}Max`] > 0)
       .map(type => [type, { min: stats[`weapon${type}Min`], max: stats[`weapon${type}Max`] }]));
     context.weaponDamage = weaponDamage(values);
-    context.attackSpeed = alternating ? (hands[0].values.weaponSpeed+hands[1].values.weaponSpeed)/2 : values.weaponSpeed;
+    if(paired&&joined){
+      // Field 2006261 is evaluated after each weapon's local modifiers, before
+      // skill effectiveness, added damage, conversion and the main hand crit.
+      const percent=sources.reduce((n,r)=>n+r.mechanics.find(m=>m.kind==='joined-force').value,0);
+      const transferred={};
+      for(const [type,range] of Object.entries(weaponDamage(hands[1].values))){
+        const value=context.weaponDamage[type]??={min:0,max:0};
+        transferred[type]={min:range.min*percent/100,max:range.max*percent/100};
+        value.min+=transferred[type].min;
+        value.max+=transferred[type].max;
+      }
+      context.joinedForce={percent,transferred,sources:sources.map(r=>r.group),
+        receipts:[...sources.map(r=>r.receipt),...hands.flatMap(h=>h.receipts)]};
+    }
+    context.attackSpeed = paired&&!joined ? (hands[0].values.weaponSpeed+hands[1].values.weaponSpeed)/2 : values.weaponSpeed;
     context.attackTime = 1 / context.attackSpeed;
-    if (alternating) context.weaponHands = hands.map(hand=>({ slotIndex:hand.slotIndex, weaponDamage:weaponDamage(hand.values),
+    if (paired&&!joined) context.weaponHands = hands.map(hand=>({ slotIndex:hand.slotIndex, weaponDamage:weaponDamage(hand.values),
       weaponSpeedBase:hand.weaponSpeedBase, weaponSpeed:hand.values.weaponSpeed,
       baseCriticalRating:hand.values.baseCriticalRating, receipts:hand.receipts }));
   }

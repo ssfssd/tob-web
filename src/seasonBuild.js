@@ -5,6 +5,7 @@ import { normalizeBuild } from "./engine.js";
 import { calculateSeasonSkill } from "./seasonCalculation.js";
 import { projectTonicSupports } from "./seasonUtilitySkills.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
+import {bindChargeGear} from './seasonChargeGear.js';
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { corrosionCard,isImplicitRoll } from './seasonCorrosion.js';
 import { parseTlidbGearTooltip, projectTlidbGearTooltipRollValues } from "./tlidbGearTooltipCalculation.js";
@@ -152,15 +153,18 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
       reason:'소환체 행운 원문 충돌: 한국어는 크리티컬 행운, 영어는 크리티컬 적중 시 행운 획득입니다. 적용 범위와 지속 시간 미확인.',
       sourceConflict:[{language:'한국어',url:koreanCard.sourceUrl},{language:'영어',url:receipt.sourceUrl}],
     }:effect);
-  const conditional = resolveSeasonGearConditions(parsed.effects.filter(effect=>!inactiveLines.has(effect.sourceText)).map(e => ({ ...e,
+  const rolled = parsed.effects.filter(effect=>!inactiveLines.has(effect.sourceText)).map(e => ({ ...e,
     value: e.roll ? Number.isFinite(rollValues?.[e.roll.key]) && rollValues[e.roll.key] >= e.roll.min && rollValues[e.roll.key] <= e.roll.max
-      ? rollValues[e.roll.key] : null : e.value })), build,
+      ? rollValues[e.roll.key] : null : e.value }));
+  const charge = isTarget ? bindChargeGear(item.id,record,build,rolled,parsedBlockers) : undefined;
+  const conditional = resolveSeasonGearConditions(charge?.effects??rolled, build,
     { path: `gear.slots.${slotIndex}.${item.id}.conditions`, sourcePageSha256: record.sourcePageSha256 });
   const mapped = mapTlidbTooltipEffects(conditional.effects.filter(e => !SEASON_LOCAL_WEAPON_STATS.has(e.stat) && !SEASON_GLOBAL_FLAT_STATS.has(e.stat) && !logMechanicStats.has(e.stat) && !SEASON_NATIVE_GEAR_STATS.has(e.stat) && !isObservedTerraGearEffect(e)));
   const resolution = resolveTlidbTooltipEffects(mapped.effects, { rollValues });
-  const reasons = [...parsedBlockers, ...conditional.blockers, ...mapped.blockers, ...resolution.excluded];
+  const remaining=charge?.blockers??parsedBlockers;
+  const reasons = [...remaining, ...conditional.blockers, ...mapped.blockers, ...resolution.excluded];
   const effectReasons = [...new Set([...conditional.blockers,...parsedBlockers.filter(issue=>issue.sourceConflict)].map(issue=>issue.reason))];
-  if (parsedBlockers.some(issue=>!issue.sourceConflict) || mapped.blockers.length || resolution.excluded.length)
+  if (remaining.some(issue=>!issue.sourceConflict) || mapped.blockers.length || resolution.excluded.length)
     effectReasons.push("SS14 장비 효과·조건·선택 수치 해석 미완료");
   // Keep the native parser vocabulary for the season-neutral damage evaluator.
   // Mapped character-stat names must not be fed into the skill evaluator.
@@ -168,6 +172,7 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
   return { status: reasons.length ? "partial" : "mapped", receipt,
     reasons: effectReasons,
     effects: resolution.applied, rawEffects, controls, rollValues, effectBlockers: reasons,
+    ...(charge&&{chargeGear:charge.chargeGear}),
     ...corrosion,
     conditionControls: conditional.conditions, inactive: [...conditional.inactive,...inactive],
     comparison: { scope: "gear-card-contributions-only", rows: sourceSeason === "SS13" && sourceSlot?.itemId === item.id ? compareSeasonGearEffects(item, sourceSlot, parsed, rollValues) : [],

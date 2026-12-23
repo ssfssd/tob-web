@@ -441,11 +441,22 @@ export function leapRateHint(cadence){
   return cadence&&!cadence.measured?'자동 계산 · 초당 '+Number(cadence.rate.toFixed(3))+'회':'';
 }
 export function chargeHint(c){
-  if(!c?.automatic||!c.every)return '';
-  const parts=[c.every===1?'매번 충전 소모':c.every+'회마다 충전 소모'];
+  if(c?.timeline?.orderPending)return '같은 시각에 일어난 효과의 적용 순서를 선택하세요.';
+  if(!c?.automatic||!c.every&&!c.timeline)return '';
+  const parts=[c.timeline?c.timeline.seconds+'초간 '+c.timeline.attacks.length+'회 공격 · 충전 '+c.timeline.spent+'회 소모'
+    :c.every===1?'매번 충전 소모':c.every+'회마다 충전 소모'];
+  if(c.timeline?.frozen)parts.push('동결로 '+c.timeline.frozen+'회 충전');
+  if(c.timeline?.sentry)parts.push('보초병으로 '+c.timeline.sentry+'회 충전');
+  if(c.spentMore)parts.push('충전 소모 시 대미지 +'+c.spentMore+'%');
+  if(c.nearMore)parts.push('보초병 근처 +'+c.nearMore+'%');
+  if(c.timeline?.extra)parts.push('추가 충전 '+c.timeline.extra+'회');
+  if(c.refreshes)parts.push('중첩 유지 '+c.refreshes+'회');
+  if(c.continuous)parts.push('연속 충전 · 중첩 유지');
+  if(c.targets>1)parts.push(c.damageTargets>1?c.targets+'마리 합산':c.targets+'마리 적중 · 주 대상만');
   if(c.handMode==='both')parts.push('양쪽 무기 동시 적용');
+  if(c.handMode==='joined')parts.push('협력 · 메인 무기만 공격');
   if(c.handMode==='alternate'&&c.every%2)parts.push('충전 무기 교대');
-  if(c.needsHand)parts.push(c.firstHand?'서브 충전':'메인 충전');
+  if(c.needsHand)parts.push((c.firstHand?'서브':'메인')+(c.timeline?'부터 공격':' 충전'));
   if(Number.isFinite(c.landedPerSecond))parts.push('초당 '+Number(c.landedPerSecond.toFixed(3))+'회 적중');
   if(Number.isFinite(c.averageStacks))parts.push('평균 '+Number(c.averageStacks.toFixed(2))+'중첩');
   return parts.join(' · ');
@@ -473,8 +484,10 @@ export function renderSeasonDpsField(key, definition, selected = "", prefix = "S
     const chargeControl=key.endsWith(':chargeMode')&&demolisher?.handMode;
     if(chargeControl){
       definition={...definition,defaultValue:Number(demolisher.automatic),choices:[
-        [1,demolisher.cadence?'일정 간격 · 자연 회복':'일정 간격 · 자연 회복만'],[0,'직접 지정']]};
-    }
+        [1,demolisher.cadence?'일정 간격 · 자연 회복':'일정 간격 · 자연 회복만'],[2,'시각별 공격·충전'],[0,'직접 지정']]};
+    }else if(key.endsWith(':chargeMode'))definition={...definition,choices:definition.choices.filter(([v])=>v!==2)};
+    if(key.endsWith(':chargeHand')&&demolisher?.timeline)
+      definition={...definition,label:definition.label.replace('첫 충전 공격 무기','첫 공격 무기')};
     if(key.endsWith(':leapTarget')&&demolisher?.target!==undefined)selected=demolisher.target;
     if(key.endsWith(':spikeWaves')&&demolisher?.waveLimit)return waveChoices(key,prefix,demolisher);
     if (selected === "" && definition.defaultValue !== undefined) selected = definition.defaultValue;
@@ -496,8 +509,9 @@ export function renderSeasonDpsField(key, definition, selected = "", prefix = "S
     if (key.endsWith(":command") && sharedCommand) definition = {...definition,label:"현재 통솔 수치 (스마트 웨폰 공통)"};
     const attributes = `data-season-edit="dps-input" data-key="${escape(key)}" aria-label="${escape(prefix)} ${definition.shared || key.startsWith("enemy:") ? "" : `스킬 칸 ${Number(key.split(":")[0]) + 1} `}${escape(definition.label)}"`;
     if (definition.windows) return `<label>${escape(definition.label)}<input type="text" maxlength="4096" ${attributes} value="${escape(selected)}" placeholder="0-2, 4-5 또는 없음"><small>${escape(definition.hint)}</small></label>`;
-    if (definition.times) return `<label>${escape(definition.label)}<input type="text" maxlength="4096" ${attributes} value="${escape(selected)}" placeholder="3.2, 4.5 또는 없음"><small>${escape(definition.hint ?? "전투 시작 기준. 적중 시점의 효과로 계산합니다.")}</small></label>`;
-    return `<label>${escape(definition.label)}${definition.choices
+    if (definition.times) return `<label>${escape(definition.label)}<input type="text" maxlength="4096" ${attributes} value="${escape(selected)}" placeholder="${key.endsWith(':attackTimes')?'비우면 일정 간격':'3.2, 4.5 또는 없음'}"><small>${escape(definition.hint ?? "전투 시작 기준. 적중 시점의 효과로 계산합니다.")}</small></label>`;
+    const autoShare=key.endsWith(':useShare')&&demolisher?.timeline?.useShare!==undefined;
+    return `<label${autoShare?' hidden':''}>${escape(definition.label)}${definition.choices
       ? `<select ${attributes}>${definition.defaultValue === undefined ? '<option value="">미정</option>' : ''}${definition.choices.map(([v, label]) => `<option value="${v}"${selected !== "" && Number(selected) === v ? " selected" : ""}>${escape(label)}</option>`).join("")}</select>`
       : `<input type="number" min="${definition.min}" max="${definition.max}" step="${definition.integer ? 1 : "any"}" ${attributes} value="${escape(selected)}" />`}
       ${key.endsWith(':leapDistance')?`<small data-leap-rate="${Number(key.split(':')[0])}">${escape(leapRateHint(demolisher?.cadence))}</small>`
