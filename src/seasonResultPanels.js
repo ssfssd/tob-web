@@ -4,6 +4,7 @@ import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdviso
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
 import { labeledGearRolls, renderNearbyEnemyField, renderSeasonDpsField, renderFixedNumbedField, usesTargetNumbedInput, renderObservedManaInput, seasonDpsInputRows } from './seasonWorkspaceView.js';
 import { FIREBIRD_FIELDS } from './seasonFirebird.js';
+import { barrierSourceGroups } from './seasonBarrierTimeline.js';
 import { nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { blessingConditionValue, boundBlessingStacks } from './seasonBlessings.js';
 import { inputDestinations, seasonConditionControlLabel } from './seasonInputRequirements.js';
@@ -44,7 +45,8 @@ export function renderReasons(s,reasons,dps=s.report.fullDps,skillIndex) {
   const unique=new Map();
   for(const text of reasons){
     const match=/^(기준|현재): (.*)$/u.exec(text);
-    const reason=match?.[2]??text;
+    const raw=match?.[2]??text;
+    const reason=raw.endsWith('악의의 영역 · 대상 위치 입력 필요')?'악의의 영역 · 대상 위치 입력 필요':raw;
     if(!unique.has(reason))unique.set(reason,new Set());
     unique.get(reason).add(match?.[1]??'');
   }
@@ -251,7 +253,27 @@ export function seasonCastShareSlots(s) {
 
 function renderBarrierConditions(firebird){
   const {level,observation={},timeline,calculated,shieldMore,gained,measured,headgear}=firebird;
-  const field=key=>renderSeasonDpsField('firebird:'+key,{...FIREBIRD_FIELDS[key],shared:true},observation[key]??FIREBIRD_FIELDS[key].defaultValue??'','장벽 폭발');
+  const field=(key,def=FIREBIRD_FIELDS[key])=>renderSeasonDpsField('firebird:'+key,{...def,shared:true},observation[key]??def.defaultValue??'','장벽 폭발');
+  const groups=observation.mode===1?barrierSourceGroups(observation.damageTimes):[];
+  const mixed=groups.length>1||groups[0]?.n>2||observation.sameTick===3;
+  const sources=groups.length?field('sameTick',{...FIREBIRD_FIELDS.sameTick,
+    choices:FIREBIRD_FIELDS.sameTick.choices.slice(0,mixed?4:3)}):'';
+  const counts=observation.sameTick===3?groups.map(({key,time,n})=>field(key,{
+    label:time+'초 · 피격 '+n+'회',choices:Array.from({length:n},(_,i)=>[i+1,'공격자 '+(i+1)+'명']),
+  })).join(''):'';
+  const events=timeline?.hits&&!timeline.observed;
+  const summary=events?[
+    '쿨타임 '+number(timeline.cooldown)+'초',
+    ...(timeline.uncertainBreaks?['공격자 수에 따라 장벽 파괴 여부가 달라도 폭발 시각은 같습니다.']:[
+      '장벽 '+timeline.gains.length+'회 획득',
+      timeline.ignored.length&&'재획득 무시 '+timeline.ignored.length+'회',
+      timeline.breaks.length&&'두건으로 장벽 파괴 '+timeline.breaks.length+'회',
+      timeline.unclassified&&'같은 시각 추가 피격 '+timeline.unclassified+'회',
+      timeline.merged&&'중복 피격 제외 '+timeline.merged+'회',
+      timeline.blocked.length&&'쿨타임 중 제외 '+timeline.blocked.length+'회',
+      timeline.misses.length&&'장벽 없음 '+timeline.misses.length+'회',
+    ]),
+  ].filter(Boolean):[];
   const source=measured?'직접 입력 · 최종 수치':Number.isFinite(calculated)
     ?'(최대 HP + 최대 보호막) × 20% × '+number(1+shieldMore/100)
     :shieldMore===null?'목걸이의 장벽 방어막 비율을 선택하세요.':'최대 HP와 최대 보호막을 확인하세요.';
@@ -259,11 +281,12 @@ function renderBarrierConditions(firebird){
     <div><strong>획득 시 장벽 ${Number.isFinite(gained)?number(gained):'수치 필요'}</strong></div>
     <div><small>${source}</small></div>
     ${field('mode')}
-    ${timeline?`${field('seconds')}${headgear||observation.acquisition?field('acquisition'):''}
+    ${observation.mode===2?field('seconds')+field('impactTimes'):timeline?`${field('seconds')}${headgear||observation.acquisition?field('acquisition'):''}
       ${observation.acquisition===1?(headgear?`<div><small>정지 중 ${headgear.interval}초마다 획득 시도</small></div>`:''):field('gainTimes')}
       ${headgear?'<div><small>구간 시작 시 누적 피격 0회로 계산합니다. 피격을 빠짐없이 입력하세요.</small></div>':''}
-      ${field('damageTimes')}${timeline.field==='sameTick'||timeline.merged?field('sameTick'):''}${field('lossTimes')}`:field('rate')}
-    ${timeline?.hits?`<small>장벽 ${timeline.gains.length}회 획득 · 재획득 무시 ${timeline.ignored.length}회${timeline.merged?' · 중복 피격 제외 '+timeline.merged+'회':''} · 폭발 ${timeline.hits.length}회 (${number(timeline.rate)}/초)</small>`:''}
+      ${field('damageTimes')}${sources}${counts}${field('lossTimes')}`:field('rate')}
+    ${timeline?.hits?`<div><strong>폭발 ${timeline.hits.length}회 (${number(timeline.rate)}/초)</strong></div>`:''}
+    ${events?`<small>${summary.join(' · ')}</small>`:''}
     <details data-role="firebird-observation" ${measured||!calculated?'open':''}><summary>장벽 수치 직접 입력</summary>
       ${field('gained')}<small>비워 두면 자동 계산합니다. 입력한 최종 수치에는 목걸이 효과를 다시 적용하지 않습니다.</small>
     </details></fieldset>`;
@@ -1005,15 +1028,19 @@ function renderUtilitySkillCalculation(report,{index,entry,utility,buff}) {
     if(trigger.attemptRate!==undefined)values.push([trigger.burst?'매직 버스트 활성화':'촉발 시도',frequency(trigger.attemptRate)]);
     if(trigger.acceptedRate<trigger.attemptRate)values.push(['촉발 간격 통과',frequency(trigger.acceptedRate)]);
     if(trigger.period)values.push(['발동 간격',number(trigger.period)+'초']);
+    if(trigger.cursePath)values.push(['기본 쿨타임',number(trigger.baseCooldown)+'초',
+      trigger.baseCooldown===8?'악의의 영역':'일반 저주 · 설치본 기준 (TLIDB 표기 8초)']);
+    if(trigger.areaPosition!==undefined)values.push(['악의의 영역',trigger.areaPosition?'계속 영역 안':'계속 영역 밖']);
     values.push(['실제 발동',frequency(trigger.rate)],['적용 쿨타임',number(trigger.cooldown)+'초'],
-      ['지속 시간',number(trigger.duration)+'초'],['유지율',number(100*trigger.uptime)+'%']);
+      ['지속 시간',number(trigger.duration)+'초'],[trigger.areaPosition===undefined?'유지율':'영역 유지율',number(100*trigger.uptime)+'%']);
     if(trigger.casts){
       const shown=trigger.casts.slice(0,12).map(t=>Number(t.toFixed(3))+'초').join(' · ');
       values.push(['발동 시각',trigger.casts.length>12?shown+' 외 '+(trigger.casts.length-12)+'회':shown||'없음']);
     }
     if(trigger.hitCount!==undefined)values.push(['저주 중 폭발',trigger.activeHits+' / '+trigger.hitCount+'회']);
     if(trigger.delay)values.push(['저주 심화',trigger.hitCount===undefined?number(trigger.matureShare*100)+'%':
-      trigger.matureHits+' / '+trigger.hitCount+'회',number(trigger.delay)+'초 후']);
+      trigger.matureHits+' / '+trigger.hitCount+'회',number(trigger.delay)+'초 후'+
+        (trigger.continuous?' · 연속 유지':trigger.refreshes?' · 갱신 '+trigger.refreshes+'회, 대기 유지':'')]);
     if(trigger.immediate)values.push(['보호막 충전','즉시 시작'],['유지 중 충전 속도','+'+number(trigger.speed)+'%']);
     if(trigger.cursePath)for(const effect of buff?.effects??[])if(Number.isFinite(effect.activeValue)){
       const delayed=effect.kind==='timed-curse-more';
@@ -1214,6 +1241,8 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
     ...(firebird?[
       ['획득 시 장벽',number(firebird.gained)],['기본 화염 대미지',number(firebird.baseHit),'장벽의 75%'+(firebird.growth!==1?' × '+firebird.growth.toFixed(5):'')],
       ['추가 대미지 효율',number(firebird.card.effectiveness)+'%'],
+      ...(firebird.timeline?.cooldown?[['장벽 폭발 쿨타임',number(firebird.timeline.cooldown)+'초',
+        '기본 '+number(firebird.card.cooldown)+'초']]:[]),
       [firebird.timeline?'구간 적중':'실제 적중',number(firebird.rate)+'/초',
         firebird.timeline?.hits?`${firebird.timeline.seconds}초 동안 ${firebird.timeline.hits.length}회`:'']]:[]),
     ...(displayRow.joinedForce?[['협력','메인 무기만 공격 · 서브 무기 대미지의 '+displayRow.joinedForce.percent+'% 추가',

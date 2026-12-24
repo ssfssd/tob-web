@@ -7,7 +7,7 @@ import {editSeasonWorkspace as edit, exportSeasonWorkspace as save, importSeason
 import {encodeBuildCode,decodeBuildCode} from '../src/seasonBuildCode.js';
 import {calculateSeasonBuild} from '../src/seasonBuild.js';
 import {calculateEditorSeasonBuild} from '../src/seasonAssumedDps.js';
-import {renderSkillCalculation, renderResultConditions} from '../src/seasonResultPanels.js';
+import {renderSkillCalculation, renderResultConditions, renderReasons} from '../src/seasonResultPanels.js';
 import {inputDestinations} from '../src/seasonInputRequirements.js';
 import {periodicMediumClock} from '../src/seasonMediumTriggers.js';
 import {barrierTimeline} from '../src/seasonBarrierTimeline.js';
@@ -158,13 +158,13 @@ test('SS14 added spell ranges from real gear and support combine once with a non
 
 const timed=(d,gains,hits,losses='',seconds=1)=>Object.entries({mode:1,gainTimes:gains,damageTimes:hits,lossTimes:losses,seconds})
   .reduce((doc,[key,value])=>input(doc,'firebird:'+key,value),d);
-test('SS14 stationary headgear only schedules verified 0.5/0.3 s attempts. Ambiguous break threshold stays pending',async()=>{
+test('SS14 stationary headgear schedules 0.5/0.3 s gains independently of the 0.4 s primary cooldown',async()=>{
   const id='gear-tlidb-com-cn-webbed-arcane-headscarf';
   const hat=wear(input(firebird,'firebird:gained',''),2,id,r=>r.max);
   const standing=input(timed(hat,'','0.1,0.35,0.65,0.92'),'firebird:acquisition',1);
   const corrupt=key=>edit(standing,{kind:'gear-corrosion',slotIndex:2,key,value:true});
   const faster=corrupt('51421171');
-  for(const [doc,gains,hits] of [[standing,[0,.5],[.1,.65]],[faster,[0,.3,.6,.9],[.1,.35,.65,.92]]]){
+  for(const [doc,gains,hits] of [[standing,[0,.5],[.1,.65]],[faster,[0,.3,.9],[.1,.65]]]){
     const r=calc(doc),f=r.componentProjection.firebird;
     assert.deepEqual(f.timeline.gains,gains);
     assert.deepEqual(f.timeline.hits,hits);
@@ -176,18 +176,21 @@ test('SS14 stationary headgear only schedules verified 0.5/0.3 s attempts. Ambig
     close(total(await decodeBuildCode(await encodeBuildCode(doc))).dps,r.fullDps.dps);
   }
   close(total(corrupt('51421161')).dps,1024.94916); // only absorbed fraction changes
+  assert.deepEqual(calc(faster).componentProjection.firebird.timeline.blocked,[.35,.92]);
+  assert.deepEqual(calc(faster).componentProjection.firebird.timeline.ignored,[.6]);
   const key=entry(calc(standing),id).controls.find(c=>c.stat==='webbed_break_hits').key;
   const changed=value=>edit(standing,{kind:'gear-roll',slotIndex:2,key,value});
   const pending=calc(changed(''));
   assert.equal(pending.fullDps.dps,null);
   assert.equal(inputDestinations(pending,pending.fullDps.blockers[0])[0].key,key);
   const broken=changed(1);
-  assert.equal(total(broken).dps,null);
-  assert.match(total(broken).blockers.join(' '),/파괴와 발동 순서 미지원/);
+  close(total(broken).dps,1024.94916);
   close(total(input(broken,'firebird:mode',0)).dps,total(hat).dps);
   const f=calc(broken).componentProjection.firebird;
-  assert.match(barrierTimeline(f.observation,f.headgear,4999).problem,/파괴/);
-  assert.equal(barrierTimeline(f.observation,f.headgear,5000).rate,2);
+  assert.deepEqual(barrierTimeline(f.observation,f.headgear,4999).breaks,[.1,.65]);
+  assert.deepEqual(barrierTimeline(f.observation,f.headgear,5000).breaks,[]);
+  assert.deepEqual(f.timeline.removals,[]);
+  assert.deepEqual(f.timeline.hits,[.1,.65]);
   const stale=edit(faster,{kind:'gear-selection',slotIndex:2,value:''});
   assert.equal(total(stale).dps,null);
   assert.match(total(stale).blockers.join(' '),/장벽 획득 방식/);
@@ -208,7 +211,8 @@ test('SS14 gain attempts, expiry, independent loss and pending ID-based removal 
     close(total(doc).dps,r.fullDps.dps);
   }
   close(total(timed(firebird,'0,0.15','0.1,0.3','0.12')).dps,1153.125);
-  close(total(timed(firebird,'0,0.21','0.1,0.3','0.12')).dps,2306.25);
+  close(total(timed(firebird,'0,0.21','0.1,0.3','0.12')).dps,1153.125);
+  close(total(timed(firebird,'0,0.21','0.1,0.3,0.5','0.12')).dps,2306.25);
   close(total(timed(firebird,'0,9','10.001','',11)).dps,0);
   close(total(timed(firebird,'0,10.001','10.002','',11)).dps,1153.125/11);
   close(total(timed(firebird,'0,0.1','0.1')).dps,1153.125);
@@ -222,9 +226,8 @@ test('SS14 gain attempts, expiry, independent loss and pending ID-based removal 
   assert.doesNotMatch(panel,/data-key="firebird:rate"/);
 });
 
-test('SS14 unresolved ties, overlapping contacts and partial observations never reuse an inactive rate',()=>{
-  for(const d of [timed(firebird,'0','0'),timed(firebird,'0','0.1,0.2'),
-    timed(firebird,'0','0.1,0.11'),timed(firebird,'0,0.2','0.1'),timed(firebird,'0','1'),
+test('SS14 unresolved ties and partial observations never reuse an inactive rate',()=>{
+  for(const d of [timed(firebird,'0','0'),timed(firebird,'0,0.2','0.1'),timed(firebird,'0','1'),
     timed(firebird,'0','0.5','0.5'),input(firebird,'firebird:mode',1)]){
     const r=calc(d);
     assert.equal(r.fullDps.dps,null);
@@ -233,13 +236,18 @@ test('SS14 unresolved ties, overlapping contacts and partial observations never 
   }
 });
 
-test('SS14 1000040 deduplicates only a confirmed same-attacker same-tick group',async()=>{
+test('SS14 1000040 separates attacker deduplication from the cooldown shared by different attackers',async()=>{
   const duplicate=timed(firebird,'0,0.6','0.1,0.10,0.100,0.5,0.5,0.7');
   const report=calc(duplicate);
-  assert.equal(report.fullDps.dps,null);
-  assert.equal(inputDestinations(report,report.fullDps.blockers[0])[0].key,'firebird:sameTick');
+  close(report.fullDps.dps,2306.25);
+  assert.equal(report.componentProjection.firebird.timeline.unclassified,2);
   assert.match(renderResultConditions({document:duplicate,report}),/data-key="firebird:sameTick"/);
-  assert.equal(total(input(duplicate,'firebird:sameTick',0)).dps,null);
+  close(total(input(duplicate,'firebird:sameTick',0)).dps,2306.25);
+  const distinct=input(duplicate,'firebird:sameTick',2);
+  const other=calc(distinct).componentProjection.firebird.timeline;
+  assert.deepEqual(other.hits,[.1,.7]);
+  assert.deepEqual(other.blocked,[.1,.1]);
+  assert.equal(other.merged,0);
   const confirmed=input(duplicate,'firebird:sameTick',1);
   for(const doc of [confirmed,open(save(confirmed)),await decodeBuildCode(await encodeBuildCode(confirmed))]){
     const {hits,misses,merged}=calc(doc).componentProjection.firebird.timeline;
@@ -248,10 +256,101 @@ test('SS14 1000040 deduplicates only a confirmed same-attacker same-tick group',
     assert.equal(merged,2);
     close(total(doc).dps,2306.25);
   }
-  assert.equal(total(input(confirmed,'firebird:damageTimes','0.2,0.2')).dps,null);
+  const changed=calc(input(confirmed,'firebird:damageTimes','0.2,0.2')).componentProjection.firebird;
+  assert.equal(changed.observation.sameTick,undefined);
+  assert.deepEqual(changed.timeline.hits,[.2]);
   const single=input(confirmed,'firebird:damageTimes','0.1');
   assert.doesNotMatch(renderResultConditions({document:single,report:calc(single)}),/data-key="firebird:sameTick"/);
   close(total(timed(firebird,'0.5','0.1,0.1')).dps,0);
+});
+
+test('SS14 the breaking hit can trigger 1750. Different sources can instead break a barrier while 1750 cools',async()=>{
+  const id='gear-tlidb-com-cn-webbed-arcane-headscarf';
+  const hat=wear(input(firebird,'firebird:gained',''),2,id,r=>r.max);
+  const key=entry(calc(hat),id).controls.find(c=>c.stat==='webbed_break_hits').key;
+  const threshold=edit(hat,{kind:'gear-roll',slotIndex:2,key,value:3});
+  const example=timed(threshold,'0,0.3','0.1,0.35,0.35,0.55');
+  const unknown=calc(example);
+  assert.equal(unknown.fullDps.dps,null);
+  assert.equal(inputDestinations(unknown,unknown.fullDps.blockers[0])[0].key,'firebird:sameTick');
+  for(const source of [1,2]){
+    const edited=input(example,'firebird:sameTick',source);
+    for(const doc of [edited,open(save(edited)),await decodeBuildCode(await encodeBuildCode(edited))]){
+      const r=calc(doc),clock=r.componentProjection.firebird.timeline;
+      assert.deepEqual(clock.hits,source===1?[.1,.55]:[.1]);
+      assert.deepEqual(clock.breaks,source===1?[.55]:[.35]);
+      assert.deepEqual(clock.blocked,source===1?[.35]:[.35,.35]);
+      assert.deepEqual(clock.removals,[.2]); // failed attempts do not enqueue 302
+      assert.deepEqual(clock.misses,source===1?[]:[.55]);
+      close(r.fullDps.dps,512.47458*(source===1?2:1));
+      assert.match(renderResultConditions({document:doc,report:r}),/두건으로 장벽 파괴 1회/);
+    }
+  }
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
+test('SS14 the number of distinct attackers is needed only if possible explosion times differ',async()=>{
+  const id='gear-tlidb-com-cn-webbed-arcane-headscarf';
+  const hat=wear(input(firebird,'firebird:gained',''),2,id,r=>r.max);
+  const key=entry(calc(hat),id).controls.find(c=>c.stat==='webbed_break_hits').key;
+  const armor=edit(hat,{kind:'gear-roll',slotIndex:2,key,value:3});
+  const either=timed(armor,'0,0.3','0.1,0.35,0.35');
+  const automatic=calc(either);
+  close(automatic.fullDps.dps,512.47458);
+  assert.equal(automatic.componentProjection.firebird.timeline.uncertainBreaks,true);
+  const three=input(either,'firebird:damageTimes','0.1,0.35,0.35,0.35,0.55');
+  const custom=input(three,'firebird:sameTick',3);
+  assert.equal(total(custom).dps,null);
+  assert.match(renderResultConditions({document:custom,report:calc(custom)}),/data-key="firebird:attackersAt350"/);
+  const one=input(custom,'firebird:attackersAt350',1);
+  close(total(one).dps,1024.94916);
+  const two=input(one,'firebird:attackersAt350',2);
+  for(const copy of [two,open(save(two)),await decodeBuildCode(await encodeBuildCode(two))]){
+    const r=calc(copy),t=r.componentProjection.firebird.timeline;
+    assert.deepEqual([t.hits,t.breaks,t.blocked,t.merged],[[.1],[.35],[.35,.35],1]);
+    close(r.fullDps.dps,512.47458);
+  }
+  assert.throws(()=>input(two,'firebird:attackersAt350',4));
+  assert.throws(()=>input(two,'firebird:attackersAt351',2));
+  const edited=input(two,'firebird:damageTimes','0.1,0.35,0.35,0.55');
+  assert.equal(edited.targetBuild.ss14Inputs.dps.firebird.attackersAt350,undefined);
+  assert.equal(total(edited).dps,null);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
+test('SS14 mixed attack batches preserve the counter across gains and deduplicate per tick, never globally',()=>{
+  const hat={limit:{value:4000,roll:{min:4000,max:5000}},count:{value:3,roll:{min:1,max:5}}};
+  const config={seconds:1,gainTimes:'0,0.3',damageTimes:'0.1,0.1,0.35,0.35,0.55'};
+  const run=(a,b)=>barrierTimeline({...config,sameTick:3,attackersAt100:a,attackersAt350:b},hat,100);
+  assert.deepEqual(run(1,1).hits,[.1,.55]);
+  assert.deepEqual(run(2,1).hits,[.1]);
+  assert.deepEqual(run(1,2).hits,[.1]);
+  assert.deepEqual(run(2,2).hits,[.1]);
+  assert.equal(barrierTimeline(config,hat,100).field,'sameTick');
+  const known=barrierTimeline({...config,sameTick:3,attackersAt100:2},hat,100);
+  assert.deepEqual(known.hits,[.1]);
+  assert.deepEqual(known.breaks,[.35]);
+});
+
+test('SS14 failed attempts do not extend the clock, and queued removal targets the current barrier',()=>{
+  const doc=timed(firebird,'0,0.21','0.1,0.11,0.2,0.499,0.5');
+  const r=calc(doc),window=r.componentProjection.firebird.timeline;
+  assert.deepEqual(window.hits,[.1,.5]);
+  assert.deepEqual(window.removals,[.2,.6]);
+  close(r.fullDps.dps,2306.25);
+  const example={seconds:1,gainTimes:'0,0.22',damageTimes:'0.1,0.299,0.3'};
+  assert.deepEqual(barrierTimeline(example).hits,[.1]);
+  assert.deepEqual(barrierTimeline(example,null,0,2).hits,[.1,.3]);
+  assert.ok(barrierTimeline(example,null,0,NaN).problem);
+  close(total(input(firebird,'firebird:rate',4)).dps,4*1153.125);
+  const f=calc(doc).componentProjection.firebird;
+  assert.equal(f.card.cooldown,.4);
+  const gear={limit:{value:4000,roll:{min:4000,max:5000}},count:{value:1,roll:{min:1,max:5}}};
+  const early=barrierTimeline({seconds:1,gainTimes:'0,0.15',damageTimes:'0.1,0.55'},gear,100);
+  assert.deepEqual(early.hits,[.1]);
+  assert.deepEqual(early.breaks,[.1]);
+  assert.deepEqual(early.removals,[.2]);
+  assert.deepEqual(early.misses,[.55]);
 });
 
 // One +2 Max Spell Burst line and four separate attack-speed lines.
@@ -406,29 +505,45 @@ test('SS14 activation requires an eligible source, exact level row and bound sup
   stale.targetBuild.ss14Inputs.supports['1:0'].sourcePageSha256='0'.repeat(64);
   assert.equal(total(stale).dps,null);
 });
+const terrain='supports-tlidb-com-cn-terrain-of-malice';
+function areaZone(doc,supportIndex=2,rowIndex=1,position=1) {
+  const loc={rowIndex,supportIndex};
+  doc=edit(edit(doc,{kind:'support-count',...loc,value:supportIndex+1}),
+    {kind:'support-selection',...loc,value:terrain});
+  if(position===null)return doc;
+  return edit(doc,{kind:'support-condition',rowIndex,supportIndex:0,key:'snapshot-2089',value:position});
+}
 test('SS14 timed curses affect only their matching pools under the selected uniform damage condition',()=>{
   const baseline=765*1.5*1.025*1.25;
   for(const name of ['biting-cold','corruption','electrocute','entangled-pain','scorch','timid','vulnerability']){
     const d=run(base,perpetual,0,'skills-tlidb-com-cn-'+name);
     const r=total(d);
-    close(r.triggers[0].period,6.8);
-    close(r.triggers[0].uptime,6/6.8);
-    close(r.dps,baseline*(['biting-cold','timid'].includes(name)?1+.39*6/6.8:1));
+    close(r.triggers[0].period,.6);
+    close(r.triggers[0].uptime,1);
+    close(r.dps,baseline*(['biting-cold','timid'].includes(name)?1.39:1));
+    const zone=total(areaZone(d,1));
+    close(zone.triggers[0].period,6.8);
+    close(zone.triggers[0].uptime,6/6.8);
+    close(zone.dps,baseline*(['biting-cold','timid'].includes(name)?1+.39*6/6.8:1));
     close(total(condition(d,0)).dps,baseline);
   }
   const spellCurse=run(charged,spell,0,'skills-tlidb-com-cn-biting-cold');
-  close(total(spellCurse).dps,7174.74375*(1+.39*6/8));
+  close(total(spellCurse).dps,7174.74375*1.39);
+  close(total(areaZone(spellCurse,1)).dps,7174.74375*(1+.39*6/8));
   close(total(run(base,spell,0,'skills-tlidb-com-cn-biting-cold')).dps,baseline);
 });
 const scorch='skills-tlidb-com-cn-scorch';
 function deepen(doc){
   const slot={rowIndex:1,supportIndex:1};
-  return edit(edit(doc,{kind:'support-count',...slot,value:2}),
+  return edit(edit(doc,{kind:'support-count',...slot,value:Math.max(2,doc.targetBuild.skills.active[1].unlockedSupportCount)}),
     {kind:'support-selection',...slot,value:'supports-ss14-current-deepened-curse'});
 }
 test('SS14 periodic curse and delayed multiplier apply jointly at explosion timestamps and survive both round trips',async()=>{
   const clock=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
-  const uniform=run(clock,perpetual,0,scorch);
+  const regular=run(clock,perpetual,0,scorch);
+  close(total(condition(regular,2)).dps,461.25*1.39);
+  close(total(deepen(regular)).dps,461.25*1.39*1.05);
+  const uniform=areaZone(regular);
   const aligned=condition(uniform,2);
   const d=deepen(aligned);
   close(total(clock).dps,461.25);
@@ -452,9 +567,47 @@ test('SS14 periodic curse and delayed multiplier apply jointly at explosion time
   assert.equal(total(input(d,'firebird:mode',0)).dps,null);
   close(total(input(d,'firebird:damageTimes','없음')).dps,0);
 });
+test('SS14 regular curse and Terrain of Malice use separate graphs, positions and base cooldowns',async()=>{
+  const clock=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
+  const normal=deepen(condition(run(clock,perpetual,0,scorch),2));
+  const r=total(normal);
+  assert.deepEqual(r.triggers[0].hitStages,[1,2,2,2]);
+  assert.equal(r.triggers[0].baseCooldown,.5);
+  close(r.triggers[0].cooldown,.5/1.2);
+  const unbound=areaZone(normal,2,1,null),incomplete=calc(unbound);
+  assert.equal(incomplete.fullDps.dps,null);
+  const notes=renderReasons({report:incomplete},incomplete.fullDps.blockers);
+  assert.equal(notes.match(/대상 위치 입력 필요/g)?.length,1);
+  assert.match(notes,/data-field-key="snapshot-2089"/);
+  const inside=condition(unbound,1,'snapshot-2089');
+  for(const doc of [inside,open(save(inside)),await decodeBuildCode(await encodeBuildCode(inside))]){
+    const calcArea=total(doc),active=calcArea.triggers[0];
+    assert.equal(active.baseCooldown,8);
+    assert.deepEqual(active.hitStages,[1,2,0,1]);
+    close(calcArea.dps,604.17984);
+    const outside=total(condition(doc,0,'snapshot-2089'));
+    assert.deepEqual(outside.triggers[0].hitStages,[0,0,0,0]);
+    close(outside.dps,461.25);
+    const crossed=total(condition(doc,2,'snapshot-2089'));
+    assert.equal(crossed.dps,null);
+    assert.equal(crossed.blockers.length,1);
+    assert.match(crossed.blockers[0],/도중에 악의의 영역.*미지원/);
+    const removed=edit(doc,{kind:'support-selection',rowIndex:1,supportIndex:2,value:''});
+    close(total(removed).dps,r.dps);
+    assert.doesNotMatch(renderResultConditions({document:removed,report:calc(removed)}),/data-key="snapshot-2089"/);
+  }
+  const normalPanel=renderSkillCalculation({document:normal,report:calc(normal),calculationIndex:1});
+  assert.match(normalPanel,/일반 저주 · 설치본 기준/);
+  assert.match(normalPanel,/TLIDB 표기 8초/);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
 test('SS14 recorded Spell Burst reuses the barrier window, not a separate duration or an average curse uptime',async()=>{
   const clock=timed(observed(observedBursts()),'0,2,6.2,6.8,9.9','0.2,2.3,6.45,6.95,10.2','',12);
-  const d=deepen(condition(attach(clock,spell,0,scorch),2));
+  const regular=deepen(condition(attach(clock,spell,0,scorch),2));
+  assert.deepEqual(total(regular).triggers[0].casts,[0,4.999,10]);
+  assert.deepEqual(total(regular).triggers[0].hitStages,[1,2,2,2,2]);
+  const d=areaZone(regular);
   const baseline=total(condition(d,0)).dps;
   assert.ok(baseline>0);
   for(const doc of [d,open(save(d)),await decodeBuildCode(await encodeBuildCode(d))]){
@@ -466,6 +619,101 @@ test('SS14 recorded Spell Burst reuses the barrier window, not a separate durati
   }
   assert.equal(JSON.stringify(base),snapshot);
 });
+function prolong(doc){
+  const slot={rowIndex:1,supportIndex:2};
+  return edit(edit(doc,{kind:'support-count',...slot,value:3}),
+    {kind:'support-selection',...slot,value:'supports-tlidb-com-cn-extended-duration'});
+}
+const impacts=(doc,times,seconds=10)=>input(input(input(doc,'firebird:mode',2),
+  'firebird:seconds',seconds),'firebird:impactTimes',times);
+
+test('SS14 linked recovery gates 1750 once, without re-timing observed hits or observed rates',async()=>{
+  const reduce='supports-tlidb-com-cn-cooldown-reduction';
+  const normal=timed(firebird,'0,0.25','0.1,0.46');
+  const speedy=support(normal,reduce);
+  const before=calc(normal),after=calc(speedy);
+  assert.deepEqual(before.componentProjection.firebird.timeline.hits,[0.1]);
+  assert.deepEqual(after.componentProjection.firebird.timeline.hits,[0.1,0.46]);
+  close(before.componentProjection.firebird.timeline.cooldown,0.4);
+  close(after.componentProjection.firebird.timeline.cooldown,0.4/1.225);
+  assert.deepEqual(after.fullDps.blockers,[]);
+  close(before.fullDps.dps,1153.125);
+  close(after.fullDps.dps,2306.25);
+  close(total(input(speedy,'firebird:damageTimes','0.1,0.41')).dps,1153.125);
+  close(total(impacts(speedy,'0.1,0.2',1)).dps,2306.25);
+  close(total(bind(support(firebird,reduce),1000,4)).dps,4612.5);
+  close(total(open(save(speedy))).dps,2306.25);
+  close(total(await decodeBuildCode(await encodeBuildCode(speedy))).dps,2306.25);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
+test('SS14 all seven curses reuse one delay on continuous reapplication. No second multiplier is stacked',async()=>{
+  const doc=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
+  for(const name of ['scorch','biting-cold','timid','vulnerability','electrocute','corruption','entangled-pain']){
+    const d=prolong(deepen(condition(run(doc,perpetual,0,'skills-tlidb-com-cn-'+name),2)));
+    const r=total(d),t=r.triggers[0];
+    close(t.duration,7.35);
+    close(t.period,.6);
+    assert.equal(t.refreshes,16);
+    assert.deepEqual(t.hitStages,[1,2,2,2]);
+    const area=total(areaZone(d,3)).triggers[0];
+    close(area.period,6.8);
+    assert.equal(area.refreshes,1);
+    assert.deepEqual(area.hitStages,t.hitStages);
+    const applied=['scorch','timid'].includes(name)?1.39:1;
+    close(r.dps,1153.125/10*applied*(1+3*1.05));
+    close(total(condition(d,1)).dps,461.25*applied*1.05);
+    close(total(condition(d,0)).dps,461.25);
+    if(name!=='scorch')continue;
+    const measured=impacts(d,'6.8,0.2,2.1,7.1,9');
+    for(const copy of [measured,open(save(measured)),await decodeBuildCode(await encodeBuildCode(measured))]){
+      const report=calc(copy);
+      assert.deepEqual(report.componentProjection.firebird.timeline.hits,[.2,2.1,6.8,7.1,9]);
+      assert.deepEqual(report.fullDps.triggers[0].hitStages,[1,2,2,2,2]);
+      close(report.fullDps.dps,1153.125/10*1.39*(1+4*1.05));
+      const panel=renderResultConditions({document:copy,report});
+      assert.match(panel,/data-key="firebird:impactTimes"/);
+      assert.doesNotMatch(panel,/data-key="firebird:(damageTimes|sameTick|rate|gainTimes)"/);
+      close(total(input(copy,'firebird:mode',1)).dps,r.dps);
+    }
+    for(const bad of ['-1','0.0001','NaN','2e0'])assert.throws(()=>impacts(d,bad));
+    assert.equal(total(impacts(d,'10')).dps,null);
+    close(total(impacts(d,'없음')).dps,0);
+    close(total(impacts(d,'0.1,0.1,0.15')).dps,3*1153.125/10*1.39);
+  }
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
+test('SS14 observed Spell Burst: overlap keeps maturity, a gap resets, exact expiry only blocks affected hits',async()=>{
+  const clock=impacts(observed(observedBursts()),'0.2,2.3,7.2,7.7,9.6',12);
+  const regular=prolong(deepen(condition(attach(clock,spell,0,scorch),2)));
+  const d=areaZone(regular,3);
+  const recast=ms=>edit(d,{kind:'bing-event',key:'ms',rowIndex:4,value:ms});
+  const twoCasts=edit(edit(regular,{kind:'bing-event-remove',rowIndex:3}),{kind:'bing-event-remove',rowIndex:2});
+  const regularRecast=ms=>edit(twoCasts,{kind:'bing-event',key:'ms',rowIndex:2,value:ms});
+  for(const [ms,stages] of [[7000,[1,2,2,2,2]],[7400,[1,2,2,1,2]]]){
+    const example=recast(ms);
+    assert.deepEqual(total(regularRecast(ms)).triggers[0].hitStages,stages);
+    close(total(regularRecast(ms)).dps,total(example).dps);
+    for(const copy of [example,open(save(example)),await decodeBuildCode(await encodeBuildCode(example))]){
+      const r=total(copy);
+      assert.deepEqual(r.triggers[0].hitStages,stages);
+      close(r.dps,ms===7000?1583.60963:1568.38261);
+    }
+  }
+  const tied=recast(7350);
+  assert.equal(total(regularRecast(7350)).dps,null);
+  // The intermediate ordinary reapplication prevents an expiration at 7.35 s.
+  const renewed=total(edit(regular,{kind:'bing-event',key:'ms',rowIndex:4,value:7350}));
+  assert.deepEqual(renewed.triggers[0].casts,[0,4.999,7.35]);
+  close(renewed.dps,1583.60963);
+  assert.equal(total(tied).dps,null);
+  assert.match(total(tied).blockers.join(' '),/저주 만료와 재발동/);
+  assert.deepEqual(total(impacts(tied,'0.2,2.3,7.2,9.6',12)).triggers[0].hitStages,[1,2,2,2]);
+  assert.equal(total(impacts(tied,'7.35',12)).dps,null);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
 test('SS14 Two-Headed Crow aligns two curses per hit, including a delayed and a different elemental multiplier',async()=>{
   function second(doc,tier=0,host='skills-tlidb-com-cn-timid'){
     const slot={rowIndex:2,supportIndex:0};
@@ -473,9 +721,9 @@ test('SS14 Two-Headed Crow aligns two curses per hit, including a delayed and a 
     d=edit(d,{kind:'support-tier',...slot,value:tier});
     const controls=calc(d).components.find(c=>c.id===perpetual).calculations.find(e=>e.rowIndex===2).controls;
     for(const {key,min} of controls)d=edit(d,{kind:'support-roll',...slot,key,value:min});
-    return edit(d,{kind:'support-condition',...slot,key:'snapshot-2087',value:2});
+    return areaZone(edit(d,{kind:'support-condition',...slot,key:'snapshot-2087',value:2}),1,2);
   }
-  const setup=d=>condition(run(d,perpetual,0,scorch),2);
+  const setup=d=>areaZone(condition(run(d,perpetual,0,scorch),2));
   const doc=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
   assert.match(total(second(setup(doc))).blockers.join(' '),/동시 저주 상한/);
   let pair=edit(doc,{kind:'spirit-selection',slotIndex:0,value:'spirits-tlidb-com-cn-awooawoo-violet'});

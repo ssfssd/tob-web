@@ -9,7 +9,21 @@ const sources={
   Perpetual_Motion:['4db32113e2b8458d885d76eb15b2b49eb69c4d17b9ebd1fcc26f0c3abdde8a05',.2],
   Spell_Burst:['dd8cde5cc8e94dfb063d1e445e52a977a1b85aacac141065174f3022439bee04',.1],
 };
-const curses=new Set(['Biting_Cold','Corruption','Electrocute','Entangled_Pain','Scorch','Timid','Vulnerability']);
+// These SS14 cards show 8 s. Their installed skill stones each bind
+// [normal, normal, following area]. SkillMode starts at 0. Terrain of
+// Malice (135380 → 232) explicitly switches to mode 2 and sets 8 s.
+// 2320 used by these two activation media does not change SkillMode.
+const curses={
+  Timid:'9ba065239049da965305de6c4dd94df82411992c544fae3be6d7fc18462038d1',
+  Electrocute:'a895f7f891102241a309e80cb61d9c06bc61f9978e34c7a11d8b3708251693e4',
+  Vulnerability:'d7e710e269d7309649402372ec138df76e1d065d88d249a1fb4c453f2e342ee0',
+  Scorch:'43e77a71222b21e9b8b4d397281bad029e80d14561944629d8db66cc038c8b9a',
+  Entangled_Pain:'c53dc99a1a43769010bb3e1c6b709df212195b194aef444448626a6cf276b8ac',
+  Biting_Cold:'ed3a6f3943e24ed52c811e644478ec8c3ebb8b74af9d5d2d11ab3c16fbaeb4b7',
+  Corruption:'b83415056a710ad12e769fc71e9e3e48d322ee23443ac0c08ce9551a430074cc',
+};
+export const CURSE_AREA_SUPPORT='supports-tlidb-com-cn-terrain-of-malice';
+const areaHash='4c5ed1370eb10bd0e7228fd3f364bfc64ca4627b2079030511af25258ba7195f';
 const forced='skills-tlidb-com-cn-forced-start';
 const forcedHash='a933520f0c9078c54b4056fa1bd7a7fbbaebdbba4be803361e31a40276e8c99e';
 
@@ -17,7 +31,7 @@ export function triggerHost(record,key,host,interval) {
   const source=sources[key], skill=SS14_CARDS_EN.records[host];
   if(!source||record.sourcePageSha256!==source[0]||source[1]!==interval||skill?.season!=='SS14')return;
   if(host===forced&&skill.sourcePageSha256===forcedHash)return 'forced-start';
-  if(curses.has(skill.sourceRecordKey)&&skill.tags?.includes('Curse')
+  if(Object.hasOwn(curses,skill.sourceRecordKey)&&curses[skill.sourceRecordKey]===skill.sourcePageSha256&&skill.tags?.includes('Curse')
     &&skill.detail.includes('Cooldown\n8 s\n')&&skill.detail.includes('Lasts 5 s.'))return 'curse';
 }
 
@@ -64,6 +78,22 @@ function multiplier(effects,stats) {
   return (1+inc/100)*more;
 }
 
+// Same gear and global sources as the linked curse. A host-only support
+// affects only the row to which it is actually linked.
+export function skillClockEffects(projection,components,links) {
+  const effects=[...projection.effects,...components.filter(c=>c.category==='gear')
+    .flatMap(c=>c.calculations??[]).flatMap(validSeasonGearEffects)];
+  for(const e of links.flatMap(l=>l.effects??[])){
+    if(!['supported-skill-duration','supported-skill-cooldown-recovery-speed'].includes(e.stat))continue;
+    effects.push({...e,stat:e.stat==='supported-skill-duration'?'skill_duration':'cooldown_recovery_speed',
+      operation:e.operation==='add'?'add_percent':e.operation});
+  }
+  return {
+    recovery:multiplier(effects,['cooldown_recovery_speed']),
+    duration:multiplier(effects,['skill_duration','skill_effect_duration']),
+  };
+}
+
 // start ready, measure [0,seconds). Do not infer an activation from an
 // Overload cast, a repeat hit, a duration roll or the number of charges.
 function recordedSchedule(events,seconds,cooldown,duration,interval) {
@@ -105,35 +135,66 @@ function timedCurseWindow(clock,seconds,duration) {
     acceptedRate:Math.ceil(seconds*clock.acceptedRate-1e-10)/seconds};
 }
 
+// 611820480 keeps an affix per target. Condition 184 selects the same
+// Wait child while the curse tag stays present. Reapplying inside an active
+// window extends its end, without starting another delay or stacking 5720.
+function curseWindows(casts,duration,joinTies) {
+  const windows=[];
+  for(const time of casts){
+    const last=windows.at(-1);
+    if(last&&time-last.end<(joinTies?1e-9:-1e-9))last.end=time+duration;
+    else windows.push({start:time,end:time+duration});
+  }
+  return windows;
+}
+
 function curseCoverage(clock,duration,delay,hits) {
   const {casts,seconds,period}=clock;
   const eps=1e-9;
-  let matureShare=0;
-  if(delay&&clock.rate>0){
-    if(casts?casts.some((t,i)=>i&&t-casts[i-1]<=duration+eps):period<=duration+eps)
-      return {problem:'저주가 끝나기 전에 다시 발동할 때 저주 심화의 대기 시간 갱신은 미지원입니다.'};
-    matureShare=casts?casts.reduce((sum,t)=>sum+Math.max(0,Math.min(duration,seconds-t)-delay),0)/seconds
-      :Math.max(0,duration-delay)/period;
+  const ambiguous={problem:'저주 만료와 재발동이 겹쳐 저주 심화의 대기 시간 갱신 순서는 미지원입니다.'};
+  if(!casts){
+    if(!delay||!clock.rate)return {curseShare:clock.uptime,matureShare:0};
+    if(Math.abs(period-duration)<=eps)return ambiguous;
+    // Uniform damage uses steady state. A continuous curse is already
+    // mature there. Timed samples below always include the initial delay.
+    const continuous=period<duration;
+    return {curseShare:clock.uptime,continuous,matureShare:continuous?1:Math.max(0,duration-delay)/period};
   }
-  if(!hits)return {curseShare:clock.uptime,matureShare};
-  let active=0,mature=0;
+
+  const windows=curseWindows(casts,duration,false);
+  const ties=delay&&windows.some((w,i)=>i&&Math.abs(w.start-windows[i-1].end)<=eps);
+  const joined=ties?curseWindows(casts,duration,true):windows;
+  const refreshes=casts.length-windows.length;
+  if(!hits){
+    const share=list=>list.reduce((sum,w)=>sum+Math.max(0,Math.min(w.end,seconds)-w.start-delay),0)/seconds;
+    const matureShare=delay?share(windows):0;
+    if(ties&&Math.abs(matureShare-share(joined))>eps)return ambiguous;
+    return {curseShare:clock.uptime,matureShare,refreshes};
+  }
+  let active=0,mature=0,i=0,j=0;
   const hitStages=[];
   for(const hit of hits){
-    // A hit on the same tick as a state change is not evidence of which
-    // ran first. An older still-active curse covers the tie unambiguously.
-    const age=casts.map(t=>hit-t).filter(a=>a>=-eps&&a<=duration+eps);
-    if(!age.length){hitStages.push(0);continue;}
-    if(!age.some(a=>a>eps&&a<duration-eps))
+    while(i<windows.length&&windows[i].end<hit-eps)i++;
+    const w=windows[i];
+    if(!w||hit<w.start-eps){hitStages.push(0);continue;}
+    if(hit<=w.start+eps||hit>=w.end-eps)
       return {problem:hit+'초의 장벽 폭발과 저주 발동·만료 순서는 미지원입니다.'};
     active++;
-    if(delay&&age.some(a=>Math.abs(a-delay)<=eps))
+    const age=hit-w.start;
+    if(delay&&Math.abs(age-delay)<=eps)
       return {problem:hit+'초의 장벽 폭발과 저주 심화 발동 순서는 미지원입니다.'};
-    const deep=delay&&age.some(a=>a>delay);
+    // A tie between expiration and reapplication is material only for
+    // hits whose multiplier would differ between the two possible orders.
+    if(ties&&age<delay){
+      while(j<joined.length&&joined[j].end<hit-eps)j++;
+      if(hit-joined[j].start>=delay-eps)return ambiguous;
+    }
+    const deep=delay&&age>delay;
     if(deep)mature++;
     hitStages.push(deep?2:1);
   }
   const share=count=>hits.length?count/hits.length:0;
-  return {hitCount:hits.length,hitStages,activeHits:active,matureHits:mature,curseShare:share(active),matureShare:share(mature)};
+  return {hitCount:hits.length,hitStages,activeHits:active,matureHits:mature,refreshes,curseShare:share(active),matureShare:share(mature)};
 }
 
 function schedule(gate,cooldown,duration,build,offense,timeline) {
@@ -172,22 +233,23 @@ function resolveGate(build,report,offense,links,link,gate) {
   if(!entry||entry.blockers.length||gate.mode===null||link.blockers.length
     ||!(gate.host==='curse'?curse&&!curse.blockers.length:forcedSkill))return;
   const other=links.filter(l=>l.rowIndex===row&&l!==link);
+  const areas=other.filter(l=>l.mechanics?.some(m=>m.kind==='curse-area-cooldown'));
+  const area=areas[0],areaCd=area?.mechanics.find(m=>m.kind==='curse-area-cooldown')?.value;
+  if(!!area!==gate.area||areas.length>1||area&&(area.receipt?.sourcePageSha256!==areaHash||areaCd!==8))
+    return problem('악의의 영역 보조의 SS14 쿨타임 변경을 확인하세요.');
+  if(area&&gate.areaPosition===2)
+    return problem('대상이 도중에 악의의 영역에 들어오거나 나간 경우의 저주 적용 시간은 미지원입니다.');
   const aged=other.flatMap(l=>l.mechanics??[]).filter(m=>m.kind==='timed-curse-delay');
   if(aged.length>1||other.some(l=>l.blockers.length||l.mechanics?.some(m=>!curse||
-    !['timed-curse-delay','timed-curse-more'].includes(m.kind))||l.effects?.some(e=>![
+    !['timed-curse-delay','timed-curse-more','curse-area-cooldown'].includes(m.kind))||l.effects?.some(e=>![
     'supported-skill-duration','supported-skill-cooldown-recovery-speed','mana-cost-multiplier',
     'supported-skill-curse-effect','supported-skill-area'].includes(e.stat))))
     return problem('촉발체와 다른 보조 효과의 발동 순서는 미지원입니다.');
-  const effects=[...report.componentProjection.effects,...report.components.filter(c=>c.category==='gear')
-    .flatMap(c=>c.calculations??[]).flatMap(validSeasonGearEffects)];
-  for(const e of other.flatMap(l=>l.effects??[])){
-    if(!['supported-skill-duration','supported-skill-cooldown-recovery-speed'].includes(e.stat))continue;
-    effects.push({...e,stat:e.stat==='supported-skill-duration'?'skill_duration':'cooldown_recovery_speed',
-      operation:e.operation==='add'?'add_percent':e.operation});
-  }
-  const recovery=multiplier(effects,['cooldown_recovery_speed'])*(1+gate.recovery/100);
-  const length=multiplier(effects,['skill_duration','skill_effect_duration'])*(1+gate.duration/100);
-  const cooldown=(forcedSkill?.cooldown??8)/recovery, duration=(forcedSkill?.duration??5)*length;
+  const clock=skillClockEffects(report.componentProjection,report.components,other);
+  const recovery=clock.recovery*(1+gate.recovery/100);
+  const length=clock.duration*(1+gate.duration/100);
+  const baseCooldown=forcedSkill?.cooldown??areaCd??.5;
+  const cooldown=baseCooldown/recovery, duration=(forcedSkill?.duration??5)*length;
   if(!(Number.isFinite(cooldown)&&cooldown>0&&Number.isFinite(duration)&&duration>0))return problem('촉발 스킬의 쿨타임과 지속 시간 보정을 확인하세요.');
   const timeline=report.componentProjection.firebird?.timeline;
   const result=schedule(gate,cooldown,duration,build,offense,timeline);
@@ -195,9 +257,12 @@ function resolveGate(build,report,offense,links,link,gate) {
   if(curse){
     if(gate.alignBarrier&&offense.rows.some(r=>!r.firebird))
       return problem('다른 공격의 적중 시각은 장벽 폭발과 함께 계산할 수 없습니다. 균등 분포를 선택하세요.');
-    const coverage=curseCoverage(result,duration,aged[0]?.value,gate.alignBarrier?timeline.hits:null);
+    const hits=gate.alignBarrier?timeline.hits:null;
+    const outside=area&&gate.areaPosition===0;
+    const coverage=outside?{curseShare:0,matureShare:0,...(hits&&{hitCount:hits.length,hitStages:hits.map(()=>0),activeHits:0,matureHits:0})}
+      :curseCoverage(result,duration,aged[0]?.value,hits);
     if(coverage.problem)return problem(coverage.problem);
-    Object.assign(result,coverage,{delay:aged[0]?.value});
+    Object.assign(result,coverage,{baseCooldown,areaPosition:gate.areaPosition,delay:aged[0]?.value});
   }
   return {rowIndex:row,host:gate.host,name:skill.name,burst:gate.burst,cooldown,duration,...result,
     ...(forcedSkill&&{speed:forcedSkill.speed,immediate:result.rate>0}),...(curse&&{cursePath:curse.path})};

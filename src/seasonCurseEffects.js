@@ -43,7 +43,7 @@ export function applySeasonCurses(rows,build,levelBonus) {
       ?inspectSeasonSupport({...first,level:first.level+levelBonus(null,index,true)},{rowIndex:index,supportIndex:0,isTarget:true,build,
         binding:build.ss14Inputs?.supports?.[index+':0']}) : null;
     const gate=medium?.mechanics?.find(m=>m.kind==='medium-gate'&&m.host==='curse');
-    const state=gate?(gate.mode===null?undefined:Number(gate.mode>0)):binding?.sourcePageSha256===card.sourcePageSha256?binding.value:undefined;
+    const state=gate?(gate.mode===null?undefined:Number(gate.mode>0&&gate.areaPosition!==0)):binding?.sourcePageSha256===card.sourcePageSha256?binding.value:undefined;
     if(gate&&medium.blockers.length){for(const reason of medium.blockers)fail(row,reason);continue;}
     if(!gate)row.conditionControls.push({key,conditionGroup:key,kind:'boolean',max:1,label:`${row.name} 대상에게 적용 중`,
       sourcePageSha256:card.sourcePageSha256,sourceText:card.detail,value:[0,1].includes(state)?state:''});

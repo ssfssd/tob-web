@@ -1215,8 +1215,16 @@ export function evaluateTlidbSkillDamage(input = {}) {
     // An observed successful trigger rate already includes any gating.
     actionRate = context.observedTriggerRate;
     cadence = { kind:'trigger', rate:actionRate };
-    for (const [index,effect] of resolved.entries()) if (effect && !traced[index] && speedKind(effect.stat))
-      exclude(index, 'cadence', 'observed-trigger-rate');
+    for (const [index,effect] of resolved.entries()) {
+      if (!effect || traced[index]) continue;
+      if (speedKind(effect.stat)) exclude(index, 'cadence', 'observed-trigger-rate');
+      // Barrier Burst uses the linked support in skillClockEffects before counting
+      // successful casts. Measured impacts also include that gate already.
+      else if (effect.stat === 'supported-skill-cooldown-recovery-speed'
+        && ['add', 'more'].includes(effect.operation) && Number.isFinite(effect.value)
+        && !effect.condition && !effect.conditionRequirements && !effect.target && !effect.per)
+        exclude(index, 'cooldown', 'observed-trigger-rate');
+    }
   } else if (hasCadence && !["attack", "spell"].includes(cadenceKind)) {
     castTimeEffects.forEach(({ index }) => exclude(index, "cadence", "cadence-kind-unavailable", true));
     synthetic("cadence", "cadence-kind-unavailable");

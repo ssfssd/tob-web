@@ -23,6 +23,7 @@ import { recommendSeasonWorkspaces, SEASON_ADVISOR_METRICS, preferredSeasonDpsMe
 import { RESULT_TABS, seasonCastShareSlots } from './seasonResultPanels.js';
 import { rankTrialInputs } from './seasonInputRequirements.js';
 import { SEASON_DPS_SKILL_FIELDS, seasonDotWindowTrim, seasonDotWindowRepairs, seasonDotWindowRole, seasonDotWindowMerge } from './seasonDps.js';
+import { BARRIER_CLOCK_FIELDS } from './seasonBarrierTimeline.js';
 import {rankSeasonUpgrades,copySeasonUpgrade,copySeasonSkillTrial,copySeasonGearTrial,GEAR_UPGRADE_SOURCES,BLOCKED_CANDIDATE_PAGE_SIZE,RANKED_CANDIDATE_PAGE_SIZE,CRAFT_RANK_TIERS} from './seasonUpgradeRanking.js';
 import { createSeasonEditComparison, encounterInputChanges } from './seasonEditComparison.js';
 import { captureShelf, readShelf, SHELF_KEY } from './seasonShelf.js';
@@ -72,11 +73,12 @@ function describeLoadoutChanges(before,after){
 const stringKinds = new Set(["name", "custom-options", "hero-selection", "hero-choice", "skill-selection", "gear-selection", "support-selection", "memory-selection", "slate-affix", "talent-board", "spirit-selection", "destiny-selection", "thea-board", "elixir-selection", "elixir-ingredient", "module-selection", "module-option", "nether-layout", "nether-quality", "nether-banishment"]);
 export function readSeasonPlannerEdit(input) {
   const d = input.dataset, kind = d.seasonEdit;
-  const dpsField = kind==='dps-input' ? SEASON_DPS_SKILL_FIELDS[d.key?.split(':')[1]] : null;
+  const dpsFields=d.key?.startsWith('firebird:')?BARRIER_CLOCK_FIELDS:SEASON_DPS_SKILL_FIELDS;
+  const dpsField = kind==='dps-input' ? dpsFields[d.key?.split(':')[1]] : null;
   const rowIndex = kind === 'elixir-selection' && d.row === undefined ? undefined : Number(d.row);
   return { kind, rowIndex, supportIndex: Number(d.support), slotIndex: Number(d.slot), key: d.key ?? d.choice ?? d.roll,
     value: stringKinds.has(kind) || kind==='bing-event-source' || kind==='memory-tier' ? input.value
-      : dpsField?.times || dpsField?.windows || kind==='dps-input'&&/^firebird:(gain|damage|loss)Times$/u.test(d.key) ? input.value.trim()
+      : dpsField?.times || dpsField?.windows ? input.value.trim()
       : String(input.value).trim() === "" ? "" : Number(input.value) };
 }
 const editKey = e => JSON.stringify([e.kind, e.rowIndex, e.supportIndex, e.slotIndex, e.key]);

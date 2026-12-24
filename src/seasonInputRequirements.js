@@ -53,6 +53,17 @@ export function seasonConditionControlLabel(control) {
 export function inputDestinations(report,reason,dps=report?.fullDps) {
   const links=[];
   const firebird=report?.componentProjection?.firebird;
+  if(reason.endsWith('악의의 영역 · 대상 위치 입력 필요')){
+    for(const c of report?.components??[]){
+      if(c.category!=='supports')continue;
+      for(const row of c.calculations??[]){
+        if(row.conditionControls?.some(field=>field.key==='snapshot-2089'&&field.value===''))
+          links.push({section:'combat',tab:'conditions',index:row.rowIndex,supportIndex:row.supportIndex,
+            edit:'support-condition',key:'snapshot-2089',label:'스킬 '+(row.rowIndex+1)+' · 영역 위치 선택'});
+      }
+    }
+    return links;
+  }
   if(firebird&&reason.startsWith('장벽 폭발에 겹치는 저주')){
     if(!firebird.timeline)return [{section:'combat',tab:'conditions',role:'dock-firebird',
       edit:'dps-input',key:'firebird:mode',label:'장벽 피격 시각 선택'}];

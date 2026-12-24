@@ -1,4 +1,4 @@
-import { triggerHost } from './seasonMediumTriggers.js';
+import { CURSE_AREA_SUPPORT, triggerHost } from './seasonMediumTriggers.js';
 
 // A trigger attempt is not a cast. These inputs are successful events in a
 // steady interval on one target, before hit chance. No duration / chance roll
@@ -54,7 +54,7 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
     const burst=key==='Spell_Burst';
     const curse=hostType==='curse';
     const choices=[[0,'발동 불가'],[1,burst?'일정한 매직 버스트':'0.2초마다 시도']];
-    const timedBarrier=curse&&build.ss14Inputs?.dps?.firebird?.mode===1;
+    const timedBarrier=curse&&[1,2].includes(build.ss14Inputs?.dps?.firebird?.mode);
     if(burst&&build.ss14Inputs?.bingBurstEvents?.length)
       choices.push([2,timedBarrier?'장벽과 같은 기록 · 시작 시 준비 완료':'발동 기록 · 시작 시 준비 완료']);
     else if(!burst&&timedBarrier)choices.push([2,'장벽과 같은 구간 · 시작 시 즉시 발동']);
@@ -62,9 +62,12 @@ export function activationFlow({record,detail,build,base,binding,medium,facts,wi
     const alignBarrier=mode===2&&timedBarrier;
     controls.at(-1).assumption='발동 시 대상·자원 충족'+(alignBarrier?' · 폭발 적중 시각별 적용':curse?' · 대미지 균등 분포':'');
     const seconds=mode===2&&!alignBarrier?read(8,'발동 기록 측정 시간 (초)',86400):undefined;
+    const area=curse&&slot.supports.some(s=>s?.supportId===CURSE_AREA_SUPPORT);
+    const areaPosition=area&&mode>0?read(9,'악의의 영역 · 대상 위치',2,true,
+      [[1,'계속 영역 안'],[0,'계속 영역 밖'],[2,'도중에 진입·이탈']]):undefined;
     const recovery=known('추가 쿨타임 회복 속도'),duration=known('추가 지속 시간');
     if(!Number.isFinite(recovery)||!Number.isFinite(duration))return null;
-    add('medium-gate',known('원문 간격'),{interval:known('원문 간격'),mode,seconds,burst,alignBarrier,host:hostType,recovery,duration});
+    add('medium-gate',known('원문 간격'),{interval:known('원문 간격'),mode,seconds,burst,alignBarrier,host:hostType,recovery,duration,area,areaPosition});
   }else if(host==='skills-tlidb-com-cn-compound-tonic'&&Object.hasOwn(recoveryTriggers,key)&&signals[key].test(detail)){
     const duration=known('추가 지속 시간');
     if(key!=='Rejuvenation'&&(!Number.isFinite(duration)||!Number.isFinite(known('추가 쿨타임 회복 속도'))))return null;

@@ -1,6 +1,7 @@
 import { FIREBIRD_BARRIER_BURST_SKILL_ID as skillId, FIREBIRD_NECKLACE_ITEM_ID as necklace, firebirdGrantLevel } from './skillRuntimeModel.js';
 import { observedTimeList } from './seasonChargeTimeline.js';
-import { BARRIER_CLOCK_FIELDS, barrierTimeline } from './seasonBarrierTimeline.js';
+import { BARRIER_CLOCK_FIELDS, FIREBIRD_COOLDOWN, barrierSourceGroups, barrierTimeline } from './seasonBarrierTimeline.js';
+import { skillClockEffects } from './seasonMediumTriggers.js';
 import { seasonEffectLevelBonus, seasonGearLevelBonus, seasonOverlevelDamageMultiplier, seasonOverlevelEffects, seasonRevelationLevelBonus } from './seasonSkillLevels.js';
 
 // SS14 skill stone 1750 → graph 841792 → damage 481. P1 reads resource 23,
@@ -12,7 +13,7 @@ const card = Object.freeze({
   sourcePageSha256:necklaceHash, descriptionUrl:'https://tlidb.com/ko/Barrier_Burst',
   graphSha256:'dd549656a1035f61a597817fd2e830042beb1b9e30e4f89324ef8e205242a06d',
   damageSha256:'ded62be13e6328d7f3c5ada1d752fa8b25c4504b0d4b7b511c0f8e7413f99490',
-  stone:1750, graph:841792, damage:481, resource:23, percent:75, effectiveness:100, critical:500,
+  stone:1750, graph:841792, damage:481, resource:23, percent:75, effectiveness:100, critical:500, cooldown:FIREBIRD_COOLDOWN,
   tags:Object.freeze(['Spell','Fire','Area']), attributes:Object.freeze(['Strength','Intelligence']),
   detail:'주변 적에게 장벽 수치의 일정 비율만큼 주술 화염 대미지를 입힌다.',
 });
@@ -24,13 +25,18 @@ export const FIREBIRD_FIELDS = Object.freeze({
 });
 
 export function validFirebirdObservation(input) {
+  const groups=barrierSourceGroups(input?.damageTimes);
   return input !== null && typeof input==='object' && !Array.isArray(input)
     && input.sourcePageSha256===necklaceHash && [20,25].includes(input.grant)
     && Object.keys(input).every(k=>{
       if(k==='sourcePageSha256'||k==='grant')return true;
+      if(k.startsWith('attackersAt')){
+        const group=groups.find(g=>g.key===k);
+        return !!group&&Number.isInteger(input[k])&&input[k]>0&&input[k]<=group.n;
+      }
       if(!Object.hasOwn(FIREBIRD_FIELDS,k))return false;
       const def=FIREBIRD_FIELDS[k],value=input[k];
-      if(def.times)return !!observedTimeList(value,true,k==='damageTimes');
+      if(def.times)return !!observedTimeList(value,true,k==='damageTimes'||k==='impactTimes');
       return Number.isFinite(value)&&value>=def.min&&value<=def.max&&(!def.integer||Number.isInteger(value))
         &&(k!=='seconds'||Math.abs(value*1000-Math.round(value*1000))<1e-7);
     });
@@ -39,14 +45,20 @@ export function validFirebirdObservation(input) {
 export function editFirebirdObservation(build,field,value) {
   const grant=firebirdGrantLevel(build);
   const inputs=build.ss14Inputs;
-  if(!grant||inputs.gear?.[4]?.sourcePageSha256!==necklaceHash||!Object.hasOwn(FIREBIRD_FIELDS,field))
-    throw new Error('제련된 새의 목걸이와 장벽 폭발 조건을 확인하세요.');
   const previous=inputs.dps?.firebird;
+  const group=previous?.sameTick===3&&barrierSourceGroups(previous.damageTimes).find(g=>g.key===field);
+  if(!grant||inputs.gear?.[4]?.sourcePageSha256!==necklaceHash||!group&&!Object.hasOwn(FIREBIRD_FIELDS,field))
+    throw new Error('제련된 새의 목걸이와 장벽 폭발 조건을 확인하세요.');
   const next=previous?.grant===grant ? {...previous} : {grant,sourcePageSha256:necklaceHash};
-  if(field==='damageTimes'&&value!==next.damageTimes)delete next.sameTick;
+  if(field==='damageTimes'&&value!==next.damageTimes){
+    delete next.sameTick;
+    for(const key of Object.keys(next))if(key.startsWith('attackersAt'))delete next[key];
+  }
+  if(group&&value!==''&&(!Number.isInteger(value)||value<1||value>group.n))
+    throw new Error('공격자 수는 해당 시각의 피격 횟수 이하여야 합니다.');
   if(value==='')delete next[field];else next[field]=value;
-  if(!validFirebirdObservation(next))throw new Error(FIREBIRD_FIELDS[field].times
-    ?'0초부터 시각을 쉼표로 구분해 입력하세요. 소수 셋째 자리까지 가능하며 피격만 중복 입력할 수 있습니다.'
+  if(!validFirebirdObservation(next))throw new Error(FIREBIRD_FIELDS[field]?.times
+    ?'0초부터 시각을 쉼표로 구분해 입력하세요. 소수 셋째 자리까지 가능하며 피격·적중 시각만 중복 입력할 수 있습니다.'
     :'장벽 조건의 입력 범위를 확인하세요. 시각은 소수 셋째 자리까지 입력할 수 있습니다.');
   inputs.dps??={version:1,enemy:{},skills:{}};
   if(!Object.keys(FIREBIRD_FIELDS).some(key=>next[key]!==undefined))delete inputs.dps.firebird;
@@ -125,7 +137,9 @@ export function projectFirebird(build,components,projection,resources) {
   const gained=observation.gained??calculated;
   const headgear=components.find(c=>c.category==='gear'&&c.calculations?.some(e=>e.barrierHeadgear))
     ?.calculations.find(e=>e.barrierHeadgear)?.barrierHeadgear;
-  const timeline=observation.mode===1?barrierTimeline(observation,headgear,energyShield):null;
+  const links=components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[]).filter(c=>c.rowIndex===0);
+  const timeline=observation.mode?barrierTimeline(observation,headgear,energyShield,
+    skillClockEffects(projection,components,links).recovery):null;
   const rate=timeline?timeline.rate:observation.rate;
   const blockers=[];
   if(!Number.isInteger(level)||level<1||level>40)blockers.push('장벽 폭발의 적용 레벨을 확인하세요.');
