@@ -76,7 +76,7 @@ export function readSeasonPlannerEdit(input) {
   const rowIndex = kind === 'elixir-selection' && d.row === undefined ? undefined : Number(d.row);
   return { kind, rowIndex, supportIndex: Number(d.support), slotIndex: Number(d.slot), key: d.key ?? d.choice ?? d.roll,
     value: stringKinds.has(kind) || kind==='bing-event-source' || kind==='memory-tier' ? input.value
-      : dpsField?.times || dpsField?.windows ? input.value.trim()
+      : dpsField?.times || dpsField?.windows || kind==='dps-input'&&/^firebird:(gain|damage|loss)Times$/u.test(d.key) ? input.value.trim()
       : String(input.value).trim() === "" ? "" : Number(input.value) };
 }
 const editKey = e => JSON.stringify([e.kind, e.rowIndex, e.supportIndex, e.slotIndex, e.key]);

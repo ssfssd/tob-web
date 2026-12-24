@@ -1364,7 +1364,8 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     else if (numbedOnHit && combat && build.ss14Inputs?.theaCycle?.mode !== "automatic")
       reasons.push("고압전기의 마취는 티아1 자동 은총의 복합 발동에서 계산합니다.");
     if ((direct.supported || !direct.blockers.length)
-      && (!hasHit && !hasDot || basis?.projectileHits !== 1 || !finite(basis?.rate) || hasHit && basis.rate <= 0))
+      && (!hasHit && !hasDot || basis?.projectileHits !== 1 || !finite(basis?.rate)
+        || hasHit && basis.rate <= 0 && !(basis.rate===0&&direct.firebird?.timeline?.rate===0)))
       reasons.push("명중·지속 대미지 유형 또는 시전 빈도 분리 미완료");
     if (basis?.nativeSpellBurst) reasons.push("스킬·보조에서 부여한 매직 버스트의 적용 범위 분리 미완료");
     const observedDotExclusion = e => hasDot && (direct.meltingStrike&&e.stat==='persistent-fire-duration'
@@ -1840,7 +1841,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       else targetRate*=1+b.ashHits*(431+646)/(322+483);
     }
     const media=linkedMechanics.filter(m=>['direct-trigger','tangle-active','prepare-cast'].includes(m.kind));
-    if(direct.firebird?.rate)media.push({kind:'barrier-burst',value:direct.firebird.rate,bonus:0});
+    if(finite(direct.firebird?.rate))media.push({kind:'barrier-burst',value:direct.firebird.rate,bonus:0});
     if(media.length>1)reasons.push('서로 다른 자동 발동의 동시 처리 순서 미지원');
     const medium=media[0]&&{...media[0]};
     if(medium?.kind==='tangle-active'||medium?.kind==='prepare-cast'){

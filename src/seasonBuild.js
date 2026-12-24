@@ -8,7 +8,7 @@ import { projectTriggeredDefense, calculateWithMediums } from './seasonMediumTri
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import {bindChargeGear} from './seasonChargeGear.js';
 import { extractGreedScaling, projectInsatiableGreed } from './seasonLawOfGreedReservation.js';
-import { bindFirebirdGear, firebirdRuntime, projectFirebird } from './seasonFirebird.js';
+import { bindFirebirdGear, bindBarrierHeadgear, firebirdRuntime, projectFirebird } from './seasonFirebird.js';
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { corrosionCard,isImplicitRoll } from './seasonCorrosion.js';
 import { parseTlidbGearTooltip, projectTlidbGearTooltipRollValues } from "./tlidbGearTooltipCalculation.js";
@@ -161,12 +161,14 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
       ? rollValues[e.roll.key] : null : e.value }));
   const charge = isTarget ? bindChargeGear(item.id,record,build,rolled,parsedBlockers) : undefined;
   const greed = isTarget ? extractGreedScaling(item.id,record,rolled) : null;
-  const conditional = resolveSeasonGearConditions(greed?.other ?? charge?.effects ?? rolled, build,
+  const firebirdGear = isTarget ? bindFirebirdGear(build,slotIndex,record,parsedBlockers,rolled) : null;
+  const barrierHeadgear=isTarget?bindBarrierHeadgear(build,slotIndex,record,parsedBlockers,rolled):null;
+  const otherEffects = rolled.filter(e=>!['firebird_barrier_shield','webbed_shield_limit','webbed_break_hits'].includes(e.stat));
+  const conditional = resolveSeasonGearConditions(greed?.other ?? charge?.effects ?? otherEffects, build,
     { path: `gear.slots.${slotIndex}.${item.id}.conditions`, sourcePageSha256: record.sourcePageSha256 });
   const mapped = mapTlidbTooltipEffects(conditional.effects.filter(e => !SEASON_LOCAL_WEAPON_STATS.has(e.stat) && !SEASON_GLOBAL_FLAT_STATS.has(e.stat) && !logMechanicStats.has(e.stat) && !SEASON_NATIVE_GEAR_STATS.has(e.stat) && !isObservedTerraGearEffect(e)));
   const resolution = resolveTlidbTooltipEffects(mapped.effects, { rollValues });
-  const firebirdGear = isTarget ? bindFirebirdGear(build,slotIndex,record,parsedBlockers) : null;
-  const remaining=firebirdGear?.blockers??charge?.blockers??parsedBlockers;
+  const remaining=firebirdGear?.blockers??barrierHeadgear?.blockers??charge?.blockers??parsedBlockers;
   const reasons = [...remaining, ...conditional.blockers, ...mapped.blockers, ...resolution.excluded];
   const effectReasons = [...new Set([...conditional.blockers,...parsedBlockers.filter(issue=>issue.sourceConflict)].map(issue=>issue.reason))];
   if (remaining.some(issue=>!issue.sourceConflict) || mapped.blockers.length || resolution.excluded.length)
@@ -180,6 +182,7 @@ function inspectGear(item, slot, records, { targetBinding, isTarget = false, sou
     ...(charge&&{chargeGear:charge.chargeGear}),
     ...(greed && { greedScaling: greed.perStack }),
     ...(firebirdGear && { firebirdGear }),
+    ...(barrierHeadgear && { barrierHeadgear }),
     ...corrosion,
     conditionControls: conditional.conditions, inactive: [...conditional.inactive,...inactive],
     comparison: { scope: "gear-card-contributions-only", rows: sourceSeason === "SS13" && sourceSlot?.itemId === item.id ? compareSeasonGearEffects(item, sourceSlot, parsed, rollValues) : [],
@@ -398,7 +401,6 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     row.reasons = [...new Set(row.calculations.flatMap(e => e.blockers))];
     row.status = row.reasons.length ? "partial" : "mapped";
   }
-  projectFirebird(build,components,componentProjection);
   projectTriggeredDefense(components);
   projectTonicSupports(components);
   const blessings = projectSeasonBlessings(build, componentProjection, components);
@@ -412,12 +414,13 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
   }
   projectSeasonClockwork(componentProjection, components);
   projectInsatiableGreed(build, components, componentProjection);
+  const character = calculateSeasonCharacter(build, components, componentProjection);
+  projectFirebird(build,components,componentProjection,character.values);
   const blockers = [...inputs.extra, ...componentProjection.allocation.issues.map((row) => ({ ...row, label: "배치 검증" })), ...componentProjection.rows.filter((row) => row.blockers.length).map((row) => ({
     path: row.path, label: row.name, reason: [...new Set(row.blockers.map((entry) => entry.reason))].join(" · "),
   })), ...components.filter((row) => row.status !== "mapped")
     .map((row) => ({ path: row.paths[0], label: `${row.label} · ${row.name}`, reason: row.reasons.join(" · ") || "원본 입력과 계산 연결 미완료" })),
     { path: "season-rules", label: "시즌 기본 규칙", reason: "SS14 기본 속성·레벨·히어로·방어·자원 및 전체 결합 공식의 시즌별 검증 미완료" }];
-  const character = calculateSeasonCharacter(build, components, componentProjection);
   if (blessings.blockers.length) {
     character.values.damageTakenMultiplier = null;
     character.survival.values.damageTakenMultiplier = null;

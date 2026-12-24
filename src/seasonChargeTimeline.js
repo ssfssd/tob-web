@@ -31,13 +31,13 @@ export const chargeEventFields={
   leapBoss:{label:'보스 수',min:0,max:1000,integer:true,defaultValue:0},
 };
 
-export function observedTimeList(value, allowZero = false) {
+export function observedTimeList(value, allowZero = false, allowCoincident = false) {
   if (typeof value !== 'string' || value.length > 4096) return null;
   if (value.trim() === '없음') return [];
   const entries = value.split(',');
   if (entries.length > 100 || entries.some(entry => !/^\s*\d+(?:\.\d{1,3})?\s*$/u.test(entry))) return null;
   const times = entries.map(Number);
-  if (times.some(time => time < 0 || (!allowZero && time === 0) || time >= 3600) || new Set(times).size !== times.length) return null;
+  if (times.some(time => time < 0 || (!allowZero && time === 0) || time >= 3600) || (!allowCoincident && new Set(times).size !== times.length)) return null;
   return times.sort((a,b)=>a-b);
 }
 

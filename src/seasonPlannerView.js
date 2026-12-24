@@ -782,7 +782,7 @@ export function renderEquippedSkillStats(s) {
     const saved=slot?.skillId?title(slot.skillId):'미장착';
     return `<section data-role="skill-level-stats"><strong>목걸이 · 장벽 폭발 Lv.${entry.level}</strong>
       <small>목걸이 해제 시 ${esc(saved)}</small>
-      ${button('장벽 조건','result-tab','data-tab="conditions" data-focus-role="dock-firebird" data-field="dps-input" data-field-key="firebird:gained"')}</section>`;
+      ${button('장벽 조건','result-tab','data-tab="conditions" data-focus-role="dock-firebird" data-field="dps-input" data-field-key="firebird:mode"')}</section>`;
   }
   const stats = support ? appliedSkillLevel(entry) : renderSkillLevelStats(entry,seasonSkillCalculationLevel(s.report,s.skillIndex).growthMultiplier);
   const base = support ? slot?.supports[s.supportIndex]?.level : slot?.level;

@@ -70,24 +70,84 @@ function recordedSchedule(events,seconds,cooldown,duration,interval) {
   if(!validBingEvents(events)||!events?.length||!(seconds>0)||events.some((e,i)=>
     !Number.isSafeInteger(e.ms)||e.ms>=seconds*1000||!e.source||!(e.charges>0)||i&&e.ms<=events[i-1].ms))
     return {problem:'측정 구간 안의 매직 버스트 발동 시각과 충전 소모를 순서대로 확인하세요.'};
-  const casts=[];
+  // Condition 206 records every accepted attempt BEFORE action 2320 checks
+  // the skill's own CD. A miss there does not undo the medium's cooldown.
+  const casts=[],attempts=[];
   let end=0,covered=0;
   for(const event of events){
     const time=event.ms/1000;
-    if(casts.length&&time-casts.at(-1)+1e-9<Math.max(interval,cooldown))continue;
+    if(attempts.length&&time-attempts.at(-1)+1e-9<interval)continue;
+    attempts.push(time);
+    if(casts.length&&time-casts.at(-1)+1e-9<cooldown)continue;
     casts.push(time);
     covered+=Math.max(0,Math.min(time+duration,seconds)-Math.max(time,end));
     end=time+duration;
   }
-  return {casts,seconds,rate:casts.length/seconds,uptime:covered/seconds,attemptRate:events.length/seconds};
+  return {casts,seconds,rate:casts.length/seconds,uptime:covered/seconds,attemptRate:events.length/seconds,
+    acceptedRate:attempts.length/seconds,attempts};
 }
 
-function schedule(gate,cooldown,duration,build,offense) {
+// With a stable stream both checks round up on separate clocks.
+export function periodicMediumClock(interval,gate,cooldown,duration) {
+  const attemptPeriod=Math.max(1,Math.ceil(gate/interval-1e-10))*interval;
+  const period=Math.max(1,Math.ceil(cooldown/attemptPeriod-1e-10))*attemptPeriod;
+  return {period,attemptRate:1/interval,acceptedRate:1/attemptPeriod,rate:1/period,uptime:Math.min(1,duration/period)};
+}
+
+// Target damage is uniform only in the steady-state option. In a shared
+// window apply a curse to the actual explosion timestamps, not the mean DPS.
+function timedCurseWindow(clock,seconds,duration) {
+  const count=Math.ceil(seconds/clock.period-1e-10);
+  const casts=Array.from({length:count},(_,i)=>i*clock.period);
+  const covered=casts.reduce((sum,t)=>sum+Math.min(duration,clock.period,seconds-t),0);
+  return {...clock,seconds,casts,rate:count/seconds,uptime:covered/seconds,
+    attemptRate:Math.ceil(seconds*clock.attemptRate-1e-10)/seconds,
+    acceptedRate:Math.ceil(seconds*clock.acceptedRate-1e-10)/seconds};
+}
+
+function curseCoverage(clock,duration,delay,hits) {
+  const {casts,seconds,period}=clock;
+  const eps=1e-9;
+  let matureShare=0;
+  if(delay&&clock.rate>0){
+    if(casts?casts.some((t,i)=>i&&t-casts[i-1]<=duration+eps):period<=duration+eps)
+      return {problem:'저주가 끝나기 전에 다시 발동할 때 저주 심화의 대기 시간 갱신은 미지원입니다.'};
+    matureShare=casts?casts.reduce((sum,t)=>sum+Math.max(0,Math.min(duration,seconds-t)-delay),0)/seconds
+      :Math.max(0,duration-delay)/period;
+  }
+  if(!hits)return {curseShare:clock.uptime,matureShare};
+  let active=0,mature=0;
+  const hitStages=[];
+  for(const hit of hits){
+    // A hit on the same tick as a state change is not evidence of which
+    // ran first. An older still-active curse covers the tie unambiguously.
+    const age=casts.map(t=>hit-t).filter(a=>a>=-eps&&a<=duration+eps);
+    if(!age.length){hitStages.push(0);continue;}
+    if(!age.some(a=>a>eps&&a<duration-eps))
+      return {problem:hit+'초의 장벽 폭발과 저주 발동·만료 순서는 미지원입니다.'};
+    active++;
+    if(delay&&age.some(a=>Math.abs(a-delay)<=eps))
+      return {problem:hit+'초의 장벽 폭발과 저주 심화 발동 순서는 미지원입니다.'};
+    const deep=delay&&age.some(a=>a>delay);
+    if(deep)mature++;
+    hitStages.push(deep?2:1);
+  }
+  const share=count=>hits.length?count/hits.length:0;
+  return {hitCount:hits.length,hitStages,activeHits:active,matureHits:mature,curseShare:share(active),matureShare:share(mature)};
+}
+
+function schedule(gate,cooldown,duration,build,offense,timeline) {
   if(gate.mode===0)return {rate:0,uptime:0};
   if(gate.mode===2){
+    if(gate.alignBarrier&&!timeline?.hits)return {problem:'장벽 폭발의 피격 기록을 먼저 확인하세요.'};
+    if(!gate.burst){
+      if(!gate.alignBarrier)return {problem:'촉발체 발동 조건을 다시 선택하세요.'};
+      const clock=periodicMediumClock(gate.interval,gate.interval,cooldown,duration);
+      return timedCurseWindow(clock,timeline.seconds,duration);
+    }
     // A saved observation can outlive the memory or trait that provided its event log.
     if(!offense.burstRecovery)return {problem:'크리에이티브 대폭발이 비활성 상태입니다. 촉발체 발동 조건을 다시 선택하세요.'};
-    return recordedSchedule(build.ss14Inputs?.bingBurstEvents,gate.seconds,cooldown,duration,gate.interval);
+    return recordedSchedule(build.ss14Inputs?.bingBurstEvents,gate.alignBarrier?timeline.seconds:gate.seconds,cooldown,duration,gate.interval);
   }
   let interval=gate.interval;
   if(gate.burst){
@@ -97,10 +157,9 @@ function schedule(gate,cooldown,duration,build,offense) {
     if(!offense.supported)return {problem:'매직 버스트를 발동하는 스킬의 계산을 먼저 확인하세요.'};
     if(!sources.length)return {rate:0,uptime:0,attemptRate:0};
     interval=sources[0].burstPeriod;
-    if(interval<gate.interval-1e-9)return {problem:'매직 버스트가 촉발체 제한보다 빠른 경우의 순서는 미지원입니다.'};
+    if(!Number.isFinite(interval)||interval<=0)return {problem:'매직 버스트 활성화 간격을 확인하세요.'};
   }
-  const period=Math.max(1,Math.ceil(cooldown/interval-1e-10))*interval;
-  return {period,attemptRate:1/interval,rate:1/period,uptime:Math.min(1,duration/period)};
+  return periodicMediumClock(interval,gate.interval,cooldown,duration);
 }
 
 function resolveGate(build,report,offense,links,link,gate) {
@@ -113,7 +172,9 @@ function resolveGate(build,report,offense,links,link,gate) {
   if(!entry||entry.blockers.length||gate.mode===null||link.blockers.length
     ||!(gate.host==='curse'?curse&&!curse.blockers.length:forcedSkill))return;
   const other=links.filter(l=>l.rowIndex===row&&l!==link);
-  if(other.some(l=>l.blockers.length||l.mechanics?.length||l.effects?.some(e=>![
+  const aged=other.flatMap(l=>l.mechanics??[]).filter(m=>m.kind==='timed-curse-delay');
+  if(aged.length>1||other.some(l=>l.blockers.length||l.mechanics?.some(m=>!curse||
+    !['timed-curse-delay','timed-curse-more'].includes(m.kind))||l.effects?.some(e=>![
     'supported-skill-duration','supported-skill-cooldown-recovery-speed','mana-cost-multiplier',
     'supported-skill-curse-effect','supported-skill-area'].includes(e.stat))))
     return problem('촉발체와 다른 보조 효과의 발동 순서는 미지원입니다.');
@@ -128,21 +189,68 @@ function resolveGate(build,report,offense,links,link,gate) {
   const length=multiplier(effects,['skill_duration','skill_effect_duration'])*(1+gate.duration/100);
   const cooldown=(forcedSkill?.cooldown??8)/recovery, duration=(forcedSkill?.duration??5)*length;
   if(!(Number.isFinite(cooldown)&&cooldown>0&&Number.isFinite(duration)&&duration>0))return problem('촉발 스킬의 쿨타임과 지속 시간 보정을 확인하세요.');
-  const result=schedule(gate,cooldown,duration,build,offense);
+  const timeline=report.componentProjection.firebird?.timeline;
+  const result=schedule(gate,cooldown,duration,build,offense,timeline);
   if(result.problem)return problem(result.problem);
+  if(curse){
+    if(gate.alignBarrier&&offense.rows.some(r=>!r.firebird))
+      return problem('다른 공격의 적중 시각은 장벽 폭발과 함께 계산할 수 없습니다. 균등 분포를 선택하세요.');
+    const coverage=curseCoverage(result,duration,aged[0]?.value,gate.alignBarrier?timeline.hits:null);
+    if(coverage.problem)return problem(coverage.problem);
+    Object.assign(result,coverage,{delay:aged[0]?.value});
+  }
   return {rowIndex:row,host:gate.host,name:skill.name,burst:gate.burst,cooldown,duration,...result,
     ...(forcedSkill&&{speed:forcedSkill.speed,immediate:result.rate>0}),...(curse&&{cursePath:curse.path})};
 }
 
+// For the same hit window, E[X * Y] can differ from E[X] * E[Y]. Preserve
+// the ordinary damage pipeline by factoring the actual products. Process
+// all-damage first, then hit, then each element on its own copy of the hit
+// weights. A fire curse must not amplify the cold part of the same hit.
+function applyHitCurses(entries){
+  const common=Array(entries[0].trigger.hitCount).fill(1);
+  const typed=new Map();
+  const order=stat=>stat==='enemy_all_damage_taken'?0:stat==='enemy_hit_damage_taken'?1:2;
+  for(const {effect,trigger} of entries.sort((a,b)=>order(a.effect.stat)-order(b.effect.stat))){
+    const {stat,value}=effect;
+    const threshold=effect.kind==='timed-curse-more'?2:1;
+    if(order(stat)===2&&!typed.has(stat))typed.set(stat,common.slice());
+    const factors=typed.get(stat)??common;
+    let before=0,affected=0;
+    for(let i=0;i<factors.length;i++){
+      before+=factors[i];
+      if(trigger.hitStages[i]<threshold)continue;
+      affected+=factors[i];
+      factors[i]*=1+value/100;
+    }
+    effect.activeValue=value;
+    effect.triggerUptime=threshold===2?trigger.matureShare:trigger.curseShare;
+    effect.value=before?value*affected/before:0;
+  }
+}
+
+// Separate steady-state estimates do not specify the joint activation phase.
+// Only ask for matching clocks if two variable effects touch the same pool.
+function missingSharedClock(initial,triggers,effects){
+  const row=initial.rows.find(r=>r.firebird);
+  if(!row)return false;
+  return Object.keys(row.damageByType??{}).some(type=>{
+    const scope=['enemy_hit_damage_taken','enemy_all_damage_taken','enemy_'+type+'_damage_taken'];
+    const variable=triggers.filter(t=>t.cursePath&&effects.some(e=>e.path===t.cursePath&&scope.includes(e.stat)
+      &&e.activeValue&&e.triggerUptime>0&&e.triggerUptime<1));
+    return variable.length>1&&variable.some(t=>!t.hitStages);
+  });
+}
+
 // A curse can modify damage but never the rate of charging Spell Burst.
 // Resolve the actual clock before applying its time-weighted target modifier.
-// This is only valid for the explicitly selected uniform damage scenario.
+// A shared observation window uses per-hit counts instead of uniform damage.
 export function calculateWithMediums(build,report,calculate) {
   const links=report.components.filter(c=>c.category==='supports').flatMap(c=>c.calculations??[]);
   const gated=links.filter(l=>l.mechanics?.some(m=>m.kind==='medium-gate'));
   if(!gated.length)return calculate(build,report);
   const initial=calculate(build,report);
-  const triggers=[];
+  const triggers=[],aligned=[];
   let recalculate=false;
   for(const link of gated){
     const gate=link.mechanics.find(m=>m.kind==='medium-gate');
@@ -154,11 +262,26 @@ export function calculateWithMediums(build,report,calculate) {
       continue;
     }
     triggers.push(trigger);
-    if(trigger.cursePath){
-      for(const effect of report.componentProjection.effects.filter(e=>e.path===trigger.cursePath&&e.buffIdentity?.startsWith('curse:'))){
+    if(trigger.hitStages){
+      for(const effect of report.componentProjection.effects.filter(e=>e.path===trigger.cursePath)){
+        if(effect.kind==='timed-curse-more'||effect.buffIdentity?.startsWith('curse:'))aligned.push({effect,trigger});
+      }
+    }else if(trigger.cursePath){
+      const effects=report.componentProjection.effects.filter(e=>e.path===trigger.cursePath);
+      // Deepened Curse is an all-damage multiplier nested inside the base
+      // curse. Factor E[(1 + C)(1 + D)] without multiplying two averages.
+      const delayed=effects.find(e=>e.kind==='timed-curse-more');
+      if(delayed){
+        delayed.activeValue=delayed.value;
+        delayed.triggerUptime=trigger.matureShare;
+        delayed.value*=trigger.matureShare;
+        recalculate=true;
+      }
+      const weighted=delayed?delayed.value/100:0;
+      for(const effect of effects.filter(e=>e.buffIdentity?.startsWith('curse:'))){
         effect.activeValue=effect.value;
-        effect.triggerUptime=trigger.uptime;
-        effect.value*=trigger.uptime;
+        effect.triggerUptime=trigger.curseShare;
+        effect.value*=(trigger.curseShare+weighted)/(1+weighted);
         recalculate=true;
       }
     }
@@ -166,6 +289,14 @@ export function calculateWithMediums(build,report,calculate) {
       ['적용 쿨타임',trigger.cooldown,'초'],['적용 지속 시간',trigger.duration,'초']];
     if(trigger.speed!==undefined)facts.push(['발동 중 보호막 충전 속도',trigger.speed,'%']);
     for(const [label,value,unit] of facts)link.supportFacts.push({label,value,unit,sourceText:gate.sourceText});
+  }
+  if(aligned.length){
+    applyHitCurses(aligned);
+    recalculate=true;
+  }
+  if(missingSharedClock(initial,triggers,report.componentProjection.effects)){
+    (report.componentProjection.globalBlockers??=[]).push('장벽 폭발에 겹치는 저주의 적용 시각이 필요합니다. 피격 시각과 각 촉발체의 같은 구간을 선택하세요.');
+    recalculate=true;
   }
   const dps=recalculate?calculate(build,report):initial;
   return {...dps,triggers};

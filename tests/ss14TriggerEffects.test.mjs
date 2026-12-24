@@ -9,6 +9,8 @@ import {calculateSeasonBuild} from '../src/seasonBuild.js';
 import {calculateEditorSeasonBuild} from '../src/seasonAssumedDps.js';
 import {renderSkillCalculation, renderResultConditions} from '../src/seasonResultPanels.js';
 import {inputDestinations} from '../src/seasonInputRequirements.js';
+import {periodicMediumClock} from '../src/seasonMediumTriggers.js';
+import {barrierTimeline} from '../src/seasonBarrierTimeline.js';
 import {projectInsatiableGreed, LAW_OF_GREED_ID as greed} from '../src/seasonLawOfGreedReservation.js';
 import {FIREBIRD_NECKLACE_ITEM_ID as fire, FIREBIRD_BARRIER_BURST_SKILL_ID as burst} from '../src/skillRuntimeModel.js';
 
@@ -72,18 +74,24 @@ test('SS14 Firebird preserves the original socket but does not inherit a curse, 
   const linked=support(firebird,'supports-tlidb-com-cn-spell-concentration');
   close(total(linked).dps,expected*1.3);
   assert.ok(!calc(linked).numericStats.excluded.some(e=>e.reason.includes('보조 수치·연결')));
-  const missing=total(support(firebird,'supports-tlidb-com-cn-added-fire-damage'));
-  assert.equal(missing.dps,null);
-  assert.match(missing.blockers.join(' '),/추가 대미지 효율/u);
+  const extra='supports-tlidb-com-cn-added-fire-damage';
+  const boosted=support(firebird,extra);
+  // 481 adds (73 + 135) / 2 at 100%, independent of the 75% resource term.
+  const flat=(73+135)/2;
+  close(total(boosted).dps,(750+flat)*1.5*1.025*2);
+  close(total(bind(boosted,500,1)).dps,(375+flat)*1.5*1.025);
+  close(total(support(bind(change(firebird,'51521541')),extra)).dps,(750+flat)*1.5*1.025*2*1.1**5);
+  const effects=entry(calc(boosted),burst).effects.filter(e=>e.stat==='added-damage-effectiveness');
+  assert.deepEqual(effects.map(e=>[e.value,e.installedSource.damageId]),[[100,481]]);
 });
-test('SS14 Firebird grant changes, missing events, coincident resets and stale hashes never certify DPS',()=>{
+test('SS14 Firebird grant changes, missing events and stale hashes never certify DPS',()=>{
   const changed=change(firebird,'51521541');
   assert.equal(total(changed).dps,null);
   const renewed=bind(changed);
   close(total(renewed).dps,2306.25*1.1**5);
   assert.equal(total(renewed).rows[0].firebird.level,25);
   assert.equal(total(change(renewed,'51521541',false)).dps,null);
-  for(const key of ['firebird:gained','firebird:rate']){
+  for(const key of ['firebird:rate']){
     const d=input(firebird,key,''),r=calc(d);
     assert.equal(r.fullDps.dps,null);
     assert.equal(r.fullDps.blockers.length,1);
@@ -91,13 +99,159 @@ test('SS14 Firebird grant changes, missing events, coincident resets and stale h
     assert.equal(calculateEditorSeasonBuild(d.targetBuild).assumedDps.dps,null);
     for(const v of [0,-1,NaN,Infinity])assert.throws(()=>input(d,key,v));
   }
-  assert.match(total(bind(firebird,1000,10)).blockers.join(' '),/동시 적중/u);
+  for(const rate of [9.99,10,12])close(total(bind(firebird,1000,rate)).dps,1153.125*rate);
+  for(const v of [0,-1,NaN,Infinity])assert.throws(()=>input(firebird,'firebird:gained',v));
   const stale=structuredClone(firebird);
   stale.targetBuild.ss14Inputs.dps.firebird.sourcePageSha256='0'.repeat(64);
   assert.equal(total(stale).dps,null);
   const drift=structuredClone(firebird);
   drift.targetBuild.ss14Inputs.gear[4].sourcePageSha256='0'.repeat(64);
   assert.equal(total(drift).dps,null);
+});
+
+test('SS14 buff 350 uses current max resources and the selected 51521551 roll once',async()=>{
+  const automatic=input(firebird,'firebird:gained','');
+  const r=calc(automatic);
+  const {life,shield}=r.character.values;
+  close(r.componentProjection.firebird.gained,(life+shield)*.2*1.2);
+  close(r.fullDps.dps,734.88195);
+  const variant=change(automatic,'51521551');
+  const control=gear(variant).controls.find(e=>e.stat==='firebird_barrier_shield');
+  const roll=value=>edit(variant,{kind:'gear-roll',slotIndex:4,key:control.key,value});
+  assert.equal(total(variant).dps,null);
+  const dest=inputDestinations(calc(variant),total(variant).blockers[0])[0];
+  assert.deepEqual([dest.edit,dest.index,dest.key],['gear-roll',4,control.key]);
+  for(const n of [29,41])assert.throws(()=>roll(n));
+  for(const n of [30,35,40]){
+    const d=roll(n);
+    const expected=(life+shield)*.2*(1+n/100)*.75*1.5*1.025*2;
+    close(total(d).dps,expected);
+    close(total(open(save(d))).dps,expected);
+    close(total(await decodeBuildCode(await encodeBuildCode(d))).dps,expected);
+    close(total(bind(d)).dps,2306.25);
+    close(total(change(d,'51521551',false)).dps,734.88195);
+  }
+  const hp=edit(roll(35),{kind:'character-input',key:'strength',value:100});
+  assert.ok(calc(hp).componentProjection.firebird.gained>calc(roll(35)).componentProjection.firebird.gained);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+
+function wear(d,slotIndex,value,adjust=r=>r.min){
+  d=edit(d,{kind:'gear-selection',slotIndex,value});
+  for(const control of entry(calc(d),value).controls)
+    d=edit(d,{kind:'gear-roll',slotIndex,key:control.key,value:adjust(control)});
+  return d;
+}
+test('SS14 added spell ranges from real gear and support combine once with a nonzero maximum ES',()=>{
+  const bare=input(input(firebird,'firebird:gained',''),'enemy:lightning',0);
+  const belt=wear(bare,6,'gear-tlidb-com-cn-elemental-whisper-belt');
+  const s=calc(belt).componentProjection.firebird;
+  close(s.energyShield,57.5);
+  close(s.gained,(1327.7+57.5)*.2*1.2);
+  const fire=(4+14)/2,cold=(4+14)/2,lightning=(1+25)/2;
+  const raw=s.gained*.75+fire+cold+lightning;
+  close(total(belt).dps,raw*1.5*1.025*2);
+  close(total(input(belt,'enemy:cold',50)).dps,(raw-cold*.5)*1.5*1.025*2);
+  close(total(support(belt,'supports-tlidb-com-cn-added-fire-damage')).dps,(raw+104)*1.5*1.025*2);
+  close(total(edit(belt,{kind:'gear-selection',slotIndex:6,value:''})).dps,total(bare).dps);
+});
+
+const timed=(d,gains,hits,losses='',seconds=1)=>Object.entries({mode:1,gainTimes:gains,damageTimes:hits,lossTimes:losses,seconds})
+  .reduce((doc,[key,value])=>input(doc,'firebird:'+key,value),d);
+test('SS14 stationary headgear only schedules verified 0.5/0.3 s attempts. Ambiguous break threshold stays pending',async()=>{
+  const id='gear-tlidb-com-cn-webbed-arcane-headscarf';
+  const hat=wear(input(firebird,'firebird:gained',''),2,id,r=>r.max);
+  const standing=input(timed(hat,'','0.1,0.35,0.65,0.92'),'firebird:acquisition',1);
+  const corrupt=key=>edit(standing,{kind:'gear-corrosion',slotIndex:2,key,value:true});
+  const faster=corrupt('51421171');
+  for(const [doc,gains,hits] of [[standing,[0,.5],[.1,.65]],[faster,[0,.3,.6,.9],[.1,.35,.65,.92]]]){
+    const r=calc(doc),f=r.componentProjection.firebird;
+    assert.deepEqual(f.timeline.gains,gains);
+    assert.deepEqual(f.timeline.hits,hits);
+    const panel=renderResultConditions({document:doc,report:r});
+    assert.doesNotMatch(panel,/data-key="firebird:gainTimes"/);
+    assert.match(panel,/정지 중 0\.[35]초마다/);
+    close(total(doc).dps,hits.length*512.47458);
+    close(total(open(save(doc))).dps,r.fullDps.dps);
+    close(total(await decodeBuildCode(await encodeBuildCode(doc))).dps,r.fullDps.dps);
+  }
+  close(total(corrupt('51421161')).dps,1024.94916); // only absorbed fraction changes
+  const key=entry(calc(standing),id).controls.find(c=>c.stat==='webbed_break_hits').key;
+  const changed=value=>edit(standing,{kind:'gear-roll',slotIndex:2,key,value});
+  const pending=calc(changed(''));
+  assert.equal(pending.fullDps.dps,null);
+  assert.equal(inputDestinations(pending,pending.fullDps.blockers[0])[0].key,key);
+  const broken=changed(1);
+  assert.equal(total(broken).dps,null);
+  assert.match(total(broken).blockers.join(' '),/파괴와 발동 순서 미지원/);
+  close(total(input(broken,'firebird:mode',0)).dps,total(hat).dps);
+  const f=calc(broken).componentProjection.firebird;
+  assert.match(barrierTimeline(f.observation,f.headgear,4999).problem,/파괴/);
+  assert.equal(barrierTimeline(f.observation,f.headgear,5000).rate,2);
+  const stale=edit(faster,{kind:'gear-selection',slotIndex:2,value:''});
+  assert.equal(total(stale).dps,null);
+  assert.match(total(stale).blockers.join(' '),/장벽 획득 방식/);
+  assert.equal(JSON.stringify(base),snapshot);
+});
+test('SS14 gain attempts, expiry, independent loss and pending ID-based removal use the selected window',async()=>{
+  const d=timed(firebird,'0, 0.12, 0.5','0.1, 0.3, 0.6');
+  const r=calc(d);
+  const schedule=r.componentProjection.firebird.timeline;
+  assert.deepEqual(schedule.gains,[0,.5]);
+  assert.deepEqual(schedule.ignored,[.12]);
+  assert.deepEqual(schedule.hits,[.1,.6]);
+  assert.deepEqual(schedule.misses,[.3]);
+  assert.deepEqual(schedule.removals,[.2,.7]);
+  close(r.fullDps.dps,2306.25);
+  for(const doc of [open(save(d)),await decodeBuildCode(await encodeBuildCode(d))]){
+    assert.deepEqual(calc(doc).componentProjection.firebird.timeline,schedule);
+    close(total(doc).dps,r.fullDps.dps);
+  }
+  close(total(timed(firebird,'0,0.15','0.1,0.3','0.12')).dps,1153.125);
+  close(total(timed(firebird,'0,0.21','0.1,0.3','0.12')).dps,2306.25);
+  close(total(timed(firebird,'0,9','10.001','',11)).dps,0);
+  close(total(timed(firebird,'0,10.001','10.002','',11)).dps,1153.125/11);
+  close(total(timed(firebird,'0,0.1','0.1')).dps,1153.125);
+  close(total(timed(firebird,'0.7','0.1')).dps,0);
+  close(total(input(d,'firebird:mode',0)).dps,2306.25);
+  for(const v of ['-1','2e2','0.0001','<p>'])assert.throws(()=>input(d,'firebird:damageTimes',v));
+  assert.throws(()=>input(d,'firebird:gainTimes','0,0.1,0.1'));
+  const panel=renderResultConditions({document:d,report:r});
+  assert.match(panel,/재획득 무시 1회/);
+  assert.match(panel,/data-key="firebird:gainTimes"/);
+  assert.doesNotMatch(panel,/data-key="firebird:rate"/);
+});
+
+test('SS14 unresolved ties, overlapping contacts and partial observations never reuse an inactive rate',()=>{
+  for(const d of [timed(firebird,'0','0'),timed(firebird,'0','0.1,0.2'),
+    timed(firebird,'0','0.1,0.11'),timed(firebird,'0,0.2','0.1'),timed(firebird,'0','1'),
+    timed(firebird,'0','0.5','0.5'),input(firebird,'firebird:mode',1)]){
+    const r=calc(d);
+    assert.equal(r.fullDps.dps,null);
+    assert.equal(calculateEditorSeasonBuild(d.targetBuild).assumedDps.dps,null);
+    assert.ok(inputDestinations(r,r.fullDps.blockers[0])[0].key.startsWith('firebird:'));
+  }
+});
+
+test('SS14 1000040 deduplicates only a confirmed same-attacker same-tick group',async()=>{
+  const duplicate=timed(firebird,'0,0.6','0.1,0.10,0.100,0.5,0.5,0.7');
+  const report=calc(duplicate);
+  assert.equal(report.fullDps.dps,null);
+  assert.equal(inputDestinations(report,report.fullDps.blockers[0])[0].key,'firebird:sameTick');
+  assert.match(renderResultConditions({document:duplicate,report}),/data-key="firebird:sameTick"/);
+  assert.equal(total(input(duplicate,'firebird:sameTick',0)).dps,null);
+  const confirmed=input(duplicate,'firebird:sameTick',1);
+  for(const doc of [confirmed,open(save(confirmed)),await decodeBuildCode(await encodeBuildCode(confirmed))]){
+    const {hits,misses,merged}=calc(doc).componentProjection.firebird.timeline;
+    assert.deepEqual(hits,[.1,.7]);
+    assert.deepEqual(misses,[.5,.5]);
+    assert.equal(merged,2);
+    close(total(doc).dps,2306.25);
+  }
+  assert.equal(total(input(confirmed,'firebird:damageTimes','0.2,0.2')).dps,null);
+  const single=input(confirmed,'firebird:damageTimes','0.1');
+  assert.doesNotMatch(renderResultConditions({document:single,report:calc(single)}),/data-key="firebird:sameTick"/);
+  close(total(timed(firebird,'0.5','0.1,0.1')).dps,0);
 });
 
 // One +2 Max Spell Burst line and four separate attack-speed lines.
@@ -187,11 +341,17 @@ test('SS14 recorded activations respect host cooldown, merged uptime, observatio
   const r=total(valid);
   assert.deepEqual(r.blockers,[]);
   const [t]=r.triggers;
-  assert.deepEqual(t.casts,[0,5,10]);
-  close(t.rate,3/12);
+  assert.deepEqual(t.attempts,[0,4.999,10]);
+  assert.deepEqual(t.casts,[0,10]);
+  close(t.rate,2/12);
   close(t.attemptRate,5/12);
-  close(t.uptime,1);
-  close(total(duration(recorded,20)).triggers[0].uptime,16/20);
+  close(t.uptime,8/12);
+  close(total(duration(recorded,20)).triggers[0].uptime,12/20);
+  const ready=edit(valid,{kind:'bing-event',key:'ms',rowIndex:2,value:4900});
+  assert.deepEqual(total(ready).triggers[0].casts,[0,5,10]);
+  const fast=periodicMediumClock(.04,.1,5,1);
+  close(fast.acceptedRate,1/.12);
+  close(fast.period,5.04);
   assert.deepEqual(total(await decodeBuildCode(await encodeBuildCode(valid))).triggers,r.triggers);
   const badTime=edit(valid,{kind:'bing-event',key:'ms',rowIndex:1,value:0});
   const incomplete=edit(valid,{kind:'bing-event',key:'charges',rowIndex:1,value:''});
@@ -259,6 +419,89 @@ test('SS14 timed curses affect only their matching pools under the selected unif
   const spellCurse=run(charged,spell,0,'skills-tlidb-com-cn-biting-cold');
   close(total(spellCurse).dps,7174.74375*(1+.39*6/8));
   close(total(run(base,spell,0,'skills-tlidb-com-cn-biting-cold')).dps,baseline);
+});
+const scorch='skills-tlidb-com-cn-scorch';
+function deepen(doc){
+  const slot={rowIndex:1,supportIndex:1};
+  return edit(edit(doc,{kind:'support-count',...slot,value:2}),
+    {kind:'support-selection',...slot,value:'supports-ss14-current-deepened-curse'});
+}
+test('SS14 periodic curse and delayed multiplier apply jointly at explosion timestamps and survive both round trips',async()=>{
+  const clock=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
+  const uniform=run(clock,perpetual,0,scorch);
+  const aligned=condition(uniform,2);
+  const d=deepen(aligned);
+  close(total(clock).dps,461.25);
+  close(total(aligned).dps,1153.125/10*(1+3*1.39));
+  close(total(deepen(uniform)).dps,461.25*(.8+2*1.39+4*1.39*1.05)/6.8);
+  close(total(condition(d,0)).dps,461.25);
+  for(const doc of [d,open(save(d)),await decodeBuildCode(await encodeBuildCode(d))]){
+    const r=total(doc),t=r.triggers[0];
+    assert.deepEqual([t.hitCount,t.activeHits,t.matureHits],[4,3,1]);
+    close(t.casts[1],6.8);
+    close(r.dps,1153.125/10*(1+2*1.39+1.39*1.05));
+    const s={document:doc,report:calculateEditorSeasonBuild(doc.targetBuild),calculationIndex:1};
+    assert.match(renderSkillCalculation(s),/3 \/ 4회/);
+    assert.match(renderSkillCalculation(s),/1 \/ 4회/);
+  }
+  for(const moment of ['2','6','6.8']){
+    const tied=input(d,'firebird:damageTimes',moment);
+    assert.equal(total(tied).dps,null);
+    assert.match(total(tied).blockers.join(' '),/순서는 미지원/);
+  }
+  assert.equal(total(input(d,'firebird:mode',0)).dps,null);
+  close(total(input(d,'firebird:damageTimes','없음')).dps,0);
+});
+test('SS14 recorded Spell Burst reuses the barrier window, not a separate duration or an average curse uptime',async()=>{
+  const clock=timed(observed(observedBursts()),'0,2,6.2,6.8,9.9','0.2,2.3,6.45,6.95,10.2','',12);
+  const d=deepen(condition(attach(clock,spell,0,scorch),2));
+  const baseline=total(condition(d,0)).dps;
+  assert.ok(baseline>0);
+  for(const doc of [d,open(save(d)),await decodeBuildCode(await encodeBuildCode(d))]){
+    const r=total(doc),t=r.triggers[0];
+    assert.deepEqual(t.casts,[0,10]);
+    assert.deepEqual([t.seconds,t.hitCount,t.activeHits,t.matureHits],[12,5,3,1]);
+    close(r.dps,baseline*(2+2*1.39+1.39*1.05)/5);
+    assert.doesNotMatch(renderResultConditions({document:doc,report:calc(doc)}),/data-key="snapshot-2088"/);
+  }
+  assert.equal(JSON.stringify(base),snapshot);
+});
+test('SS14 Two-Headed Crow aligns two curses per hit, including a delayed and a different elemental multiplier',async()=>{
+  function second(doc,tier=0,host='skills-tlidb-com-cn-timid'){
+    const slot={rowIndex:2,supportIndex:0};
+    let d=support(select(doc,2,host),perpetual,2);
+    d=edit(d,{kind:'support-tier',...slot,value:tier});
+    const controls=calc(d).components.find(c=>c.id===perpetual).calculations.find(e=>e.rowIndex===2).controls;
+    for(const {key,min} of controls)d=edit(d,{kind:'support-roll',...slot,key,value:min});
+    return edit(d,{kind:'support-condition',...slot,key:'snapshot-2087',value:2});
+  }
+  const setup=d=>condition(run(d,perpetual,0,scorch),2);
+  const doc=timed(firebird,'0,2,6.2,6.8','0.2,2.3,6.45,6.95','',10);
+  assert.match(total(second(setup(doc))).blockers.join(' '),/동시 저주 상한/);
+  let pair=edit(doc,{kind:'spirit-selection',slotIndex:0,value:'spirits-tlidb-com-cn-awooawoo-violet'});
+  for(const key of ['midRing1','midRing2'])
+    pair=edit(pair,{kind:'destiny-selection',slotIndex:0,key,value:'destiny-dual-kismet-two-headed-crow'});
+  const baseDps=total(pair).dps,bonus=1+.39*.95;
+  close(baseDps,600.5475);
+  const first=setup(pair),both=second(first),delayed=second(deepen(first));
+  close(total(both).dps,baseDps*(1+3*bonus**2)/4);
+  for(const d of [delayed,open(save(delayed)),await decodeBuildCode(await encodeBuildCode(delayed))]){
+    assert.deepEqual(total(d).triggers.map(t=>t.hitStages),[[1,2,0,1],[1,1,0,1]]);
+    close(total(d).dps,baseDps*(1+3.05*bonus**2)/4);
+  }
+  close(total(second(deepen(first),3)).dps,baseDps*(1+2.05*bonus**2+bonus)/4);
+  const cold='skills-tlidb-com-cn-biting-cold';
+  close(total(second(deepen(first),0,cold)).dps,total(deepen(first)).dps);
+  const mixed=calc(condition(both,1));
+  assert.equal(mixed.fullDps.dps,null);
+  assert.equal(inputDestinations(mixed,mixed.fullDps.blockers[0])[0].key,'snapshot-2087');
+  close(total(second(condition(first,1),0,cold)).dps,total(condition(first,1)).dps);
+  // A fixed cold addition shares the hit bonus, but not the fire bonus.
+  const extra=support(pair,'supports-tlidb-com-cn-added-cold-damage');
+  const extraDps=total(extra).dps-baseDps;
+  assert.ok(extraDps>0);
+  close(total(second(setup(extra))).dps,baseDps*(1+3*bonus**2)/4+extraDps*(1+3*bonus)/4);
+  assert.equal(JSON.stringify(base),snapshot);
 });
 test('SS14 condition fields and calculation view show the effective skill, origin and successful gates',()=>{
   const state=(document,calculationIndex=0)=>({document,calculationIndex,report:calculateEditorSeasonBuild(document.targetBuild)});

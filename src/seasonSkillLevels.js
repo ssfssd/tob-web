@@ -13,6 +13,12 @@ export function seasonOverlevelDamageMultiplier(level) {
     * (1 + growth.laterMore / 100) ** Math.max(0, level - growth.firstTierEnd);
 }
 
+export function seasonOverlevelEffects(level) {
+  return level > growth.baseCap ? [{ stat: "skill-damage", operation: "more", unit: "percent",
+    value: (seasonOverlevelDamageMultiplier(level) - 1) * 100,
+    sourceText: overlevelSource, sourceUrl: growth.sourceUrl, sourcePageSha256: growth.sourcePageSha256 }] : [];
+}
+
 // Resolve a whole, explicit progression row before parsing effects. Never
 // interpolate damage ranges or replace a changed affix with its level-20 value.
 export function resolveSeasonSkillLevel(item, level) {
@@ -30,9 +36,7 @@ export function resolveSeasonSkillLevel(item, level) {
   const receipt = { season: "SS14", level, sourceUrl: table.sourceUrl, sourcePageSha256: table.sourcePageSha256 };
   const hasSecondCoefficient = ['Groundshaker','Moon_Strike'].includes(locale.sourceRecordKey);
   const secondCoefficient = text => hasSecondCoefficient ? effectivenessLine.exec(text.replace(effectivenessLine,'')) : null;
-  const extraEffects = overflow ? [{ stat: "skill-damage", operation: "more", unit: "percent",
-    value: (seasonOverlevelDamageMultiplier(level) - 1) * 100,
-    sourceText: overlevelSource, sourceUrl: growth.sourceUrl, sourcePageSha256: growth.sourcePageSha256 }] : [];
+  const extraEffects = overflow ? seasonOverlevelEffects(level) : [];
   // The verified displayed level already separates hit/DoT descriptions. Some
   // tables flatten multiple effectiveness columns into ambiguous consecutive
   // lines; do not replace the valid displayed card with that flattened text.

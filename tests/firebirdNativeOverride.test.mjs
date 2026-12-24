@@ -37,7 +37,7 @@ test('저장 문서 정규화 뒤에도 부여 레벨은 장착 개체의 옵션
     assert.deepEqual(doc,before);
   }
 });
-test('SS14 침식은 장벽 폭발 옵션만 25레벨을 부여하며 일반 장벽 폭발 DPS는 보류한다',async()=>{
+test('SS14 침식은 장벽 폭발 옵션만 25레벨을 부여하며 피격 입력이 없으면 DPS를 보류한다',async()=>{
   const {ss14DpsDocument}=await import('./fixtures/ss14DpsFixture.mjs');
   const {editSeasonWorkspace:edit,exportSeasonWorkspace,importSeasonWorkspace}=await import('../src/seasonWorkspace.js');
   const {calculateSeasonBuild:calc}=await import('../src/seasonBuild.js');
@@ -49,10 +49,11 @@ test('SS14 침식은 장벽 폭발 옵션만 25레벨을 부여하며 일반 장
     const chosen=key?edit(equipped,{kind:'gear-corrosion',slotIndex:4,key,value:true}):equipped;
     const copy=importSeasonWorkspace(exportSeasonWorkspace(chosen));
     assert.equal(lv(copy.targetBuild),level);
-    const report=calc(copy.targetBuild).fullDps;
+    const {fullDps:report,componentProjection:{firebird}}=calc(copy.targetBuild);
     assert.equal(report.dps,null);
-    assert.ok(report.blockers.some(s=>s.includes(level+'레벨')&&s.includes('장벽 폭발')));
-    assert.match(report.blockers.join(' '),/일반 장벽 폭발.*400%/);
+    assert.deepEqual([firebird.grant,firebird.level,firebird.card.damage,firebird.card.percent],[level,level,481,75]);
+    assert.equal(firebird.rate,undefined);
+    assert.match(report.blockers.join(' '),/일반 장벽 폭발.*적중 횟수/);
     const removed=edit(copy,{kind:'gear-selection',slotIndex:4,value:''});
     assert.equal(lv(removed.targetBuild),undefined);
     assert.equal(calc(removed.targetBuild).fullDps.dps,baseline);

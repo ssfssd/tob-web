@@ -1211,7 +1211,7 @@ export function evaluateTlidbSkillDamage(input = {}) {
   if (!cadenceKind && cadenceKinds.size === 1) cadenceKind = [...cadenceKinds][0];
   if (persistentCadence) cadenceKind = 'spell';
   if (hasCadence && cadenceKind === 'spell' && context.damageConversion === 'ss14'
-    && !castTimeEffects.length && Number.isFinite(context.observedTriggerRate) && context.observedTriggerRate > 0) {
+    && !castTimeEffects.length && Number.isFinite(context.observedTriggerRate) && context.observedTriggerRate >= 0) {
     // An observed successful trigger rate already includes any gating.
     actionRate = context.observedTriggerRate;
     cadence = { kind:'trigger', rate:actionRate };

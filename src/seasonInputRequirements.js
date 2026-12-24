@@ -53,10 +53,21 @@ export function seasonConditionControlLabel(control) {
 export function inputDestinations(report,reason,dps=report?.fullDps) {
   const links=[];
   const firebird=report?.componentProjection?.firebird;
+  if(firebird&&reason.startsWith('장벽 폭발에 겹치는 저주')){
+    if(!firebird.timeline)return [{section:'combat',tab:'conditions',role:'dock-firebird',
+      edit:'dps-input',key:'firebird:mode',label:'장벽 피격 시각 선택'}];
+    return (report.fullDps?.triggers??[]).filter(t=>t.cursePath&&!t.hitStages).map(t=>({
+      section:'combat',tab:'conditions',index:t.rowIndex,supportIndex:0,edit:'support-condition',
+      key:'snapshot-2087',label:t.name+' 촉발체 조건'}));
+  }
   if(firebird&&/일반 장벽 폭발|장벽 제거 대기/u.test(reason)){
-    const gained=!firebird.gained;
-    return [{section:'combat',tab:'conditions',role:'dock-firebird',edit:'dps-input',key:'firebird:'+(gained?'gained':'rate'),
-      label:gained?'장벽 수치 입력':'폭발 적중 횟수 입력'}];
+    if(firebird.timeline?.roll&&reason.includes('두건의'))
+      return [{section:'gear',index:2,edit:'gear-roll',key:firebird.timeline.roll,label:'두건 옵션 입력'}];
+    if(firebird.shieldKey&&reason.includes('목걸이의 장벽 방어막 비율'))
+      return [{section:'gear',index:4,edit:'gear-roll',key:firebird.shieldKey,label:'목걸이 장벽 비율 입력'}];
+    const key=reason.includes('최대 HP')?'gained':firebird.timeline?.field??'rate';
+    return [{section:'combat',tab:'conditions',role:'dock-firebird',edit:'dps-input',key:'firebird:'+key,
+      label:key==='gained'?'장벽 수치 입력':key==='rate'?'폭발 적중 횟수 입력':'장벽 발동 조건 확인'}];
   }
   const attribute=primaryAttributeKeys.find(key=>reason===missingAttributeReason(key));
   if(attribute)return [{section:'combat',edit:'character-input',key:attribute,

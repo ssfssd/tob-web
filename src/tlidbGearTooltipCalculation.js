@@ -878,6 +878,23 @@ function parseExactTooltipText(sourceText, identity, flavorReceipt = null, parse
   return result(effects, blockers, flavorLines);
 }
 
+function parseFirebirdLine(line) {
+  if (line !== "+(30–40) % additional Barrier Shield") return parseMechanicalLine(line);
+  return result([{stat:"firebird_barrier_shield",operation:"more",unit:"percent",value:null,
+    sourceText:line,roll:{min:30,max:40}}],[]);
+}
+
+function parseBarrierHeadgearLine(line) {
+  const parsed=parseMechanicalLine(line);
+  const gate=/^When the Energy Shield is lower than \((4000|2000)–(5000|4000)\) , Barrier breaks after blocking Hit Damage \(([12])–([56])\) times$/u.exec(line);
+  if(!gate)return parsed;
+  const bound=(stat,index,label)=>({stat,operation:'set',unit:'flat',value:null,sourceText:line,
+    roll:{min:Number(gate[index]),max:Number(gate[index+1]),label}});
+  // Keep the original mechanical blocker until the SS14 Firebird timeline
+  // is actually bound. These are thresholds, never character stats.
+  return result([bound('webbed_shield_limit',1,'두건 · 보호막 기준'),bound('webbed_break_hits',3,'두건 · 장벽 파괴 피격 횟수')],parsed.blockers);
+}
+
 function parseLawOfGreedLine(line) {
   const avoid = line.match(/^(\+\((?:20–30|40–50)\)) % chance to avoid Elemental Ailments$/u);
   if (avoid) return result([effect("elemental_ailment_avoidance", "add_percent", parsedValue(avoid[1]), "percent", line)], []);
@@ -1058,7 +1075,9 @@ export function parseTlidbGearTooltip(item, { locale = "en", season = "SS13", fl
     identity,
     season === "SS13" ? verifiedFlavorReceipt(item, verifiedLocale) : seasonalFlavor,
     season==='SS14'&&locale==='en'
-      ? ({Thunder_Manipulator:parseThunderManipulatorLine,Frostbolt:parseFrostboltLine,Law_of_Greed:parseLawOfGreedLine}[verifiedLocale.sourceRecordKey]??parseMechanicalLine)
+      ? ({Thunder_Manipulator:parseThunderManipulatorLine,Frostbolt:parseFrostboltLine,Law_of_Greed:parseLawOfGreedLine,
+          Webbed_Arcane_Headscarf:parseBarrierHeadgearLine,
+          Necklace_of_Firebird:parseFirebirdLine}[verifiedLocale.sourceRecordKey]??parseMechanicalLine)
       : season==='SS14'&&locale==='ko'&&verifiedLocale.sourceRecordKey==='I_Am_Truth' ? parseIAmTruthKoreanLine : parseMechanicalLine,
   );
 }

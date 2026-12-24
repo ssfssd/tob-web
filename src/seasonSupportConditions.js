@@ -1008,7 +1008,13 @@ rule("Terrain_of_Malice",[
 ],({mechanic},[seconds])=>mechanic('curse-area-cooldown',seconds,'저주 영역 쿨타임','초'));
 rule("Deepened_Curse", [
   "Enemies take +# % additional damage if affected by curses inflicted by @ for at least # s",
-], ({flag,mechanic},[rate,duration])=>{
+], ({flag,mechanic,build,rowIndex},[rate,duration])=>{
+  const medium=build?.skills?.active?.[rowIndex]?.supports?.[0]?.supportId;
+  if(['supports-ss14-current-activation-medium-perpetual-motion','supports-ss14-current-activation-medium-spell-burst'].includes(medium)){
+    mechanic('timed-curse-delay',duration,'저주 심화 대기 시간','초');
+    mechanic('timed-curse-more',rate,'저주 심화 중 받는 추가 대미지');
+    return;
+  }
   mechanic('curse-duration-more',rate*flag('저주 지속 '+duration+'초 이상'),'적이 받는 추가 대미지');
 });
 

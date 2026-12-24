@@ -60,6 +60,10 @@ export function applySeasonCurses(rows,build,levelBonus) {
       if(checkSeasonSupportHost(support.supportId,card,{values:{}},index)!==true)fail(row,'저주와 보조의 호환 조건을 확인하세요.');
       // This is a separate multiplier on the target, not part of curse effect.
       const aged=linked.mechanics?.find(m=>m.kind==='curse-duration-more');
+      const delayed=linked.mechanics?.find(m=>m.kind==='timed-curse-more');
+      if(delayed&&!gate)fail(row,'저주 심화의 촉발 조건을 확인하세요.');
+      if(delayed&&gate&&state===1)row.effects.push({...delayed,stat:'enemy_all_damage_taken',operation:'more',unit:'percent',
+        path,group:row.group,receipt:linked.receipt,conditionResolution:{key,state}});
       if(aged?.value&&state===1)row.effects.push({...aged,stat:'enemy_all_damage_taken',operation:'more',unit:'percent',
         path,group:row.group,receipt:linked.receipt,conditionResolution:{key,state}});
       if(aged?.value&&state===0)fail(row,'저주가 적용되지 않은 대상의 지속 조건을 해제하세요.');
