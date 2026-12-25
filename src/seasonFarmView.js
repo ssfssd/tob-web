@@ -2,6 +2,7 @@ import {FARM_LIMITS, farmClusters, farmCluster, farmTargets, farmTarget, farmIte
   farmPoint, farmCost, previewFarmNodes, dropResults, dropDetails} from './seasonFarming.js';
 import {farmScreen, farmSlotTitle, farmSlotType, farmSlotValue, farmSlots, farmTabs, farmSearchKey} from './seasonFarmEditor.js';
 import {encodeFarmCode, miniChartLink} from './seasonFarmCode.js';
+import {referencePicker,referenceStatus} from './seasonReferenceControls.js';
 import {ss14PactIcons} from './data/ss14PactIndex.generated.js';
 
 const unique=arr=>[...new Set(arr)];
@@ -157,7 +158,7 @@ function chart(a,preview,v){
     const label=esc(p.kind)+' '+(p.id%100)+(active(p)?' · 배분됨':'');
     return action(p.id%100,'point',`class="farm-node kind-${kind} ${state}" ${style} data-id="${p.id}" data-role="farm-point-${p.id}" aria-pressed="${ui.point===p.id}" aria-label="${label}" title="${esc(p.effects.join(' · '))}"`);
   }).join('');
-  return `<div class="farm-chart" data-farm-scroll="chart-${cluster.id}" tabindex="0" aria-label="${esc(cluster.name)} 연결도">
+  return `<div class="farm-chart" data-farm-scroll="chart-${cluster.id}" tabindex="0" role="group" aria-label="${esc(cluster.name)} 연결도">
     <div class="farm-sky" style="width:${width}px;height:${height}px">
       <svg aria-hidden="true" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${lines}</svg>${dots}</div></div>`;
 }
@@ -218,7 +219,7 @@ function layoutSummary(f,v,showNumber=false){
     ${target?`<dt>드롭 대상</dt><dd>${esc([target.play,target.branch,target.loot].join(' · '))}</dd>`:''}
     ${showNumber&&f.gameCode?`<dt>게임 번호</dt><dd>${esc(f.gameCode)}</dd>`:''}</dl>`;
 }
-function codeView({f,ui},v){
+function codeView({f,ui},v,s){
   const {esc,action}=v;
   const p=ui.preview;
   const field=(label,key,value)=>`<div class="farm-copy-row"><label>${label}<input readonly spellcheck="false" data-farm-export="${key}" value="${esc(value)}"></label>
@@ -227,8 +228,8 @@ function codeView({f,ui},v){
   return `<div class="farm-columns farm-codes">
     <section class="farm-inspector"><h2>불러오기</h2>
       <label>파밍 코드 또는 배치 링크<textarea data-role="farm-paste" data-farm-input="paste" autocomplete="off" spellcheck="false" maxlength="2000000" placeholder="인게임 번호 · 게임 조회 결과 JSON · TOB 파밍 코드 · 배치 링크">${esc(ui.paste??'')}</textarea></label>
-      <small>게임 번호로 이 브라우저에 저장한 배치를 찾습니다. 게임 서버 직접 조회는 지원하지 않습니다.</small>
-      <div class="reference-actions"><label class="reference-file">파밍 JSON 열기<input type="file" accept=".json,application/json" data-reference-file="farm"></label>
+      ${referenceStatus(s.referenceCounts,ui,v.button)}
+      <div class="reference-actions">${referencePicker('farm')}
       ${action('코드 확인','preview')}</div>
       ${p?`<section data-role="farm-preview" tabindex="-1"><h3>${esc(p.label)}</h3>
         ${p.note?`<p>${esc(p.note)}</p>`:''}
@@ -259,5 +260,5 @@ export function renderFarmView(s,tools){
     <div class="farm-tools">${action('사본 저장','save-copy','aria-label="파밍 빌드 사본 저장"')}
     ${a.tab==='drops'?`<a class="farm-ref" href="https://torchlight.xd.com/pacts/#/play/${esc(a.target.id)}" target="_blank" rel="noopener noreferrer">공식 드롭 조회 ↗</a>`:''}</div></div>
     ${a.ui.error?`<p class="farm-shortage" role="alert" data-role="farm-error" tabindex="-1">${esc(a.ui.error)}</p>`:''}
-    ${({tree:treeView,drops:petView,gear:gearView,codes:codeView})[a.tab](a,v)}</div>`;
+    ${({tree:treeView,drops:petView,gear:gearView,codes:codeView})[a.tab](a,v,s)}</div>`;
 }

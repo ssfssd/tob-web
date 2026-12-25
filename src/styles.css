@@ -1311,7 +1311,7 @@ textarea:focus-visible {
   justify-items: center;
   border: 1px solid #060607;
   background: #18181b;
-  color: #71717a;
+  color: #8b8b95;
   padding: 8px 0 12px;
 }
 
@@ -2013,7 +2013,7 @@ textarea:focus-visible {
 }
 
 .destiny-slot span {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 11px;
 }
 
@@ -2033,7 +2033,7 @@ textarea:focus-visible {
 }
 
 .memory-slot small {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 11px;
 }
 
@@ -4055,7 +4055,7 @@ textarea:focus-visible {
 
 .hero-support-legend {
   margin: 6px 0 0;
-  color: #71717a;
+  color: #8b8b95;
   font-size: 11px;
   line-height: 1.45;
 }
@@ -4088,7 +4088,7 @@ textarea:focus-visible {
 
 .hero-branch-group h3 {
   margin: 0;
-  color: #71717a;
+  color: #8b8b95;
   font-size: 12px;
   font-weight: 700;
 }
@@ -4818,7 +4818,7 @@ textarea:focus-visible {
 }
 
 .hero-memory-preview p.is-empty {
-  color: #71717a;
+  color: #8b8b95;
 }
 
 .hero-memory-preview footer {
@@ -5262,7 +5262,7 @@ textarea:focus-visible {
   min-height: 28px;
   border-bottom: 1px solid #27272a;
   background: #15181d;
-  color: #71717a;
+  color: #8b8b95;
   font-size: 11px;
   text-align: center;
 }
@@ -5555,7 +5555,7 @@ textarea:focus-visible {
 }
 
 .skill-runtime-picker > header small {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 10px;
 }
 
@@ -5609,7 +5609,7 @@ textarea:focus-visible {
 }
 
 .skill-runtime-tag-filters small {
-  color: #71717a;
+  color: #8b8b95;
 }
 
 .skill-runtime-results {
@@ -5709,7 +5709,7 @@ textarea:focus-visible {
 }
 
 .skill-runtime-result-summary small {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 10px;
 }
 
@@ -5993,7 +5993,7 @@ textarea:focus-visible {
 }
 
 .skill-runtime-elixirs article > header small {
-  color: #71717a;
+  color: #8b8b95;
 }
 
 .skill-runtime-elixirs label {
@@ -6571,7 +6571,7 @@ span.item-icon {
 }
 
 .detail-title span {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 12px;
 }
 
@@ -7276,7 +7276,7 @@ span.item-icon {
 }
 
 .data-status-row dt {
-  color: #71717a;
+  color: #8b8b95;
   font-size: 10px;
 }
 
@@ -9057,3 +9057,6 @@ span.item-icon {
 .current-season h1 { margin: 0 0 16px; font-size: 1.4rem; color: #f7d8ad; }
 .current-season p { line-height: 1.65; }
 .current-season > details { margin: 16px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .stats-dock { transition: none; }
+}

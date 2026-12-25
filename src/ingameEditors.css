@@ -78,6 +78,8 @@
 .ingame-pact-summary .destiny-slot, .ingame-pact-node, .ingame-pact-summary .pact-summary-undetermined { position: absolute; transform: translate(-50%,-50%); width: 38px; height: 38px; min-height: 0; padding: 3px; border-radius: 50%; border: 2px solid #9bb9c8; background: #254967; box-shadow: 0 0 0 3px #12283888; color: #d8e8ee; }
 .ingame-pact-summary .destiny-slot.medium, .ingame-pact-node.medium, .ingame-pact-summary .pact-summary-undetermined { width: 50px; height: 50px; border-color: #dbba6c; background: #4d473e; }
 .ingame-pact-node > img, .ingame-pact-summary .destiny-icon { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
+.ingame-pact-node > .pact-icon, .ingame-pact-spirit > .pact-icon { display: grid; place-items: center; width: 100%; height: 100%; }
+.ingame-pact-node > .pact-icon[hidden], .ingame-pact-spirit > .pact-icon[hidden] { display: none; }
 .ingame-pact-summary .destiny-slot > span, .ingame-pact-summary .destiny-slot > strong, .ingame-pact-summary .destiny-slot > small, .ingame-pact-summary .pact-summary-undetermined > * { display: none; }
 .ingame-pact-summary .destiny-slot:not(:has(img))::after { content: '+'; font-size: 20px; }
 .ingame-pact-summary .pact-summary-undetermined::after { content: '◇'; font-size: 25px; }
@@ -121,7 +123,7 @@
 .ingame-pact-inspector .pact-ring-slot p { font-size: 14px; line-height: 1.8; }
 .ingame-pact-inspector .pact-spirit-detail:has(.is-ring-grid:not([data-active-ring=""])) > :is(p,.pact-source-affix,.pact-source-affixes,[data-role="pact-spirit-calculation-partial"]) { display: none; }
 .ingame-pact-inspector .pact-spirit-slot:has(.is-ring-grid:not([data-active-ring=""])) > label,
-.ingame-pact-inspector .pact-spirit-detail:has(.is-ring-grid:not([data-active-ring=""])) > :is(img,label) { display: none; }
+.ingame-pact-inspector .pact-spirit-detail:has(.is-ring-grid:not([data-active-ring=""])) > :is(img,.pact-icon,label) { display: none; }
 .pact-editor > :is(.pact-source-only-destinies,.pact-legacy-unassigned) { grid-column: 1 / -1; }
 
 /* Equipment: inventory icon grid and the game's narrow, tall item tooltip. */
@@ -256,7 +258,8 @@
 .pact-editor .ingame-pact-node.undetermined { width: clamp(23px,4.5cqw,42px); height: clamp(23px,4.5cqw,42px); border: 2px solid #bea0e3; background: #534592; }
 .ingame-pact-main-affix { position: absolute; transform: translate(-50%,-50%); width: 10cqw; height: 10cqw; max-width: 84px; max-height: 84px; display: grid; place-items: center; }
 .ingame-pact-main-affix::before { content: ''; position: absolute; inset: 0; background: linear-gradient(135deg,#faf9e0,#4f535a 55%,#babfb8); clip-path: polygon(50% 0,59% 11%,72% 5%,77% 20%,92% 22%,89% 39%,100% 50%,89% 61%,92% 78%,77% 80%,72% 95%,59% 89%,50% 100%,41% 89%,28% 95%,23% 80%,8% 78%,11% 61%,0 50%,11% 39%,8% 22%,23% 20%,28% 5%,41% 11%); }
-.ingame-pact-main-affix img { position: relative; width: 78%; height: 78%; border-radius: 50%; background: #132236; border: 2px solid #1a2333; }
+.ingame-pact-main-affix :is(img,.pact-icon) { position: relative; }
+.ingame-pact-main-affix img { width: 78%; height: 78%; border-radius: 50%; background: #132236; border: 2px solid #1a2333; }
 
 .equipment-editor .equipment-layout.is-slot-scoped { grid-template-columns: minmax(270px,31%) minmax(0,1fr); }
 .equipment-editor .equipment-list { background: #101a23; border-color: #49565d; gap: 7px; }

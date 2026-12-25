@@ -160,19 +160,33 @@ export function referenceFarmLayout(reference,current=emptyFarming()){
     const text=gear[0].strategyContent;
     if(typeof text!=='string'||!/^(?:\d{1,6}\|){0,5}\d{1,6}\|?$/u.test(text))invalid();
     for(const id of text.split('|').filter(Boolean).map(Number))if(id)setItem(f,id,f.compasses.indexOf(0));
-  }else{
-    f.compasses=[...current.compasses];f.probe=current.probe;f.seasonCompass=current.seasonCompass;
   }
   const drops=gameDrops(build);
-  f.pets=drops??structuredClone(current.pets);
-  f.target=current.target;
+  if(drops)f.pets=drops;
   if(code)f.gameCode=code;
   if(tree.seasonTalentTree!=null&&(!Array.isArray(tree.seasonTalentTree)||tree.seasonTalentTree.length))
     throw Error('별도 시즌 재능이 들어 있어 기존 배치를 유지했습니다.');
   const note=['이계 재능',gear.length?'나침반':'',drops?'드롭 정령':''].filter(Boolean).join('·')+' 적용';
   const keep=[gear.length?'':'나침반',drops?'':'드롭 정령'].filter(Boolean).join('·');
-  return {value:assertFarming(f),label:'게임 파밍 데이터',copyOnly:true,seasonKnown,
-    note:note+(keep?' · '+keep+' 기존 선택 유지':'')};
+  return currentFarmPreview({value:f,label:'게임 파밍 데이터',copyOnly:true,seasonKnown,
+    keepGear:!gear.length,keepPets:!drops,
+    note:note+(keep?' · '+keep+' 기존 선택 유지':'')},current);
+}
+
+// An indexed response can be opened under a different build later in the tab.
+// Only fields absent in the response may inherit the current selection.
+export function currentFarmPreview(source,current=emptyFarming()){
+  const preview=structuredClone(source);
+  const value=preview.value;
+  value.target=current.target;
+  if(preview.keepGear){
+    value.compasses=[...current.compasses];
+    value.probe=current.probe;
+    value.seasonCompass=current.seasonCompass;
+  }
+  if(preview.keepPets)value.pets=structuredClone(current.pets);
+  assertFarming(value);
+  return preview;
 }
 export function parseFarmInput(raw,current=emptyFarming()){
   if(typeof raw!=='string'||raw.length>2000000)invalid();

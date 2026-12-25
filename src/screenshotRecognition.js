@@ -1,16 +1,27 @@
 import { recognizeScreenshotCraftRows } from './screenshotCraftRecognition.js';
 
+const ocrAsset = name => new URL(`assets/ocr/${name}`, document.baseURI).href;
+
 let tesseractPromise;
 export async function loadTesseract() {
   if (window.Tesseract) return window.Tesseract;
   tesseractPromise ??= new Promise((resolve,reject)=>{
     const script=document.createElement('script');
-    script.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-    script.onload=()=>window.Tesseract?resolve(window.Tesseract):reject(new Error('tesseract unavailable'));
-    script.onerror=()=>reject(new Error('tesseract load failed'));
+    script.src=ocrAsset('tesseract.min.js');
+    const fail=()=>{clearTimeout(timer);script.remove();reject(Object.assign(new Error('tesseract load failed'),{code:'ocr-unavailable'}));};
+    const timer=setTimeout(fail,20000);
+    script.onload=()=>{clearTimeout(timer);window.Tesseract?resolve(window.Tesseract):reject(new Error('tesseract unavailable'));};
+    script.onerror=fail;
     document.head.appendChild(script);
   }).catch(error=>{tesseractPromise=undefined;throw error;});
   return tesseractPromise;
+}
+
+export function createScreenshotWorker(library) {
+  return library.createWorker(["kor", "eng", "chi_sim"], 1, {
+    workerPath: ocrAsset("worker.min.js"), corePath: ocrAsset("").replace(/\/$/u, ""),
+    langPath: ocrAsset("").replace(/\/$/u, ""), workerBlobURL: false,
+  });
 }
 
 export function getScreenshotOcrSize(width, height, requestedScale) {

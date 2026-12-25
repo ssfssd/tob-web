@@ -136,7 +136,7 @@ import {
   getScreenshotTalentTargets,
   matchScreenshotCatalogItems,
 } from "./screenshotImportSelection.js";
-import { loadTesseract, recognizeScreenshotText, cropScreenshotFile, normalizeScreenshotRegion } from "./screenshotRecognition.js";
+import { loadTesseract, createScreenshotWorker, recognizeScreenshotText, cropScreenshotFile, normalizeScreenshotRegion } from "./screenshotRecognition.js";
 import { getScreenshotValueCandidates, applyScreenshotGearValues } from "./screenshotValues.js";
 import { resolveScreenshotCraftCandidate } from "./screenshotCraftValues.js";
 import {
@@ -283,7 +283,7 @@ import {
 import { export91TobBuildDocument } from "./build91tobInterop.js";
 import { getVerified91TobGearCorrosionLimit } from "./gear91tobInterop.js";
 import { getTlidbLicoriceIngredientAuthority } from "./tlidbLicoriceIngredientAuthority.js";
-import { isOfflineEdition, setPlannerHtml } from "./offlinePresentation.js";
+import { canRecognizeScreenshots, isOfflineEdition, setPlannerHtml } from "./offlinePresentation.js";
 
 const app = document.querySelector("#app");
 const localStorage = (() => {
@@ -1794,6 +1794,8 @@ function storageWarningMessage(code) {
     "current-build-corrupt": "storageCurrentBuildCorrupt",
     "saved-builds-invalid-shape": "storageSavedBuildsInvalidShape",
     "saved-builds-corrupt": "storageSavedBuildsCorrupt",
+    "saved-build-record-corrupt": "storageSavedRecordCorrupt",
+    "saved-build-record-not-kept": "storageSavedRecordNotKept",
     "gear-inventory-invalid-shape": "storageGearInventoryInvalidShape",
     "gear-inventory-corrupt": "storageGearInventoryCorrupt",
     "hero-memory-inventory-invalid-shape": "storageHeroMemoryInventoryInvalidShape",
@@ -1832,6 +1834,22 @@ function buildStorageErrorMessage(error, { draft = false } = {}) {
   if (error instanceof BuildStorageConflictError) return ui("storageBuildConflict");
   if (error instanceof BuildStorageUnavailableError) return ui("storageReadFailed");
   return ui(draft ? "storageDraftUnsaved" : "storageWriteFailed");
+}
+
+function userErrorMessage(error, fallback) {
+  if (error instanceof PactStorageInvariantError || error instanceof BuildStorageConflictError
+    || error instanceof BuildStorageUnavailableError) return buildStorageErrorMessage(error);
+  const internal = !(error instanceof Error) || error instanceof TypeError || error instanceof RangeError
+    || error instanceof ReferenceError || error instanceof SyntaxError
+    || (typeof DOMException !== "undefined" && error instanceof DOMException);
+  return internal || !error.message ? fallback : error.message;
+}
+
+function savedBuildEvictionNotice(before, after, fallback) {
+  const names = before
+    .filter((build) => !after.some((candidate) => candidate.id === build.id))
+    .map((build) => build.name || ui("untitledBuild"));
+  return names.length ? ui("savedBuildEvicted", { names: names.join(", ") }) : fallback;
 }
 
 function acknowledgeBuildStorage(build) {
@@ -4828,7 +4846,7 @@ function renderTraitSupportView() {
         </li>`).join("")}
       </ul>
       <div class="support-table-controls">
-        <input id="traitSupportSearch" type="search" placeholder="${ui("searchPlaceholder")}" value="${escapeHtml(state.traitQuery)}" />
+        <input id="traitSupportSearch" type="search" placeholder="${ui("searchPlaceholder")}" value="${escapeHtml(state.traitQuery)}" aria-label="${ui("searchPlaceholder")}" />
         ${filters
           .map(
             ([id, label]) =>
@@ -4836,7 +4854,7 @@ function renderTraitSupportView() {
           )
           .join("")}
       </div>
-      <div class="support-table-scroll" tabindex="0" aria-label="${ui("traitSupport")}">
+      <div class="support-table-scroll" tabindex="0" role="region" aria-label="${ui("traitSupport")}">
       <table class="support-table">
         <thead>
           <tr>
@@ -5004,7 +5022,7 @@ function renderHeader(calc) {
               <button data-action="open-save-as">${ui("saveAs")}</button>
               <button data-action="import">${ui("importBd")}</button>
               <button data-action="export">${ui("exportBd")}</button>
-              <button class="header-screenshot-action" data-action="import-screenshot"${isOfflineEdition() ? ' disabled title="오프라인판에서는 이미지 문자 인식을 사용할 수 없습니다."' : ""}>${ui("importScreenshot")}</button>
+              <button class="header-screenshot-action" data-action="import-screenshot"${canRecognizeScreenshots() ? "" : isOfflineEdition() ? ' disabled title="오프라인판에서는 이미지 문자 인식을 사용할 수 없습니다."' : ' disabled title="웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요."'}>${ui("importScreenshot")}</button>
               <button class="danger" data-action="reset">${ui("resetBd")}</button>
             </div>
           </details>
@@ -5852,6 +5870,7 @@ function renderResearchSourcePreview(sources) {
 function renderResearchPanel() {
   const research = state.build.research ?? { season: "", sources: [], notes: "" };
   const sources = Array.isArray(research.sources) ? research.sources : [];
+  const currentBuildKey = JSON.stringify(normalizeBuild(state.build));
   return `
     <section id="planner-section-research" class="planner-section custom-section research-section" tabindex="-1" aria-labelledby="planner-section-research-heading" ${plannerPanelAttributes("research")}>
       <h2 id="planner-section-research-heading">${ui("research")}</h2>
@@ -5889,10 +5908,10 @@ function renderResearchPanel() {
             recommendationMetric: state.advisorWorkspaceRecommendationMetric },
           stale: Boolean(state.advisorMigrationDraft && JSON.stringify(state.advisorMigrationDraft.sourceBuild) !== JSON.stringify(state.build)) },
         seasonImpact: state.advisorSeasonPreviewOpen && state.advisorPreferences.seasonImpactRequested ? buildSeasonImpact(state.build) : null,
-        diagnosis: state.advisorBuildKey === JSON.stringify(normalizeBuild(state.build)) ? state.advisorDiagnosis : null,
-        comparison: state.advisorBuildKey === JSON.stringify(normalizeBuild(state.build)) ? state.advisorComparison : null,
+        diagnosis: state.advisorBuildKey === currentBuildKey ? state.advisorDiagnosis : null,
+        comparison: state.advisorBuildKey === currentBuildKey ? state.advisorComparison : null,
         result: state.advisorResult, error: state.advisorError,
-        stale: state.advisorResult?.buildKey !== JSON.stringify(normalizeBuild(state.build)),
+        stale: state.advisorResult?.buildKey !== currentBuildKey,
         itemName: (id) => findItemById(id) ? itemText(findItemById(id)).name : "장비 정보 미제공" })}
     </section>
   `;
@@ -8305,7 +8324,7 @@ function renderTraceEffect(effect, inactive = false, suffix = "") {
   return `
     <div class="trace-effect ${inactive ? "is-inactive" : ""}">
       <span class="trace-source-icon" aria-hidden="true">
-        ${effect.sourceIconUrl ? `<img src="${escapeHtml(effect.sourceIconUrl)}" alt="" />` : ""}
+        ${effect.sourceIconUrl ? `<img src="${escapeHtml(effect.sourceIconUrl)}" alt="" loading="lazy" onerror="this.hidden=true" />` : ""}
       </span>
       <span class="trace-source-name">${escapeHtml(getTraceSourceLabel(effect))}</span>
       ${exactSourceText}
@@ -9918,9 +9937,10 @@ function renderSkillRuntimePickerCard(record, model, skills, picker, isSupport) 
 }
 
 function renderSkillRuntimePreviewCard(record) {
+  const flatItem = record?.flatItemId ? findItemById(record.flatItemId) : null;
   const display = {
     name: gameText(record?.name || record?.id || ""),
-    iconUrl: record?.localIconPath || record?.iconUrl || "",
+    iconUrl: flatItem?.iconUrl || record?.iconUrl || "",
   };
   const tags = skillRuntimeVisibleTags(record).join(" · ");
   return `
@@ -10036,7 +10056,7 @@ function renderSkillRuntimePicker(model, skills) {
         <div><small>${ui(isSupport ? "skillCompatibleSupports" : collection === "active" ? "skillActive" : "skillPassive")}</small><strong data-role="skill-picker-target">${escapeHtml(targetLabel)}</strong></div>
         <button data-action="skill-picker-close" aria-label="${ui("close")}">×</button>
       </header>
-      <input id="skillRuntimeSearch" type="search" value="${escapeHtml(picker.query)}" placeholder="${ui("searchPlaceholder")}" autocomplete="off" />
+      <input id="skillRuntimeSearch" type="search" value="${escapeHtml(picker.query)}" placeholder="${ui("searchPlaceholder")}" autocomplete="off" aria-label="${ui("searchPlaceholder")}" />
       <div class="skill-runtime-tag-filters">
         <button class="${picker.tags.length ? "" : "is-active"}" data-action="skill-picker-tags-clear">${ui("all")} <small>${tagSource.length}</small></button>
         ${tags.map(([tag, count]) => `<button class="${picker.tags.includes(tag) ? "is-active" : ""}" data-action="skill-picker-tag" data-tag="${escapeHtml(tag)}">${escapeHtml(skillRuntimeTagDisplayName(tag, tagDisplayNames.get(tag)))} <small>${count}</small></button>`).join("")}
@@ -10420,6 +10440,7 @@ function renderSavesOverlay() {
       <button class="modal-close" data-action="close-overlay" aria-label="${ui("close")}">×</button>
       <h2>${ui("savedBuilds")}</h2>
       <p class="saved-build-help">${ui("savedBuildStorageHint")}</p>
+      ${state.savedBuilds.length >= 12 ? `<p class="saved-build-help">${ui("savedBuildLimitHint")}</p>` : ""}
       <div class="saved-build-current">
         <span>${ui("compareCurrentBuild")}</span>
         <strong>${escapeHtml(state.build.name || ui("untitledBuild"))}</strong>
@@ -10651,6 +10672,7 @@ function renderSaveAsOverlay() {
       <button class="modal-close" data-action="close-overlay" aria-label="${ui("close")}">×</button>
       <h2>${ui("saveAsTitle")}</h2>
       <p>${ui("saveAsHint")}</p>
+      ${state.savedBuilds.length >= 12 ? `<p class="saved-build-help">${ui("savedBuildLimitHint")}</p>` : ""}
       <label class="save-as-name-field" for="saveAsName">
         <span>${ui("saveAsName")}</span>
         <input id="saveAsName" value="${escapeHtml(state.saveAsName)}" maxlength="60" autocomplete="off" />
@@ -11607,15 +11629,21 @@ function renderInventoryOverlay() {
 }
 
 function renderConfirmReplaceOverlay() {
+  const { command, buildId } = state.overlay;
+  const isDelete = command === "delete-saved";
+  const isFull = command === "save-full";
+  const title = ui(isDelete ? "confirmDeleteSavedTitle" : isFull ? "confirmDropOldestTitle" : "confirmReplaceTitle");
+  const lost = isFull ? state.savedBuilds.at(-1) : state.savedBuilds.find((build) => build.id === buildId);
+  const name = lost?.name || ui("untitledBuild");
   return `
     <div class="modal-backdrop" data-action="close-overlay"></div>
-    <section class="select-modal confirm-modal" role="dialog" aria-modal="true" aria-label="${ui("confirmReplaceTitle")}">
+    <section class="select-modal confirm-modal" role="dialog" aria-modal="true" aria-label="${title}">
       <button class="modal-close" data-action="close-overlay" aria-label="${ui("close")}">×</button>
-      <h2>${ui("confirmReplaceTitle")}</h2>
-      <p class="confirm-copy">${ui("confirmResetMessage")}</p>
+      <h2>${title}</h2>
+      <p class="confirm-copy">${isDelete || isFull ? escapeHtml(ui(isDelete ? "confirmDeleteSavedMessage" : "confirmDropOldestMessage", { name })) : ui("confirmResetMessage")}</p>
       <footer class="confirm-actions">
         <button data-action="close-overlay">${ui("cancel")}</button>
-        <button class="danger" data-action="confirm-replace">${ui("resetBd")}</button>
+        <button class="danger" data-action="confirm-replace">${ui(isDelete ? "delete" : isFull ? "save" : "resetBd")}</button>
       </footer>
     </section>
   `;
@@ -11691,7 +11719,7 @@ async function importFromScreenshot(file, region = null) {
   let worker = null;
   try {
     const tesseract = await loadTesseract();
-    worker = await tesseract.createWorker(["kor", "eng", "chi_sim"]);
+    worker = await createScreenshotWorker(tesseract);
     const image = region ? await cropScreenshotFile(file, region) : file;
     const texts = await recognizeScreenshotText(worker, image, { detail: Boolean(region) });
     const candidates = screenshotMatchCandidates();
@@ -12009,6 +12037,7 @@ function renderSavedBuildList() {
               <div class="saved-row-actions">
               <button data-action="load-saved" data-build="${escapeHtml(build.id)}" aria-label="${escapeHtml(ui("loadNamedBuild", { name: build.name }))}">${ui("load")}</button>
               <button data-action="compare-saved" data-build="${escapeHtml(build.id)}" aria-label="${escapeHtml(ui("compareNamedBuild", { name: build.name }))}">${ui("compare")}</button>
+              <button data-action="export-saved" data-build="${escapeHtml(build.id)}" aria-label="${escapeHtml(ui("exportNamedBuild", { name: build.name }))}">${ui("exportSavedBuild")}</button>
               <button data-action="delete-saved" data-build="${escapeHtml(build.id)}" aria-label="${escapeHtml(ui("deleteNamedBuild", { name: build.name }))}">${ui("delete")}</button>
               </div>
             </div>
@@ -12315,14 +12344,38 @@ async function exportCurrentBuildDocument() {
   render();
 }
 
-async function saveCurrentBuildSnapshot() {
+async function exportSavedBuildDocument(buildId) {
+  const saved = state.savedBuilds.find((build) => build.id === buildId);
+  if (!saved) return;
   const pactModel = await requirePactStorageModel();
   if (!pactModel) return;
   try {
+    download(
+      `${saved.name || "tob-build"}.json`,
+      exportBuild(saved, { pactModel }),
+    );
+    showNotice(ui("exportedBuild"));
+  } catch (error) {
+    showNotice(ui(error instanceof PactStorageInvariantError
+      ? "pactStorageInvalid"
+      : "buildExportFailed"));
+  }
+  render();
+}
+
+async function saveCurrentBuildSnapshot({ dropOldest = false } = {}) {
+  const pactModel = await requirePactStorageModel();
+  if (!pactModel) return;
+  if (!dropOldest && state.savedBuilds.length >= 12 && !state.savedBuilds.some(({ id }) => id === state.build.id)) {
+    requestBuildReplacement("save-full");
+    return;
+  }
+  try {
+    const previousSavedBuilds = state.savedBuilds;
     state.savedBuilds = saveBuildSnapshot(state.build, { pactModel, expectedRevision: currentBuildRevision });
     state.build = state.savedBuilds[0];
     acknowledgeBuildStorage(state.build);
-    showNotice(ui("savedCurrentBuild"));
+    showNotice(savedBuildEvictionNotice(previousSavedBuilds, state.savedBuilds, ui("savedCurrentBuild")));
   } catch (error) {
     showNotice(buildStorageErrorMessage(error));
   }
@@ -12510,13 +12563,14 @@ async function saveCurrentBuildAs() {
     render();
     return;
   }
+  const previousSavedBuilds = state.savedBuilds;
   state.build = result.build;
   acknowledgeBuildStorage(state.build);
   state.savedBuilds = result.savedBuilds;
   state.saveAsName = "";
   state.overlay = null;
   markCalculationStale();
-  showNotice(ui("savedBuildAs", { name: result.build.name }));
+  showNotice(savedBuildEvictionNotice(previousSavedBuilds, state.savedBuilds, ui("savedBuildAs", { name: result.build.name })));
   render();
 }
 
@@ -12623,7 +12677,11 @@ function handleAction(target) {
 
   if (["open-current-season", "open-preserved-build"].includes(action)) {
     state.currentSeasonOpen = action === "open-current-season";
-    if (!state.currentSeasonOpen) state.view = "planner";
+    if (!state.currentSeasonOpen) {
+      state.view = "planner";
+      // Changes made in another tab are not followed while the SS14 editor is open.
+      state.savedBuilds = loadSavedBuilds();
+    }
     state.overlay = null;
     state.statsDockOpen = false;
     render();
@@ -12861,10 +12919,11 @@ function handleAction(target) {
         if (!candidate || result.buildKey !== JSON.stringify(normalizeBuild(state.build))) throw new Error("현재 빌드로 후보를 다시 평가하세요.");
         const candidateLabel = candidate.configuration?.craftCount || candidate.configuration?.corrosionCount ? "제작·침식 강화 후보" : "강화 후보";
         saveBuildAs(candidate.nextBuild, `${state.build.name || "빌드"} · ${candidateLabel}`, { makeCurrent: false, originalBuild: state.build });
+        const previousSavedBuilds = state.savedBuilds;
         state.savedBuilds = loadSavedBuilds();
-        showNotice("현재 빌드를 바꾸지 않고 후보 사본을 저장했습니다.");
+        showNotice(savedBuildEvictionNotice(previousSavedBuilds, state.savedBuilds, "현재 빌드를 바꾸지 않고 후보 사본을 저장했습니다."));
       }
-    } catch (error) { state.advisorError = error.message; }
+    } catch (error) { state.advisorError = userErrorMessage(error, "작업을 완료하지 못했습니다. 저장 공간을 확인한 뒤 다시 시도하세요."); }
     render();
     if (action === "advisor-conditions") document.querySelector("#stats-tab-conditions")?.focus();
     if (action === "advisor-evidence") document.querySelector("#stats-tab-calculation")?.focus();
@@ -12991,7 +13050,7 @@ function handleAction(target) {
   }
   if (action === "toggle-sidebar") {
     state.sidebarCollapsed = !state.sidebarCollapsed;
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, state.sidebarCollapsed ? "on" : "off");
+    try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, state.sidebarCollapsed ? "on" : "off"); } catch { /* 이번 세션에만 적용 */ }
     render();
     document.querySelector('[data-action="toggle-sidebar"]')?.focus();
   }
@@ -13661,13 +13720,25 @@ function handleAction(target) {
   }
   if (action === "export-91tob") void exportCurrentBuildFor91Tob();
   if (action === "import") document.querySelector("#importInput").click();
-  if (action === "import-screenshot") document.querySelector("#screenshotInput").click();
+  if (action === "import-screenshot" && canRecognizeScreenshots()) document.querySelector("#screenshotInput").click();
   if (action === "reset") requestBuildReplacement("reset");
   if (action === "confirm-replace") {
     const request = state.overlay;
     state.overlay = null;
     if (request?.command === "reset") {
       setBuild(createDefaultBuild(state.locale), ui("resetBuild"));
+    }
+    if (request?.command === "save-full") void saveCurrentBuildSnapshot({ dropOldest: true });
+    if (request?.command === "delete-saved") {
+      try {
+        state.savedBuilds = deleteSavedBuild(request.buildId);
+        showNotice(ui("deletedSavedBuild"));
+      } catch (error) {
+        showNotice(buildStorageErrorMessage(error));
+      }
+      state.overlay = request.returnToOverlay ? { type: request.returnToOverlay } : null;
+      render();
+      if (state.overlay) focusOverlayEntry();
     }
   }
   if (action === "load-saved" && buildId) {
@@ -13688,10 +13759,9 @@ function handleAction(target) {
     }
   }
   if (action === "delete-saved" && buildId) {
-    state.savedBuilds = deleteSavedBuild(buildId);
-    showNotice(ui("deletedSavedBuild"));
-    render();
+    requestBuildReplacement("delete-saved", { buildId, returnToOverlay: state.overlay?.type === "saves" ? "saves" : undefined });
   }
+  if (action === "export-saved" && buildId) void exportSavedBuildDocument(buildId);
 }
 
 app.addEventListener("focusin", (event) => {
@@ -13705,17 +13775,24 @@ app.addEventListener("focusout", (event) => {
   commitConditionControlTarget(event.target);
 });
 
+// Taking over one of these numbers redraws the window, so do it inside the click or key
+// instead of on the way there: the pressed button would be gone before its click.
+const editsModularizationNumber = () => Boolean(document.activeElement?.matches?.(
+  ".skill-modularization-ailment-count, .skill-modularization-surge-distance, .skill-modularization-summon-count",
+));
+
 app.addEventListener("click", (event) => {
   const action = event.target.closest?.("[data-action]")?.dataset.action;
   if (action === "open-ss14-main") { seasonPlanner.active = true; seasonPlanner.render(app); return; }
   if (seasonPlanner.active) {
     if (["open-preserved-build", "open-current-season"].includes(action)) {
       try { if (seasonPlanner.state.dirty || seasonPlanner.state.pending.size) seasonPlanner.save(); }
-      catch (error) { seasonPlanner.state.error = error.message; seasonPlanner.render(app); return; }
+      catch (error) { seasonPlanner.state.error = userErrorMessage(error, "SS14 빌드를 저장하지 못했습니다. 저장 공간을 확인하세요."); seasonPlanner.render(app); return; }
       seasonPlanner.active = false;
       initializeLegacyRuntime();
     } else { seasonPlanner.click(event); return; }
   }
+  if (editsModularizationNumber() && event.target.closest?.("button")) document.activeElement.blur();
   const fileMenu = document.querySelector(".build-file-menu[open]");
   if (fileMenu && (event.target.closest("[data-action]") || !event.target.closest(".build-file-menu"))) {
     fileMenu.open = false;
@@ -13726,6 +13803,7 @@ app.addEventListener("click", (event) => {
 
 let screenshotDrag = null;
 app.addEventListener('pointerdown', event => {
+  if (editsModularizationNumber() && event.target.closest?.('button')) event.preventDefault();
   const surface = event.target.closest?.('[data-role="screenshot-crop-surface"]');
   if (!surface || state.screenshotImport?.status === 'loading') return;
   const rect = surface.getBoundingClientRect();
@@ -13851,45 +13929,6 @@ app.addEventListener("input", (event) => {
   if (applyPactSourceFilterTarget(event.target)) return;
   // Keep the native input and focus intact until the whole number is committed.
   if (PACT_ROLL_ACTIONS.has(event.target?.dataset?.action)) return;
-
-  if (event.target.classList.contains("skill-modularization-ailment-count")) {
-    if (event.target.value === "") {
-      clearConditionOverride("enemy.ailmentCount");
-      render();
-      return;
-    }
-    const value = Number(event.target.value);
-    if (Number.isFinite(value) && value >= 0) {
-      setConditionOverride("enemy.ailmentCount", value);
-      render();
-    }
-    return;
-  }
-
-  if (event.target.classList.contains("skill-modularization-surge-distance")) {
-    const value = Number(event.target.value);
-    if (Number.isFinite(value) && value >= 0) {
-      setConditionOverride("recent.moveDistanceMeters", value);
-      render();
-    }
-    return;
-  }
-
-  if (event.target.classList.contains("skill-modularization-summon-count")) {
-    const model = state.skillRuntime.model;
-    const value = event.target.value === "" ? "" : Number(event.target.value);
-    if (model && (value === "" || Number.isFinite(value))) {
-      persistSkillRuntimeState(updateMainSkillModularizationSummonCount(
-        model,
-        state.build.skills,
-        event.target.dataset.kind,
-        Number(event.target.dataset.rowIndex),
-        value,
-        skillRuntimeUpdateOptions(),
-      ));
-    }
-    return;
-  }
 
   if (event.target.classList.contains("skill-runtime-config-roll-input")) {
     transformSkillRuntimePickerConfig(event.target.dataset.item, (support, config) => (
@@ -14277,6 +14316,45 @@ app.addEventListener("change", async (event) => {
     return;
   }
 
+  if (event.target.classList.contains("skill-modularization-ailment-count")) {
+    if (event.target.value === "") {
+      clearConditionOverride("enemy.ailmentCount");
+      render();
+      return;
+    }
+    const value = Number(event.target.value);
+    if (Number.isFinite(value) && value >= 0) {
+      setConditionOverride("enemy.ailmentCount", value);
+      render();
+    }
+    return;
+  }
+
+  if (event.target.classList.contains("skill-modularization-surge-distance")) {
+    const value = Number(event.target.value);
+    if (Number.isFinite(value) && value >= 0) {
+      setConditionOverride("recent.moveDistanceMeters", value);
+      render();
+    }
+    return;
+  }
+
+  if (event.target.classList.contains("skill-modularization-summon-count")) {
+    const model = state.skillRuntime.model;
+    const value = event.target.value === "" ? "" : Number(event.target.value);
+    if (model && (value === "" || Number.isFinite(value))) {
+      persistSkillRuntimeState(updateMainSkillModularizationSummonCount(
+        model,
+        state.build.skills,
+        event.target.dataset.kind,
+        Number(event.target.dataset.rowIndex),
+        value,
+        skillRuntimeUpdateOptions(),
+      ));
+    }
+    return;
+  }
+
   if (commitConditionControlTarget(event.target)) return;
 
   if (event.target.classList.contains("condition-map-control")) {
@@ -14289,7 +14367,7 @@ app.addEventListener("change", async (event) => {
 
   if (event.target.id === "noticeToggle" || event.target.id === "mobileNoticeToggle") {
     state.showNotice = event.target.checked;
-    localStorage.setItem("tob.notice.v1", state.showNotice ? "on" : "off");
+    try { localStorage.setItem("tob.notice.v1", state.showNotice ? "on" : "off"); } catch { /* 이번 세션에만 적용 */ }
     render();
   }
 
@@ -14376,7 +14454,7 @@ app.addEventListener("change", async (event) => {
 
   if (event.target.id === "localeSelect") {
     state.locale = normalizeLocale(event.target.value);
-    window.localStorage.setItem(LOCALE_KEY, state.locale);
+    try { window.localStorage.setItem(LOCALE_KEY, state.locale); } catch { /* 이번 세션에만 적용 */ }
     render();
   }
 
@@ -14396,10 +14474,10 @@ app.addEventListener("change", async (event) => {
       if (result.ok) {
         const externalImport = result.sourceFormat === "91tob-bd_document_v1";
         const messageKey = externalImport ? "imported91TobVerifiedSubset" : "importedBuild";
-        setBuild(
+        if (!setBuild(
           result.build,
           ui("importedBuild"),
-        );
+        )) return;
         state.importReport = externalImport
           ? {
               ok: true,
@@ -14519,8 +14597,35 @@ window.addEventListener("storage", (event) => {
   render();
 });
 
+// Saving replaces the document object, so an untouched board is recognized by its contents.
+function openBoardEdited() {
+  const { overlay, document: current } = seasonPlanner.state;
+  const board = overlay?.type === "board" ? overlay : overlay?.boardDraft;
+  return Boolean(board && (board.pending?.size
+    || JSON.stringify(board.document.targetBuild) !== JSON.stringify(current.targetBuild)));
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (!seasonPlanner.active) return;
+  const s = seasonPlanner.state;
+  if (s.pending.size || openBoardEdited() || (s.dirty && !s.draftSaved)) {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
 window.addEventListener("keydown", (event) => {
   if (seasonPlanner.active) { seasonPlanner.keydown(event); return; }
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.code === "KeyS" || event.key?.toLowerCase() === "s")) {
+    event.preventDefault();
+    if (!event.repeat && !state.overlay && !state.currentSeasonOpen) {
+      // A number that is still being typed is taken over when its field is left.
+      const focus = captureInteractiveFocus(document.activeElement);
+      document.activeElement?.blur?.();
+      void saveCurrentBuildSnapshot().then(() => { if (!state.overlay) restoreCapturedInteractiveFocus(focus); });
+    }
+    return;
+  }
   if (event.key === "Enter" && !event.isComposing && state.overlay?.type === "skillEditor"
     && event.target?.classList?.contains("skill-runtime-card-level-input")) {
     event.preventDefault();
@@ -14552,6 +14657,13 @@ window.addEventListener("keydown", (event) => {
   if (handleHeroSelectorScrollKey(event)) return;
   if (handleStatTabKeydown(event)) return;
   if (handleDivinityEditorKeydown(event)) return;
+  if (event.key === "Escape" && editsModularizationNumber()) document.activeElement.blur();
+  if (event.key === "Escape" && state.overlay?.type === "skillEditor" && state.skillPicker) {
+    event.preventDefault();
+    state.skillPicker = null;
+    render();
+    return;
+  }
   if (event.key === "Escape" && state.overlay) {
     event.preventDefault();
     closeOverlay();
@@ -14576,7 +14688,9 @@ const releaseBar = document.querySelector('[data-current-release]');
 const resumeKey = 'tob.web-release.resume';
 if (releaseBar?.dataset?.currentRelease) {
   try {
-    const resume = JSON.parse(sessionStorage.getItem(resumeKey));
+    const rawResume = sessionStorage.getItem(resumeKey);
+    sessionStorage.removeItem(resumeKey);
+    const resume = JSON.parse(rawResume);
     if (resume && !location.hash) {
       if (resume.legacy) { seasonPlanner.active = false; initializeLegacyRuntime(); }
       else {
@@ -14584,11 +14698,11 @@ if (releaseBar?.dataset?.currentRelease) {
         if (['hero','gear','skills','talents','divinity','pact','combat'].includes(resume.section)) seasonPlanner.state.section = resume.section;
       }
     }
-    sessionStorage.removeItem(resumeKey);
-  } catch (error) { seasonPlanner.state.error = error.message; }
+  } catch (error) { seasonPlanner.state.error = userErrorMessage(error, "이전 편집 위치를 복원하지 못했습니다."); }
   watchWebRelease(releaseBar, () => {
     if (location.hash.startsWith('#build=')) throw new Error('공유 빌드를 연 뒤 업데이트하세요.');
     if (seasonPlanner.active) {
+      if (openBoardEdited()) throw new Error('열린 보드 편집을 적용한 뒤 업데이트하세요.');
       seasonPlanner.save({ifChanged:true});
       sessionStorage.setItem(resumeKey, JSON.stringify({id:seasonPlanner.state.document.id, section:seasonPlanner.state.section}));
     } else {

@@ -407,12 +407,12 @@ export function findGearSlotUpgrades(build, slotIndex) {
     const nextCalculation = calculateBuild(nextBuild);
     const afterDps = nextCalculation.summary.dps;
     const deltaDps = afterDps - baseline.dps;
-    scope.evaluatedCandidateCount += 1;
 
     if (!Number.isFinite(afterDps) || !Number.isFinite(deltaDps)) {
       scope.skippedCandidateCount += 1;
       continue;
     }
+    scope.evaluatedCandidateCount += 1;
     if (deltaDps <= 0) continue;
 
     const calculationSummary = summarizeCalculation(nextCalculation);

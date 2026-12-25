@@ -38,7 +38,7 @@ export function renderInverseEditor(s,index,active,cells,{button,esc}) {
     ${here?button('배치 해제','inverse-remove',`data-id="${esc(p.instanceId)}"${needsRefund?' disabled':''}`):''}
     ${p?.instanceId!==id?button('보관함에서 제거','inverse-discard',`data-id="${esc(id)}"`):''}</div>
     ${needsRefund?'<small>배치를 바꾸려면 패널 포인트를 회수하세요.</small>':!outer?'<small>외곽 재능 칸을 선택하세요.</small>':''}`:''}
-    ${here?`<small role="status" class="placement-result${points===undefined||partial?' is-held':''}">${p.x+1}열 ${p.y+1}행 · ${esc(result)}</small>`:''}
+    ${here?`<small role="status" class="placement-result${points===undefined||partial?' is-held':''}">${esc(p.x+1)}열 ${esc(p.y+1)}행 · ${esc(result)}</small>`:''}
     ${button(form.craft?'제작 접기':'역상 제작','inverse-craft')}
     ${form.craft?inverseFields.map(([key,label,max])=>`<label>${label} (%)<input aria-label="${label}" data-inverse-value="${key}" type="number" min="-100" max="${max}" step="any" value="${esc(form[key]??-100)}"></label>`).join('')+button('제작해 보관','inverse-create'):''}</section>`;
 }

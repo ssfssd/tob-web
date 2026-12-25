@@ -53,13 +53,14 @@ import {isOfflineEdition} from './offlinePresentation.js';
 import {screenshotGroups,seasonScreenshotTargets} from './seasonScreenshotImport.js';
 import { RUNTIME_POLICY, LOCAL_LOG_ONLY_MESSAGE } from "./runtimePolicy.js";
 import { renderFarmView } from './seasonFarmView.js';
+import {referencePicker,referenceStatus} from './seasonReferenceControls.js';
 import { presentGameText, seasonKoreanCardDetail } from './gameTextPresentation.js';
 import { MOON_LUNAR_RING_ID } from './seasonSupportRolls.js';
 import { labeledGearRolls,rollControls, destinyControls, extensionControls, characterControls,renderBuffActivation,
   offenseControls, blessingControls, theaControls, dpsControls, dpsResults, componentResults, characterResults, weaponSummary } from "./seasonWorkspaceView.js";
 
 const esc = v => String(v ?? "").replace(/[&<>"']/gu, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const tabs = [["overview", "빌드"], ["hero", "히어로·추억"], ["skills", "스킬"], ["gear", "장비"], ["talents", "재능"], ["divinity", "신격"], ["pact", "정령"], ["farming", "파밍"], ["combat", "전투 조건"], ["support-matrix", "특성 지원표"]];
+export const tabs = [["overview", "빌드"], ["hero", "히어로·추억"], ["skills", "스킬"], ["gear", "장비"], ["talents", "재능"], ["divinity", "신격"], ["pact", "정령"], ["farming", "파밍"], ["combat", "전투 조건"], ["support-matrix", "특성 지원표"]];
 const unavailableItemName = '한국어 이름 미제공';
 const title = id => {
   const record = SS14_CARDS.records[id] ?? seasonSupportKoreanCard(id);
@@ -215,6 +216,7 @@ export function renderEffectSources(s, path = null) {
   return `<section class="native-effect-sources" aria-label="선택 효과별 출처">
     ${!path ? `<label>효과·출처 검색<input type="search" data-effect-filter data-role="effect-filter" aria-label="효과·출처 검색" value="${esc(query)}" /></label><label>표시 상태<select data-effect-status><option value="">전체</option>${Object.entries(status).map(([k,v]) => `<option value="${k}"${k===filter?' selected':''}>${v}</option>`).join("")}</select></label>` : ""}
     ${s.report.theaAverage ? `<p>${phasedRoutes?'전환·추가 획득은 계산한 영약 구간을 반영합니다. 그 외 수치는 전투 시작 상태입니다.':'아래 수치는 전투 시작 상태입니다.'} 전체 DPS는 선택한 시간 동안의 평균입니다.</p>` : ""}
+    ${!path?'<p data-effect-empty role="status" hidden>검색 결과 없음</p>':''}
     <div class="native-effect-list">${rows.map(r => {
       const stat = r.effect?.stat ?? '', normalized=stat.replace(/^skill-/u,'').replaceAll('-','_');
       const label = sourceStats[stat] ?? sourceStats[normalized] ?? addedDamageSourceStat(stat)
@@ -703,7 +705,7 @@ function itemPicker(s, category, index, supportIndex, current) {
     <header><input type="search" data-picker-filter data-role="${gear?'gear':'skill'}-picker-search" value="${esc(query)}" aria-label="이름·효과 검색" placeholder="이름·효과 검색" />${gear?'':`<output data-picker-count aria-label="검색 결과 수">${visibleOptions.length}개</output>`}${editGearCandidate?'':wornAction}${gear&&!s.picker?.candidate?button('교체 추천','rank-slot-replacement',`data-index="${index}" aria-label="${esc(SEASON_GEAR_SLOT_LABELS[index])} 교체 추천"`):''}</header>${gradePicker||tagBar?`<div class="skill-catalog-filters">${gradePicker}${tagBar}</div>`:''}${emptyResults}
     <div class="native-picker-columns"><div class="native-picker-list" aria-label="아이템 후보">${resultGroups}</div>
     ${editGearCandidate?gearCandidateEditor(s,index,current):card ? `<article class="native-picker-card" aria-label="아이템 미리보기" data-role="candidate-detail" tabindex="-1">${gear
-      ? `<h3>${esc(title(selected))}</h3><div class="gear-comparison-body" data-candidate="${esc(selected)}" tabindex="0" aria-label="옵션 및 수치 비교">${preview}${detail}${oldOptions}</div>`
+      ? `<h3>${esc(title(selected))}</h3><div class="gear-comparison-body" data-candidate="${esc(selected)}" tabindex="0" role="region" aria-label="옵션 및 수치 비교">${preview}${detail}${oldOptions}</div>`
       : `${skillCandidate?button('‹ 스킬 목록','skill-candidate-list','class="show-skill-candidates"'):''}<header class="skill-candidate-identity">${icon(selected)}<h3>${esc(title(selected))}</h3></header>${levelInput}${renderCandidateDpsInputs(s.picker?.dpsCandidate,esc)}${support?renderCandidateSupportOptions(s.picker,selected):''}<div data-role="skill-candidate-result">${s.picker?.candidate?renderSkillCandidateResult(s):`<div class="skill-candidate-effect" aria-label="스킬 효과">${skillLevelEffects(selected,null,support,candidateLevel(selected))}</div>`}</div>`}</article>` : ''}</div></div>`;
 }
 function skillEnergy(skills) {
@@ -1732,7 +1734,7 @@ function overlay(s) {
       ? button('91TOB 파일로 저장','download-91-file','disabled aria-describedby="slate-page-export-note"')
         +`<small id="slate-page-export-note">${esc(exportIssue)} TOB JSON으로 저장하세요.</small>`
       : button(s.overlay.exporting91?'91TOB 확인 중…':'91TOB 파일로 저장','download-91-file',s.overlay.exporting91?'disabled':'');
-    const filePicker=export91+(!board&&!isOfflineEdition()?button('스크린샷 가져오기','open-screenshot-import'):'')
+    const filePicker=export91+(!board&&!isOfflineEdition()?(RUNTIME_POLICY.mode==='cloud'?'<details><summary>스크린샷 가져오기 안내</summary><p>웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요.</p></details>':button('스크린샷 가져오기','open-screenshot-import')):'')
       +(!board?button('게임 빌드 불러오기','open-ingame-code'):'')+'<label>빌드 JSON 열기 <small>TOB · 91TOB</small><input type="file" accept=".json,application/json" aria-label="빌드 JSON 열기" data-build-file></label>';
     content = pending?`<section aria-label="석판 변경 확인"><h3>미적용 석판 변경</h3><p>${esc(pending.targetBuild.name)} 빌드를 열기 전에 현재 변경을 선택하세요.</p><div class="board-import-actions">${button('석판 변경 보존 후 열기','board-import-apply')}${button('석판 변경 버리고 열기','board-import-discard')}${button('석판 편집으로','close')}</div></section>`
     : `${board?'':`${button("사본 저장", "copy")}${RUNTIME_POLICY.allowGameLogs ? button("게임 로그 가져오기", "local-log") : `<details><summary>게임 로그 가져오기 안내</summary><p>${esc(LOCAL_LOG_ONLY_MESSAGE)}</p></details>`}`}${button("TOB JSON으로 저장","download-build")}${filePicker}<details><summary>JSON 텍스트로 옮기기</summary><label>TOB SS14 빌드 내보내기<textarea readonly aria-label="TOB SS14 빌드 내보내기">${esc(exportSeasonWorkspace(doc))}</textarea></label><label>TOB SS14 빌드 가져오기<textarea id="native-import" aria-label="TOB SS14 빌드 가져오기"></textarea></label>${button("가져오기", "import")}</details>${board?button('석판 편집으로','close'):'<details><summary>이전 시즌 보관함</summary><button type="button" data-action="open-preserved-build">이전 시즌 빌드 열기</button></details>'}`;
@@ -1740,22 +1742,24 @@ function overlay(s) {
   else if (type === "share") content = `${s.overlay.savedList?`<p><strong>${esc(s.overlay.sourceName)}</strong> 저장본</p>`:''}<div class="build-share-panel"><label>공유 링크<input type="text" id="share-link" aria-label="공유 링크" readonly value="${esc(s.overlay.link)}" /></label>${button("공유 링크 복사","copy-link",s.overlay.link?"":"disabled")}<p id="share-status" role="status">${esc(s.overlay.message)}</p></div>
     ${s.overlay.savedList?'':`<details data-role="share-code-tools"><summary>빌드 코드로 공유하거나 가져오기</summary><label>내 빌드 코드<textarea id="share-code" readonly spellcheck="false" aria-label="내 빌드 코드">${esc(s.overlay.code)}</textarea></label>${button("코드 복사","copy-code",s.overlay.code?"":"disabled")}<label>받은 빌드 코드<textarea id="share-paste" spellcheck="false" placeholder="TOB14-1.…" aria-label="받은 빌드 코드">${esc(s.overlay.paste)}</textarea></label>${button("새 사본으로 열기","import-code")}</details>`}`;
   else if (type === 'ingame-code') {
-    const {code,result,preview,busy,shared,matches,selected}=s.overlay;
+    const {code,result,preview,busy,shared,matches,selected,hasSource}=s.overlay;
     const warnings=preview?.rows.filter(row=>row.reason).length??0;
-    const choose=matches?.length>1?matches.map((doc,i)=>button(esc(doc.targetBuild.name),'choose-ingame-copy',
-      `data-id="${i}" aria-pressed="${selected===i}"`)).join(''):'';
+    const choose=matches?.length>(hasSource?0:1)?
+      (hasSource?button('연결한 조회 자료','choose-ingame-copy',`data-id="-1" aria-pressed="${selected===-1}"`):'')+
+        matches.map((doc,i)=>button(esc(doc.targetBuild.name),'choose-ingame-copy',
+          `data-id="${i}" aria-pressed="${selected===i}"`)).join(''):'';
     const linked=s.document.targetBuild.ss14Inputs.characterCode;
     const rows=preview?.rows.map(row=>`<li>${esc(row.label)} · ${row.reason?esc(row.reason):`${esc(row.name)}${row.level?` Lv.${row.level}`:''}${(row.supports??[]).map(s=>` · ${esc(s.name)} Lv.${s.level}`).join('')}${row.rollCount?` · 옵션 수치 ${row.rollCount}개`:''}`}</li>`).join('');
     content=`<div class="code-import">
       <label>빌드 코드 또는 링크<textarea id="ingame-build-code" data-role="ingame-code-input" maxlength="2700000" autocomplete="off" spellcheck="false" placeholder="인게임 번호 · 게임 조회 결과 JSON · TOB · TLP" ${busy?'disabled':''}>${esc(code)}</textarea></label>
-      <small>게임 번호로 이 브라우저에 저장한 빌드를 찾습니다. 게임 서버 직접 조회는 지원하지 않습니다.</small>
-      <div><label class="reference-file">게임 JSON 열기<input type="file" accept=".json,application/json" data-reference-file="character" ${busy?'disabled':''}></label>
+      ${referenceStatus(s.referenceCounts,s.overlay,button)}
+      <div>${referencePicker('character',busy)}
       ${button(busy?'확인 중…':'코드 확인','look-up-ingame-code',busy?'disabled':'')}
       ${button('번호만 연결','link-ingame-code',busy?'disabled':'')}${button('파밍 코드 열기','open-farm-code')}</div>
       ${linked?`<div><small>연결된 번호 · ${esc(linked)}</small>${button('번호 연결 해제','unlink-ingame-code',busy?'disabled':'')}</div>`:''}
       ${result?`<section aria-label="조회 결과" data-role="code-result" tabindex="-1" data-code-preview><strong>${esc(result.title||'인게임 빌드')}</strong><p>${[result.season||'시즌 확인 필요',result.main].filter(Boolean).map(esc).join(' · ')}</p>
         ${choose}${warnings?`<p class="reference-warning" role="status">확인이 필요한 항목 ${warnings}개</p>`:''}${preview?.reason?`<p>${esc(preview.reason)}</p>`:''}${rows?`<ul>${rows}</ul>`:''}
-        ${preview?.document?button(shared||matches?'새 사본으로 열기':preview.seasonKnown===false?'SS14 사본으로 열기':'확인된 항목을 새 사본으로 열기','apply-ingame-build'):''}</section>`:''}</div>`;
+        ${preview?.document?button(shared||selected!=null&&selected>=0?'새 사본으로 열기':preview.seasonKnown===false?'SS14 사본으로 열기':'확인된 항목을 새 사본으로 열기','apply-ingame-build'):''}</section>`:''}</div>`;
   }
   else if (type === "local-log") content = localLogPanel(s);
   else if (type==='screenshot') content=screenshotPanel(s);
@@ -1925,7 +1929,7 @@ function renderUptimeDetails(s) {
       ${observed}${button('전투 조건 보기','result-tab','data-tab="conditions"')}</details>`;
 }
 export function nativeSaveStatus(s) {
-  return s.draftError||s.notice||(s.dirty?(s.draftSaved?'임시 저장됨':'저장하지 않은 변경'):s.document.revision?'저장됨':'새 SS14 사본');
+  return (s.dirty?s.draftError:'')||s.notice||s.draftError||(s.dirty?(s.draftSaved?'임시 저장됨':'저장하지 않은 변경'):s.document.revision?'저장됨':'새 SS14 사본');
 }
 export function renderSeasonPlanner(s) {
   if (!s.document) return `<main class="season-native"><h1>TOB · SS14</h1><p role="alert">${esc(s.error)}</p><button data-action="open-preserved-build">이전 시즌 빌드 열기</button></main>`;

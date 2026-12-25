@@ -184,7 +184,7 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
     if(readOnly)return `<span class="slate-board-cell${slate?' is-filled':''}" style="--edges:${edges};--slate-color:${colors[Math.max(0,index)%colors.length]}"${corner?` role="img" aria-label="${esc(label)}" title="${esc(hint||label)}"`:' aria-hidden="true"'}>${corner?index+1:''}</span>`;
     return button(corner?String(index+1):'','slate-cell',`class="slate-board-cell ${cell?'is-filled':''} ${chosen?'is-selected':''} ${canPlace?'can-place':''} ${!active?'is-legacy':''}" ${compact&&!corner?'tabindex="-1"':''} data-role="slate-cell-${x}-${y}" data-x="${x}" data-y="${y}" data-slate-id="${esc(slate?.instanceId??'')}"${issue?` data-placement-issue="${esc(issue)}"`:''} style="--edges:${edges};--slate-color:${colors[Math.max(0,index)%colors.length]}" aria-label="${esc(label)}" aria-pressed="${!!chosen}" title="${esc(hint||label)}"${!compact&&cell&&!isSeasonNether(slate.slateId)?' draggable="true"'+(s.boardOverview?'':' aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Delete"'):''}`);
   }).join('');
-  if(compact||readOnly)return `<div class="home-slate-grid" role="group" aria-label="신격 석판 배치" style="--slate-columns:${board.width}">${boardHtml}</div>`;
+  if(compact||readOnly)return `<div class="home-slate-grid" role="group" aria-label="신격 석판 배치" style="--slate-columns:${esc(board.width)}">${boardHtml}</div>`;
   const nether=placedNether(board);
   const palette=[...options].sort((a,b)=>Number(b.id==='six_gods')-Number(a.id==='six_gods')).map((o,i)=>{
     const shape=shapesFor(o.id).find(l=>l.shape.length===3)??shapesFor(o.id)[0];
@@ -267,7 +267,7 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
     <div class="slate-editor-heading">${pageActions}<span>석판 ${placed.size}개 · 사용 ${board.cells.length}칸 / ${board.mask.flat().filter(Boolean).length}칸</span></div>
     <div class="slate-editor-columns">${library}
       <div class="slate-board-panel" tabindex="-1" data-role="slate-board">
-        ${enterMove}<div class="slate-interactive-board" role="group" aria-label="신격 석판 보드" data-offsets="${slatePreviewOffsets(placing).map(p=>p.join(',')).join(';')}" style="--slate-columns:${board.width}">${boardHtml}</div>
+        ${enterMove}<div class="slate-interactive-board" role="group" aria-label="신격 석판 보드" data-offsets="${slatePreviewOffsets(placing).map(p=>p.join(',')).join(';')}" style="--slate-columns:${esc(board.width)}">${boardHtml}</div>
         ${placing?`<p class="slate-board-hint" role="status" data-slate-placement-hint="${placementHint}">${placementHint}</p>`:''}
         <div class="slate-placed-list" aria-label="페이지 석판">${placedSlateList(board,selected,placed,nameOf,s.boardOverview)}</div>
         <details class="slate-help"><summary>조작 도움말</summary><p>방향키로 이동 · R로 회전 · Delete로 해제</p></details>

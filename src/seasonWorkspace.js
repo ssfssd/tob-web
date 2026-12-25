@@ -1013,6 +1013,11 @@ export function loadSeasonWorkspaces(storage) {
   } catch { return { documents: [], error: "저장된 SS14 편집 문서를 읽을 수 없습니다. 기존 저장 내용은 변경하지 않았습니다." }; }
 }
 
+function writeStorage(storage,key,text){
+  try { storage.setItem(key,text); }
+  catch (cause) { throw new Error('브라우저 저장 공간에 기록하지 못했습니다. 불러오기에서 쓰지 않는 저장 빌드를 삭제하거나 빌드 파일로 내보낸 뒤 다시 저장하세요.',{cause}); }
+}
+
 export function saveSeasonWorkspaces(storage, changes, { now = new Date() } = {}) {
   if (!changes.every(validDocument) || new Set(changes.map(document=>document.id)).size!==changes.length)
     throw new Error("SS14 편집 문서 형식을 확인할 수 없습니다.");
@@ -1028,7 +1033,7 @@ export function saveSeasonWorkspaces(storage, changes, { now = new Date() } = {}
     documents.set(next.id,next);
     return next;
   });
-  storage.setItem(SEASON_WORKSPACE_STORAGE_KEY, json({ schemaVersion: 1, documents:[...documents.values()] }));
+  writeStorage(storage,SEASON_WORKSPACE_STORAGE_KEY, json({ schemaVersion: 1, documents:[...documents.values()] }));
   return saved;
 }
 
@@ -1042,7 +1047,7 @@ export function deleteSeasonWorkspace(storage, { id, revision }) {
   const current=loaded.documents.find(document=>document.id===id);
   if (!current || current.revision!==revision) throw Error('저장 목록이 바뀌었습니다. 불러오기를 다시 열어 확인하세요.');
   const documents=loaded.documents.filter(document=>document.id!==id);
-  storage.setItem(SEASON_WORKSPACE_STORAGE_KEY,json({schemaVersion:1,documents}));
+  writeStorage(storage,SEASON_WORKSPACE_STORAGE_KEY,json({schemaVersion:1,documents}));
   return documents;
 }
 

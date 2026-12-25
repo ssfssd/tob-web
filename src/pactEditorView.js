@@ -31,7 +31,7 @@ function escapeHtml(value) {
 function renderPactIcon(source, fallbackRole) {
   const url = source?.iconUrl || source?.icon_url || source?.localIconPath;
   return url
-    ? `<img src="${escapeHtml(url)}" alt="" loading="lazy" />`
+    ? `<img src="${escapeHtml(url)}" alt="" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false" /><span class="pact-icon is-placeholder" data-role="${escapeHtml(fallbackRole)}" aria-hidden="true" hidden>◇</span>`
     : `<span class="pact-icon is-placeholder" data-role="${escapeHtml(fallbackRole)}" aria-hidden="true">◇</span>`;
 }
 

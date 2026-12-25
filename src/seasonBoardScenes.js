@@ -55,7 +55,9 @@ export function talentSceneLayout(slug, nodes = seasonTalentNodes(slug)) {
   });
   return {cells, extra:[...current.values()], cores:nodes.filter(n => n.core)};
 }
-const points = (b,n) => n.core ? Number(!!b?.coreTalentIds?.includes(n.id)) : (n.sourceId?b?.reflectedNodePoints:b?.nodePoints)?.[n.id] ?? 0;
+// A shared link can hold anything here, and these numbers are printed as they are.
+const amount = value => Number.isFinite(value) ? value : 0;
+const points = (b,n) => n.core ? Number(!!b?.coreTalentIds?.includes(n.id)) : amount((n.sourceId?b?.reflectedNodePoints:b?.nodePoints)?.[n.id]);
 const treeEmblem = (url,esc) => `<span class="tree-emblem"><img src="${esc(url)}" alt=""></span>`;
 export function boardTalentNodes(build,index) {
   return index===3&&hasRevelation(build)?revelationNodeOptions(build):seasonTalentNodes(build.talents?.boards?.[index]?.treeSlug);
@@ -134,7 +136,7 @@ export function renderTalentScene(s,{button,esc,icon},{inspectorOnly=false}={}) 
   const inspectorControls=showInspector&&!occupied?`<div class="points-stepper">${[-1,0,1].map(d=>d?button(d<0?'−':'+','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-step="${d}" aria-label="포인트 ${d<0?'회수':'투자'}"${count+d<0||count+d>active.max||d>0&&locked?' disabled':''}`):`<output aria-label="투자 포인트">${pointTotal}</output>`).join('')}</div>${active.max>1||canMove?`<div class="tree-quick-points">${(active.max>1?[0,active.max]:[]).map(v=>button(v?'최대 투자':'모두 회수','talent-step',`data-index="${i}" data-id="${esc(active.id)}" data-target="${v}"${v===count||v>0&&locked?' disabled':''}`)).join('')}${canMove?button('1점 이동','talent-point-move',`data-id="${esc(active.id)}" data-index="${i}"`):''}</div>`:''}`:'';
   const inspector=showInspector?`<aside class="board-inspector" aria-label="선택한 재능" data-role="talent-inspector" tabindex="-1"><header>${icon(active.sourceId??active.id)}<h3>${esc(active.name)}</h3></header><p>${esc(active.detail)}</p>${active.sourceId&&Number.isFinite(active.bonus)?`<small>역상 효과 ${active.bonus>0?'+':''}${active.bonus}%</small>`:''}<small>${esc(investmentIssue||`필요 포인트 ${active.required??'미확인'}`)}</small>${inspectorControls}</aside>`:'';
   if(inspectorOnly)return inspector;
-  const invested=b=>[...Object.values(b?.nodePoints??{}),...Object.values(b?.reflectedNodePoints??{})].reduce((a,b)=>a+b,0);
+  const invested=b=>[...Object.values(b?.nodePoints??{}),...Object.values(b?.reflectedNodePoints??{})].reduce((a,b)=>a+amount(b),0);
   const header=`<nav class="tree-rail" data-role="talent-panels" tabindex="-1" aria-label="재능 패널">${rail}</nav><div class="tree-points-total">총 투자 <strong>${boards.reduce((sum,b)=>sum+invested(b),0)}</strong> 포인트</div>`;
   const coreGroups=[...new Set(cores.map(n=>n.required))].sort((a,b)=>a-b);
   const coreCandidates=s.boardOverview?[]:cores.filter(n=>n.required===s.talentCoreGroup).map(node=>{

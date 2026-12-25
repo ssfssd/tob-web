@@ -1,11 +1,20 @@
+import { getAllItems } from "./catalog.js";
+import { RUNTIME_POLICY } from "./runtimePolicy.js";
+
 export const isOfflineEdition = () => globalThis.document?.documentElement?.dataset?.tobOffline === "true";
+// The web build's content security policy blocks the recognition library.
+export const canRecognizeScreenshots = () => !isOfflineEdition() && RUNTIME_POLICY.mode !== "cloud";
 
 // Resolve only displayed images. Source URLs and saved build documents stay intact.
 let icons;
+let localIcons;
 export function setPlannerHtml(root, markup) {
   if (!isOfflineEdition()) {
     // Also works under a project URL such as /TOB/ on GitHub Pages.
-    root.innerHTML = markup.replaceAll('src="/assets/', 'src="./assets/');
+    // Prefer an icon already shipped with the app over the same remote image.
+    localIcons ??= new Map(getAllItems().filter(i => i.sourceIconUrl && i.iconUrl?.startsWith("/assets/")).map(i => [i.sourceIconUrl, "." + i.iconUrl]));
+    root.innerHTML = markup.replaceAll('src="/assets/', 'src="./assets/')
+      .replace(/src="(https:\/\/cdn\.tlidb\.com\/[^"]+)"/gu, (tag, url) => localIcons.has(url) ? `src="${localIcons.get(url)}"` : tag);
     return;
   }
   const doc = root.ownerDocument;

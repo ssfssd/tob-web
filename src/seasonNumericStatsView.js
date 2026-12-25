@@ -218,6 +218,7 @@ export function renderSeasonNumericStats(report,{query=''}={}) {
     }).join("")}</details>` : ''}
     ${stats.options.length ? `<details data-role="numeric-options"><summary>옵션 합계</summary>
       <label>항목·출처 검색<input type="search" data-numeric-filter data-role="numeric-option-filter" aria-label="옵션 합계 검색" value="${esc(query)}" /></label>
+      <p data-numeric-empty role="status" hidden>검색 결과 없음</p>
       ${stats.options.map(row => `<details class="native-numeric-option" data-numeric-row data-role="numeric-option-${esc(row.key)}"><summary><span>${esc(row.label)}${row.scope !== "global" ? ` · ${esc(row.scopeLabel)}` : ""}</span><strong>${formatSeasonOptionTotals(row)}</strong></summary>
         ${/damage_reflection$/u.test(row.stat) ? "<p>반사 기본 수치 합계입니다. 피격 횟수와 최종 반사 DPS는 포함하지 않습니다.</p>" : ""}
         <ul>${row.sources.map(source => {

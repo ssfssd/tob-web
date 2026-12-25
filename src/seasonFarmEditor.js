@@ -40,9 +40,16 @@ function clearCandidate(ui){
 export function previewFarmCode(api,text,current){
   const parsed=parseFarmInput(text,current);
   if(!parsed.reference)return parsed;
+  const local=api.findLocalReference?.(parsed.value.gameCode);
+  if(local && local.kind!=='farm')throw Error('캐릭터 번호입니다. 빌드 코드에서 열어 주세요.');
   const matches=api.findGameReferences(parsed.value.gameCode,'farm');
+  if(local && !matches.length)return local.preview;
   if(!matches.length)return {...parsed,note:'이 브라우저에 저장된 배치가 없습니다. 게임 조회 결과 JSON을 열거나 번호만 연결하세요.'};
   const seen=new Set(),options=[];
+  if(local){
+    seen.add(JSON.stringify(local.preview.value));
+    options.push({name:'연결한 조회 자료',value:local.preview.value,source:local.preview});
+  }
   for(const doc of matches){
     const value=doc.targetBuild.ss14Inputs.farming;
     const key=JSON.stringify(value);
@@ -51,6 +58,7 @@ export function previewFarmCode(api,text,current){
     options.push({name:doc.targetBuild.name,value});
   }
   const label='저장된 파밍 배치';
+  if(local)return {...local.preview,options:options.length>1?options:undefined};
   if(options.length>1)return {label,options,note:'이 번호에 연결한 배치를 선택하세요.'};
   return {label,value:options[0].value,copyOnly:true,note:options[0].name};
 }
@@ -164,7 +172,8 @@ export function farmAction(s,api,action,d={}){
     case 'farm-choose-saved':{
       const option=ui.preview?.options?.[id];
       if(!option)throw Error('파밍 번호를 다시 확인하세요.');
-      ui.preview={...ui.preview,value:option.value,note:option.name,copyOnly:true};
+      ui.preview={...option.source,label:option.source?.label??'저장된 파밍 배치',options:ui.preview.options,
+        value:option.value,note:option.source?.note??option.name,copyOnly:true};
       focus('preview');break;
     }
     case 'farm-unlink':apply({type:'code',code:''});ui.preview=null;ui.notice='파밍 번호 연결을 해제했습니다.';break;

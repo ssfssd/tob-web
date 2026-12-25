@@ -21,18 +21,17 @@ export const skillOrbitOrnament = `<span class="ingame-skill-orbit-art" aria-hid
 
 // These IDs retain their original catalog identity. Match the images to the
 // SS14 Korean and English cards before overriding an older catalog URL.
-const ss14GearIconNames = Object.freeze({
-  'gear-tlidb-ss13-112260': 'Helmet_Epic_336',
-  'gear-tlidb-ss13-112170': 'Armor_Epic_451',
-  'gear-tlidb-ss13-112172': 'Armor_Epic_452',
-  'gear-tlidb-ss13-112171': 'Armor_Epic_450',
-  'gear-tlidb-ss13-113286': 'Amulet_Epic_334',
-  'gear-tlidb-ss13-113343': 'Belt_Epic_227',
-  'gear-tlidb-ss13-112443': 'Shoes_Epic_433',
+const ss14GearIconFiles = Object.freeze({
+  'gear-tlidb-ss13-112260': '26ee7adcc631ba915cb6bdb9', // Helmet_Epic_336
+  'gear-tlidb-ss13-112170': 'e507c32f09d565712acb06e3', // Armor_Epic_451
+  'gear-tlidb-ss13-112172': 'a99dddd858bef8701a8c84c0', // Armor_Epic_452
+  'gear-tlidb-ss13-112171': '695e186bceaeb6a4750b4587', // Armor_Epic_450
+  'gear-tlidb-ss13-113286': '38b01db705f745ee02e2b776', // Amulet_Epic_334
+  'gear-tlidb-ss13-113343': '8531971bd3c2e31105ad0c40', // Belt_Epic_227
+  'gear-tlidb-ss13-112443': 'ba208d66bee6770cee1388e0', // Shoes_Epic_433
 });
 
 export function seasonGearCardIcon(id) {
   if (id === 'gear-tlidb-ss13-111412') return 'assets/tlidb-icons/f346669d2b6e27b5590e3cfd.webp';
-  const name = Object.hasOwn(ss14GearIconNames,id) ? ss14GearIconNames[id] : null;
-  return name ? `https://cdn.tlidb.com/UIV2/Common/Icon/UI/Textures/EquipCommon/NoAtlas_112_160/Icon_Equip_${name}_112.webp` : '';
+  return Object.hasOwn(ss14GearIconFiles,id) ? `assets/tlidb-icons/${ss14GearIconFiles[id]}.webp` : '';
 }

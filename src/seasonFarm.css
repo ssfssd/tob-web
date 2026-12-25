@@ -90,6 +90,9 @@
 .code-import>div,.reference-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .code-import .reference-file,.farm-codes .reference-file {position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:40px;max-width:100%;border:1px solid #8a96a7;border-radius:4px;padding:0 12px;background:#232d38;color:#fff;overflow:hidden;cursor:pointer}
 .reference-file:focus-within {outline:2px solid #ffdf65;outline-offset:2px}
+.code-import .reference-status,.farm-codes .reference-status {display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;justify-content:space-between}
+.reference-status small {color:#bde1d6;line-height:1.45}
+.reference-status button {max-width:100%;white-space:normal}
 .reference-file input[type=file] {position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .code-import [data-code-preview] button,.farm-codes [data-role=farm-preview] button {max-width:100%;white-space:normal;overflow-wrap:anywhere;margin:5px 5px 0 0}
 .code-import [data-code-preview] button[aria-pressed=true],.farm-codes [data-role=farm-preview] button[aria-pressed=true] {border-color:#ffdf65;color:#ffdf65}

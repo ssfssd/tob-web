@@ -3,19 +3,27 @@ import {validGameNumber} from './seasonFarming.js';
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const invalid = () => { throw Error('게임에서 조회한 캐릭터 또는 파밍 빌드 JSON을 확인하세요.'); };
 export const REFERENCE_BYTES = 2_000_000;
+export const referenceMethods=Object.freeze(['GetBDContent','BDQuery','FRQuery','GetBDContentV2',
+  'GetBDStrategyV2','GetAppliedBDContent','GetAppliedFRContent','GetAppliedFRStrategy','AutoApplyBD','AutoApplyFR']);
 
 // The two managers use the same bdId format. The view data belongs to
 // a particular response, never to a nearby login, slot list or file name.
-function envelope(input) {
+export function referenceRecord(input) {
   if (!record(input)) invalid();
   const request = input.request, msg = input.response ?? input;
   if ((request != null && !record(request)) || !record(msg)) invalid();
-  const method = input.method;
-  if (method != null && !['GetBDContent','BDQuery','FRQuery','GetBDContentV2','GetBDStrategyV2'].includes(method)) invalid();
+  if (input.method != null && !referenceMethods.includes(input.method)) invalid();
+  // The installed managers route both automatic selections through their
+  // respective GetApplied*Content handlers with the same response fields.
+  const method = input.method==='AutoApplyBD'?'GetAppliedBDContent':
+    input.method==='AutoApplyFR'?'GetAppliedFRContent':input.method;
   const ids = [input.bdId,request?.bdId,msg.bdId,msg.bdContent?.bdId,msg.bdStrategy?.bdId,msg.strategy?.bdId]
     .filter(id => id !== undefined);
   if (ids.some(id => !validGameNumber(id) || id !== ids[0]))
     throw Error('요청과 조회 결과의 게임 번호가 일치하지 않습니다.');
+  // The two applied-build handlers read the number on the response itself.
+  // A request, a neighbouring log entry or a filename cannot supply it.
+  if (['GetAppliedBDContent','GetAppliedFRContent'].includes(method) && !validGameNumber(msg.bdId)) invalid();
   if (msg.strategy != null && msg.bdStrategy != null) invalid();
   const strategy = msg.strategy ?? msg.bdStrategy;
   const build = msg.bdContent?.bdData;
@@ -26,23 +34,26 @@ function envelope(input) {
       build?.version?.isOldSchemeVersion === true)
     throw Error('현재는 SS14 빌드만 가져올 수 있습니다.');
   if (strategy!=null && !record(strategy)) invalid();
-  if (method === 'GetBDStrategyV2') {
+  if (method === 'GetBDStrategyV2' || method==='GetAppliedFRStrategy') {
     if (!ids.length || !record(strategy) || build !== undefined) invalid();
-    return {code:ids[0],part:true,strategy,kind:'farm'};
+    // Applied strategies are fetched separately without a request bdId.
+    // Only join an explicitly identified response, never the previous farm.
+    if (method==='GetAppliedFRStrategy' && (!msg.bdStrategy || !(msg.bdId || msg.bdStrategy.bdId))) invalid();
+    return {code:ids[0],part:true,strategy,kind:'farm',
+      forMethod:method==='GetAppliedFRStrategy'?'GetAppliedFRContent':'GetBDContentV2'};
   }
   if (!record(build)) invalid();
-  if (['GetBDContent','BDQuery'].includes(method) && request?.type==='BDTypeFR') invalid();
-  const isFarm = method === 'FRQuery' || request?.type === 'BDTypeFR' ||
+  if (['GetBDContent','BDQuery','GetAppliedBDContent'].includes(method) && request?.type==='BDTypeFR') invalid();
+  const isFarm = method === 'FRQuery' || method === 'GetAppliedFRContent' || request?.type === 'BDTypeFR' ||
     method === 'GetBDContentV2' || (!method && build.spTalentTree != null);
   if (isFarm && !record(build.spTalentTree)) throw Error('파밍 빌드에 이계 재능 배치가 없습니다.');
   return {code:ids[0] ?? '', kind:isFarm?'farm':'character', seasonKnown:!!(versions.length||idsOfSeason.length),
     build, strategy, method};
 }
 
-export function readReferenceJSON(text, {code = '', kind} = {}) {
+export function referenceRecords(text) {
   if (typeof text !== 'string' || !text.length || text.length > REFERENCE_BYTES ||
       new TextEncoder().encode(text).length > REFERENCE_BYTES) throw Error('2MB 이하의 게임 조회 결과 JSON을 선택하세요.');
-  if (code && !validGameNumber(code)) invalid();
   let raw;
   try {
     raw = JSON.parse(text, (key,v) => {
@@ -52,7 +63,11 @@ export function readReferenceJSON(text, {code = '', kind} = {}) {
   } catch { invalid(); }
   const list = Array.isArray(raw) ? raw : [raw];
   if (!list.length || list.length > 100) invalid();
-  const records = list.map(envelope);
+  return list.map(referenceRecord);
+}
+
+export function selectReference(records, {code = '', kind} = {}) {
+  if (code && !validGameNumber(code)) invalid();
   const matches = records.filter(r => !r.part && (!code || r.code === code) && (!kind || r.kind === kind));
   if (!matches.length) {
     if (code && !records.some(r=>r.code===code)) throw Error('선택한 자료에서 입력한 게임 번호를 찾지 못했습니다.');
@@ -62,10 +77,14 @@ export function readReferenceJSON(text, {code = '', kind} = {}) {
   const selected = matches[0];
   const extra = records.filter(r => r.part && r.code === selected.code);
   if (extra.length) {
-    if (extra.length !== 1 || selected.method !== 'GetBDContentV2' || selected.strategy != null) invalid();
-    selected.strategy = extra[0].strategy;
+    if (extra.length !== 1 || selected.method !== extra[0].forMethod || selected.strategy != null) invalid();
+    return {...selected,strategy:extra[0].strategy};
   }
   return selected;
+}
+
+export function readReferenceJSON(text, options) {
+  return selectReference(referenceRecords(text), options);
 }
 
 export async function readReferenceFile(file) {

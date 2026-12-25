@@ -27,6 +27,7 @@ const CURRENT_KEY = "tob.currentBuild.v2";
 const SAVED_KEY = "tob.savedBuilds.v2";
 const LEGACY_CURRENT_KEY = "tob.currentBuild.v1";
 const LEGACY_SAVED_KEY = "tob.savedBuilds.v1";
+const REJECTED_SAVED_KEY = "tob.savedBuilds.rejected.v1";
 const GEAR_INVENTORY_KEY = "tob.gearInventory.v1";
 const HERO_MEMORY_INVENTORY_KEY = "tob.heroMemoryInventory.v1";
 const UNIFIED_INVENTORY_KEY = "tob.inventory.v1";
@@ -151,6 +152,28 @@ function tryPersistRecovery(storage, changes, revision, scope) {
   catch {
     recordStorageWarning("build-storage-recovery-write-failed", scope);
     return revision;
+  }
+}
+
+function backupRejectedSavedRecords(storage, rejected) {
+  // 검증에 실패한 저장 레코드는 목록에서 빼기 전에 원문을 따로 보관한다.
+  try {
+    let kept = [];
+    try {
+      const parsed = JSON.parse(storage.getItem(REJECTED_SAVED_KEY));
+      if (Array.isArray(parsed)) kept = parsed;
+    } catch { /* 손상된 보관본은 새 보관본으로 대체한다. */ }
+    const seen = new Set(kept.map((record) => JSON.stringify(record)));
+    for (const record of rejected) {
+      const text = JSON.stringify(record);
+      if (seen.has(text)) continue;
+      seen.add(text);
+      kept.push(record);
+    }
+    storage.setItem(REJECTED_SAVED_KEY, JSON.stringify(kept.slice(-12)));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -287,6 +310,7 @@ export function loadSavedBuilds() {
       let migratedAny = false;
       let corruptRecordFound = false;
       const normalized = [];
+      const rejected = [];
       for (const build of parsed) {
         try {
           const { migrated, normalized: normalizedBuild } = normalizeSavedBuildRecord(build, {
@@ -296,12 +320,16 @@ export function loadSavedBuilds() {
           normalized.push(normalizedBuild);
         } catch {
           corruptRecordFound = true;
+          rejected.push(build);
         }
       }
+      const rejectedBackedUp = !corruptRecordFound || key !== SAVED_KEY
+        || backupRejectedSavedRecords(storage, rejected);
       if (corruptRecordFound) {
-        recordStorageWarning("saved-build-record-corrupt", key === SAVED_KEY ? "saved" : "legacy-saved");
+        recordStorageWarning(rejectedBackedUp ? "saved-build-record-corrupt" : "saved-build-record-not-kept",
+          key === SAVED_KEY ? "saved" : "legacy-saved");
       }
-      if (key === LEGACY_SAVED_KEY || migratedAny || corruptRecordFound) {
+      if ((key === LEGACY_SAVED_KEY || migratedAny || corruptRecordFound) && rejectedBackedUp) {
         revision = tryPersistRecovery(storage, { saved: JSON.stringify(normalized) }, revision, "saved");
       }
       if (normalized.length || parsed.length === 0) return rememberBuildStorageRevision(normalized, storage, revision);
@@ -371,8 +399,13 @@ export function saveBuildAs(build, name, { pactModel = null, makeCurrent = true,
 }
 
 export function deleteSavedBuild(buildId) {
-  const next = loadSavedBuilds().filter((build) => build.id !== buildId);
-  getBrowserStorage()?.setItem(SAVED_KEY, JSON.stringify(next));
+  const saved = loadSavedBuilds();
+  const next = saved.filter((build) => build.id !== buildId);
+  const revision = getBuildStorageRevision(saved);
+  writeBuildStorage(getBrowserStorage(), { saved: JSON.stringify(next) }, {
+    saved: revision.saved,
+    ...(revision.unreadable ? { unreadable: true } : {}),
+  });
   return next;
 }
 

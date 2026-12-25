@@ -61,7 +61,7 @@ export function renderPrismEditor(s,index,active,{esc,button}) {
     ${[['base','기본 옵션'],['area','범위'],['rare','프리즘 룰러-레어'],['legendary','프리즘 룰러-레전드']].filter(([key])=>key!=='legendary'||draft.rarity==='legendary').map(([key,label])=>picker(key,label,options[key],draft[key])).join('')}
     ${button('제작해 보관','prism-create')}`:'';
   return `<section class="prism-workbench" aria-label="제노 프리즘" data-role="prism-tools" tabindex="-1"><header><b>제노 프리즘</b>${button('닫기','prism-close','aria-label="프리즘 닫기"')}</header>
-    ${inventoryUi}${equipped?`<small role="status" class="placement-result${held?' is-held':''}">${esc(placedLabel)}${placed.x+1}열 ${placed.y+1}행 · ${esc(result)}</small>`:''}${condition}${modes}${related?.fields??''}
+    ${inventoryUi}${equipped?`<small role="status" class="placement-result${held?' is-held':''}">${esc(placedLabel)}${esc(placed.x+1)}열 ${esc(placed.y+1)}행 · ${esc(result)}</small>`:''}${condition}${modes}${related?.fields??''}
     ${button(form.craft?'제작 접기':'프리즘 제작','prism-craft')}${craft}</section>`;
 }
 
