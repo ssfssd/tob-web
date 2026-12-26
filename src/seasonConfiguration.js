@@ -39,6 +39,14 @@ export function validSeasonConfigurations(configurations) {
 export function validPactAllocations(pact) {
   if (pact?.slots === undefined) return true;
   return Array.isArray(pact.slots) && pact.slots.every(slot => {
+    if(slot?.fatePoint!==undefined&&slot.fatePoint!==true||
+       slot?.spirit?.earlierLogin!==undefined&&slot.spirit.earlierLogin!==true)return false;
+    if(slot?.loginPoints!==undefined){
+      const info=slot.loginPoints;
+      if(!object(info)||Object.keys(info).length!==2||![info.earlier,info.prerequisites].every(a=>Array.isArray(a)&&a.length<=16))return false;
+      const all=[...info.earlier,...info.prerequisites];
+      if(new Set(all).size!==all.length||all.some(k=>typeof k!=='string'||!/^(outer|innerRing[1-6]|midRing[1-3]|undetermined|extra-[0-4])$/u.test(k)))return false;
+    }
     const keys = slot?.inactiveNodes;
     return keys === undefined || (Array.isArray(keys) && keys.length <= 16 && new Set(keys).size === keys.length
       && keys.every(key => typeof key === 'string' && /^(outer|innerRing[1-6]|midRing[1-3]|undetermined|extra-[0-4])$/u.test(key)));

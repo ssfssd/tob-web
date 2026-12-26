@@ -29,8 +29,9 @@ async function* chunks(file) {
   }
 }
 
-// Only one user-selected file. Never carry a prior login into the new copy.
-export async function lastLogin(file,current=()=>true) {
+// The last login owns the build. Only project earlier, complete responses from
+// this same file, and discard their raw trees before reading the next login.
+export async function lastLogin(file,current=()=>true,history) {
   if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>LOCAL_LOG_MAX_BYTES)
     throw Error('비어 있지 않은 128MB 이하의 게임 로그를 선택하세요.');
   if(!/\.log$/iu.test(file.name)||typeof file.stream!=='function'&&typeof file.arrayBuffer!=='function')
@@ -38,19 +39,52 @@ export async function lastLogin(file,current=()=>true) {
   if(!current())return null;
   const decoder=new TextDecoder();
   const tooLarge=()=>Error('로그인 기록이 너무 큽니다. 게임을 다시 시작한 뒤 새 로그를 선택하세요.');
-  let last=null,line=0,bytes=0,tail='';
+  let last=null,line=0,bytes=0,tail='',section=null,viewReply=false;
+  function finishSection(){
+    if(!section)return;
+    const {lines,kind}=section;
+    section=null;
+    let parsed;
+    try{parsed=parseTree(lines);}catch{return;}
+    if(parsed.malformed.length)return;
+    if(kind==='view')history.view(parsed);
+    else if(!parsed.truncated.some(t=>t.path.includes('dropServantContractData')))history.map(parsed.root.worldInitArgs);
+  }
   function readLine(s) {
     ++line;
     if(s.length>1_000_000)throw tooLarge();
     if(/^\[\d{4}\.\d{2}\.\d{2}-/u.test(s)){
+      finishSection();
+      if(s.includes('Socket RecvMessage STT----'))viewReply=s.includes('Socket RecvMessage STT----ViewPlayer----');
       if(s.includes('Socket RecvMessage STT----GetPlayerData----')){
+        if(history&&last?.complete&&last.lines.length){
+          let prior;
+          try{prior=parseTree(last.lines);}catch{ /* No evidence from a broken response. */ }
+          if(prior&&!prior.malformed.length)history.observe(prior);
+        }
+        history?.newSession();
         last={line,lines:[],size:0,complete:false};
       }else if(last&&!last.complete&&(last.lines.length||s.includes('Socket RecvMessage STT----'))){
         last.complete=true;
       }
       return;
     }
-    if(!last||last.complete||!/^[ |]*\+/u.test(s))return;
+    if(!last||!/^[ |]*\+/u.test(s))return;
+    if(last.complete){
+      if(!history)return;
+      if(/^\+worldInitArgs(?:\+|\s*$)/u.test(s))section={kind:'world',lines:[],size:0};
+      if(viewReply&&/^\+playerData(?:\+|\s*$)/u.test(s)){
+        section={kind:'view',lines:[],size:0};
+        viewReply=false;
+      }
+      if(section){
+        const view=section.kind==='view';
+        if((section.size+=s.length)>(view?4000000:512000)||section.lines.length>=(view?25000:4096)||
+           s.split(' [',1)[0].split('+').length>64){section=null;return;}
+        section.lines.push({text:s.replace(/\r$/u,''),line});
+      }
+      return;
+    }
     if((last.size+=s.length)>24_000_000||last.lines.length>=100_000)throw tooLarge();
     const text=s.replace(/\r$/u,'');
     const branch=text.split(' [',1)[0];

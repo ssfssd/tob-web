@@ -535,6 +535,10 @@
 .season-native .login-result p {margin:6px 0;color:#ffce92}
 .season-native .login-result ul {padding:0 0 14px 18px;columns:2 310px;margin:0 0 8px}
 .season-native .login-result li {break-inside:avoid;margin-top:5px}
+.season-native .login-pact-details {display:flex;flex-wrap:wrap;gap:4px 20px;padding:7px 0 10px;border-bottom:1px solid #3d4b55;color:#c8dce5;font-variant-numeric:tabular-nums}
+.season-native .login-pact-details span {overflow-wrap:anywhere}
+.season-native .contract-wheel .pact-gem.fate-socket.recorded {color:#fff3c2;border-color:#eeb35b;background:#593c22}
+.season-native .contract-wheel .pact-gem[data-login-point] {outline:1px dashed #b9d1e5;outline-offset:2px}
 @media(max-width:520px){
   .season-native .file-transfer-modal .build-json-picker {padding:12px;grid-template-columns:1fr}
   .season-native .build-json-picker span {grid-column:1;grid-row:3;margin:5px 0}

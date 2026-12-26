@@ -1752,7 +1752,7 @@ function overlay(s) {
     const help=board?'':`
       ${RUNTIME_POLICY.mode==='cloud'?'<details><summary>스크린샷 가져오기 안내</summary><p>웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요.</p></details>':''}`;
     content = pending?`<section aria-label="석판 변경 확인"><h3>미적용 석판 변경</h3><p>${esc(pending.targetBuild.name)} 빌드를 열기 전에 현재 변경을 선택하세요.</p><div class="board-import-actions">${button('석판 변경 보존 후 열기','board-import-apply')}${button('석판 변경 버리고 열기','board-import-discard')}${button('석판 편집으로','close')}</div></section>`
-    : s.overlay.readingLogin?`<section class="login-reading" role="status" aria-live="polite"><strong>마지막 로그인 기록을 읽고 있습니다.</strong><p>게임 로그는 기기 안에서만 처리합니다.</p></section>`
+    : s.overlay.readingLogin?`<section class="login-reading" role="status" aria-live="polite"><strong>마지막 로그인과 정령 기록을 대조하고 있습니다.</strong><p>게임 로그는 기기 안에서만 처리합니다.</p></section>`
     : `<div class="build-file-tools">${loginPicker()}${filePicker}${otherImports}
       <h3>저장 · 내보내기</h3><div class="file-commands">${board?'':button('사본 저장','copy')}${button("TOB JSON으로 저장","download-build")}${export91}</div>
       <details><summary>JSON 텍스트로 옮기기</summary>
@@ -1963,7 +1963,9 @@ function loginPicker(){
       <p>게임에서 설정 → 기타 → 로그 오픈을 켜고, 원하는 캐릭터에 다시 접속하세요.</p>
       <p>Steam에서 게임 설치 폴더를 열고 아래 경로의 파일을 선택하세요.</p>
       <code>UE_game\\TorchLight\\Saved\\Logs\\UE_game.log</code>
-      <p>접속 후 바꾼 장비와 스킬은 다시 접속해야 반영됩니다. 게임이 일부 기록을 생략하면 확인된 항목만 가져옵니다.</p>
+      <p>장비·스킬·석판은 마지막 로그인 기준입니다. 변경 후에는 캐릭터에 다시 접속하세요.</p>
+      <p>정령 레벨이나 계약 칸이 빠졌다면 게임을 종료하지 않고 같은 캐릭터에 몇 번 더 접속한 뒤 같은 파일을 다시 여세요. 파일 안의 이전 로그인과 대조해 보완한 값은 따로 표시합니다.</p>
+      <p>드롭 정령은 내 캐릭터가 연 맵의 입장 기록도 확인합니다. 게임이 계속 생략한 값은 미확인으로 남습니다.</p>
     </details>
   </div>`;
 }
@@ -1971,15 +1973,21 @@ function loginPicker(){
 function loginSummary(s){
   const report=s.loginReport;
   if(!report||report.id!==s.document.id)return '';
-  const {counts,warnings}=report;
+  const {counts,warnings,details:source}=report;
   const labels={hero:'히어로',traits:'특성',memories:'추억',talents:'재능 보드',pact:'전투 정령',gear:'장비',skills:'스킬·보조',slates:'석판'};
   const details=Object.entries(labels).map(([key,label])=>`<span>${label} <b>${counts[key]}</b></span>`).join('');
   return `<details class="login-result">
     <summary data-role="login-result" data-focus-collapsed><strong>로그인 시점 · 가져온 구성</strong>
-      <span>장비 ${counts.gear}개 · 재능 ${counts.talents}판 · 정령 ${counts.pact}개 · 추억 ${counts.memories}개</span>
+      <span>장비 ${counts.gear}개 · 재능 ${counts.talents}판 · 정령 ${counts.pact}개 · 추억 ${counts.memories}개 · 석판 ${counts.slates}개</span>
       <em>${warnings.length?'미확인 항목 보기':'내역 보기'}</em>
     </summary>
     <div class="login-counts">${details}</div>
+    ${source?`<div class="login-pact-details" data-role="login-pact-details">
+      <span>전투 정령 레벨 <b>${source.ranks}/${counts.pact}</b>${source.earlierRanks?' · 이전 로그인 '+source.earlierRanks+'명':''}</span>
+      <span>드롭 정령 <b>${source.drops}명</b></span>
+      ${source.viewRanks||source.viewPoints||source.viewBoard?`<span>내 캐릭터 조회로 복원 · ${[source.viewRanks?'레벨 '+source.viewRanks+'명':'',source.viewPoints?'계약 '+source.viewPoints+'칸':'',source.viewBoard?'석판 배치':''].filter(Boolean).join(' · ')}</span>`:''}
+      <span>전투 계약 <b>${source.contracts}칸</b>${source.prerequisites?' · 선행 칸 '+source.prerequisites+'개':''}${source.earlierPoints?' · 이전 로그인 '+source.earlierPoints+'칸':''}</span>
+    </div>${source.ranks<counts.pact?'<p>정령 레벨이 빠졌다면 게임을 종료하지 않고 같은 캐릭터에 다시 접속한 뒤 같은 로그를 열어 보세요.</p>':''}`:''}
     ${warnings.length?`<p>불러올 때 확인하지 못한 항목입니다. 기록이 잘린 경우 전체 DPS를 확정할 수 없습니다.</p>
       <ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
   </details>`;

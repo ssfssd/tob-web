@@ -68,6 +68,7 @@ function allowed(label, entry) {
   if (label === "Regular Talent") return ["Micro Talent", "Medium Talent", "Legendary Medium Talent"].includes(type);
   if (label === "Micro Talent or Medium Talent") return ["Micro Talent", "Medium Talent"].includes(type);
   if (label === "Medium Talent or Core Talent") return ["Medium Talent", "Core Talent"].includes(type);
+  if (label === "Medium Talent or Legendary Medium Talent") return ["Medium Talent", "Legendary Medium Talent"].includes(type);
   return label === type;
 }
 export function seasonSlateOptions(label) {
@@ -115,9 +116,16 @@ export function seasonSlateTemplates(build, { requireBindings = true, includeUnp
     const slug = templates[slate.slateId]; const page = SS14_MECHANICS.pages[`en/${slug}`];
     const ko = SS14_MECHANICS.pages[`ko/${slug}`]; const bound = !requireBindings || mechanicPage(build, slug);
     const slotTypes = [...page.body.matchAll(/^<([^>]+)>$/gmu)].map(m => m[1]);
+    // The installed gold pools 2+9 (mixed) and 9 (medium) can carry SS14
+    // legendary medium IDs. Do not widen the two micro-only positions.
+    if (slate.slateId === 'stars_fall') {
+      if(slotTypes[2]==='Micro Talent or Medium Talent')slotTypes[2]='Regular Talent';
+      if(slotTypes[3]==='Medium Talent')slotTypes[3]='Medium Talent or Legendary Medium Talent';
+    }
     // Installed config_item_talent_block_gold[1010] has the same core pool (10)
     // in slots 3 and 4. Keep the historical tier text in the source receipt.
     if (slate.slateId === 'genealogy') {
+      for(const n of [0,1])if(slotTypes[n]==='Micro Talent or Medium Talent')slotTypes[n]='Regular Talent';
       if (slotTypes[2] === 'Medium Talent or Lv.1 Core Talent') slotTypes[2] = 'Medium Talent or Core Talent';
       if (slotTypes[3] === 'Lv.2 Core Talent') slotTypes[3] = 'Core Talent';
     }

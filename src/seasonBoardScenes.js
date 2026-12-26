@@ -251,18 +251,21 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
   const extra=children[extraIndex];
   const fateRule=SS14_DESTINY.pages.ko.rows.find(row=>row.slug==='Undetermined_Fate');
   const turn=(label,key,value,focus='')=>button(label,'pact-allocation',`data-index="${i}" data-key="${key}" data-value="${value}"${focus?` data-focus-role="${focus}"`:''}`);
-  const nodeSwitch=key=>!o.drop ? turn(pactNodeActive(slot,key)?'포인트 회수':'포인트 추가',key,Number(!pactNodeActive(slot,key))):'';
+  const nodeSwitch=key=>!o.drop ? (pointSource(i,key)?`<p>복원 근거 · ${pointSource(i,key)}</p>`:'')+turn(pactNodeActive(slot,key)?'포인트 회수':'포인트 추가',key,Number(!pactNodeActive(slot,key))):'';
+  const pointSource=(j,key)=>slots[j]?.loginPoints?.earlier?.includes(key)?'이전 로그인':slots[j]?.loginPoints?.prerequisites?.includes(key)?'선행 조건':'';
+  const evidenceAttr=(j,key)=>pointSource(j,key)?' data-login-point="'+pointSource(j,key)+'"':'';
   const branches=[0,1,2].map(j=>{
     const spirit=slots[j]?.spirit, opt=option(j);
     return button(spirit?icon(spirit.spiritId):'＋',spirit?'pact-inspect':'pact-roster',`class="pact-hub" style="${pactPointStyle(j,-1)}" data-index="${j}" aria-label="정령 ${j+1} · ${esc(opt?.name??'선택')}" title="${esc(opt?.name??'정령 선택')}" aria-pressed="${j===i&&!ring&&!outer&&!fate}"`)
-    +(opt?button('<i aria-hidden="true"></i>','pact-inspect',`class="pact-gem outer ${pactNodeActive(slots[j],'outer')?'':'inactive'}" style="${pactPointStyle(j,-2)}" data-index="${j}" data-key="outer" title="${esc(opt.korean.parsed.mainAffix.name)}" aria-label="정령 ${j+1} 외환 효과" aria-pressed="${j===i&&!!outer}"`):'')
-    +(opt&&!opt.drop&&fateRule?button('◇','pact-inspect',`class="pact-gem fate-socket ${validFateLayout(slots[j]?.undeterminedFate)?'installed':''}" title="미정 숙명" style="${pactPointStyle(j,9)}" data-index="${j}" data-key="undetermined" aria-pressed="${j===i&&!!fate}" aria-label="정령 ${j+1} 미정 숙명"`):'')
+    +(opt?button('<i aria-hidden="true"></i>','pact-inspect',`class="pact-gem outer ${pactNodeActive(slots[j],'outer')?'':'inactive'}" style="${pactPointStyle(j,-2)}" data-index="${j}" data-key="outer"${evidenceAttr(j,'outer')} title="${esc(opt.korean.parsed.mainAffix.name)}" aria-label="정령 ${j+1} 외환 효과" aria-pressed="${j===i&&!!outer}"`):'')
+    +(opt&&!opt.drop&&fateRule?button('◇','pact-inspect',`class="pact-gem fate-socket ${validFateLayout(slots[j]?.undeterminedFate)?'installed':slots[j]?.fatePoint&&pactNodeActive(slots[j],'undetermined')?'recorded':''}" title="미정 숙명" style="${pactPointStyle(j,9)}" data-index="${j}" data-key="undetermined"${evidenceAttr(j,'undetermined')} aria-pressed="${j===i&&!!fate}" aria-label="정령 ${j+1} 미정 숙명"`):'')
     +ringOrder.map((key,k)=>{
       const r=opt?.korean.parsed.rings.find(r=>r.slotId===key), installed=slots[j]?.rings?.[key]?.installedDestiny;
       const attrs=`class="pact-gem ${installed?'installed':''} ${key.startsWith('mid')?'medium':''} ${pactNodeActive(slots[j],key)?'':'inactive'}" style="${pactPointStyle(j,k)}"`;
       if(!r) return `<span ${attrs} aria-hidden="true"></span>`;
       const name=pactRingDisplayName(r,installed);
-      return button(pactRingImage(r,installed,icon),'pact-inspect',`${attrs} data-index="${j}" data-key="${key}" aria-pressed="${j===i&&ring?.slotId===key}" aria-label="정령 ${j+1} · ${esc(name)} · ${esc(r.category)} ${key.at(-1)}" title="${esc(name)}"`);
+      const source=pointSource(j,key);
+      return button(pactRingImage(r,installed,icon),'pact-inspect',`${attrs} data-index="${j}" data-key="${key}"${evidenceAttr(j,key)} aria-pressed="${j===i&&ring?.slotId===key}" aria-label="정령 ${j+1} · ${esc(name)} · ${esc(r.category)} ${key.at(-1)}" title="${esc(name)}${source?' · '+source:''}"`);
     }).join('');
   }).join('');
   const summary=j=>{
@@ -278,7 +281,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     const combat=[0,1,2].map(j=>{
       const opt=option(j);
       const detail=opt?`<small>${summary(j)}</small>`:'';
-      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?slots[j].spirit.level==null?' · 레벨 미확인':' · Lv.'+esc(slots[j].spirit.level):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
+      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?slots[j].spirit.level==null?' · 레벨 미확인':' · Lv.'+esc(slots[j].spirit.level)+(slots[j].spirit.earlierLogin?' (이전 로그인)':''):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
         opt?'pact-inspect':'pact-roster',`data-index="${j}" aria-haspopup="dialog"`);
     }).join('');
     const drops=[0,1,2].map(j=>{
@@ -338,6 +341,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     const order=extra?pactAllocationKeys(slot):[];
     const needed=extra?order.slice(0,order.indexOf('extra-'+extraIndex)+1).filter(key=>!pactNodeActive(slot,key)).length:0;
     return `<h4 title="아이템에 표시된 순서대로 슬롯을 추가하세요.">미정 숙명 · ${children.length}/5칸</h4>
+      ${slot.fatePoint?`<p>추가 계약 칸 · ${pactNodeActive(slot,'undetermined')?'활성':'비활성'}</p>${nodeSwitch('undetermined')}`:''}
       <div class="pact-extra-list">${socketButtons}</div>
       ${extra?`${needed?turn(`이 칸까지 ${needed}포인트 배분`,'sequence',needed,'pact-destiny-choice'):''}${destinyPicker('extra-'+extraIndex,
         SS14_DESTINY.identities.find(v=>v.id===selected||v.catalogId===selected)?.catalogId??selected,
@@ -352,6 +356,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     fate?fateEditor():
     `${o?occupiedActions?.(i,renderPactReplacementLoss(slot,i,esc,'함께 해제'))
       ??button('정령 교체','pact-roster',`data-index="${i}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
+    ${slot?.spirit?.earlierLogin?'<p>이전 로그인에서 확인한 레벨입니다.</p>':''}
     ${o?select('정령 레벨','scene-level','spirit-level',slot.spirit.level,o.levels.map(n=>({id:n,name:n+'레벨'})),`data-slot="${i}"`):''}
     ${o?`<h4>현재 레벨 효과</h4><p>${esc(levelText)}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;
   const remaining=pactAllocationKeys(slot).filter(key=>!pactNodeActive(slot,key));

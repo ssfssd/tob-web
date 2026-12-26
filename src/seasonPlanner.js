@@ -1300,8 +1300,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         api.render();
         const result=await incoming;
         if(!current()||!result)return;
-        const {document:next,counts,warnings}=result;
-        api.stageImportedCopy(next,false,{counts,warnings});
+        const {document:next,counts,details,warnings}=result;
+        api.stageImportedCopy(next,false,{counts,details,warnings});
       }catch(error){
         if(!current())return;
         state.error=error instanceof Error&&/^[가-힣]|^SS14|^128MB/u.test(error.message)

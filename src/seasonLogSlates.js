@@ -3,6 +3,7 @@ import { SS14_LOG_SLATES } from "./data/ss14LogSlates.generated.js";
 import { createDivinityBoard, createSlateInstance, addSlateToInventory, placeSlate } from "./divinityBoardModel.js";
 import { seasonSlateEntry, seasonSlateTemplates, seasonSlateOptions, hasDuplicatePedigreeCore } from "./seasonDivinity.js";
 import { logGroupComplete } from "./gameLogSnapshot.js";
+import {isSeasonNether,netherLoginLayout,netherQualityOptions,netherReceipt,netherTalent,netherTalentId} from "./seasonNether.js";
 
 const special = { 1001: "starfire", 1003: "stars_fall", 1005: "corner_of_divinity", 1009: "void_gap",
   1010: "genealogy", 1011: "residence_of_stars", 1012: "moth_fire" };
@@ -41,6 +42,37 @@ function optionIds(item) {
   return ids;
 }
 
+function loggedNether(item,match,order) {
+  const {type,layout,banishment}=match;
+  if(item.UniqueItmId||item.ShapeId||item.Direction||item.EnhanceId||item.CustomEnhancedTimes)
+    fail('명왕의 신격과 일반 석판의 배치 기록이 섞여 있습니다.');
+  const base=item.baseTalents??[],slots=item.talentSlots??[],legacy=item.enchantTalents??[];
+  if(![base,slots,legacy].every(Array.isArray)||base.length>3||slots.length>layout.cells.length+layout.remaining||
+     legacy.length>slots.length||!base.every(id=>int(id)&&netherTalent(id)))
+    fail('명왕의 신격에 기록된 재능 구성을 확인하세요.');
+  const qualities=[],sockets=[],values={};
+  for(const [i,id] of base.entries())values['base_'+(i+1)]=netherTalentId(id);
+  for(const [i,s] of slots.entries()){
+    const quality=s?.color?.toLowerCase();
+    const cell=s?.effectDevilBlockIdx??(layout.cells.some(c=>c.slot===i+1)?i+1:null);
+    if(!netherQualityOptions.some(q=>q.id===quality)||!int(s.talentId)||
+       cell!==null&&!layout.cells.some(c=>c.slot===cell)||cell===null&&s.talentId)
+      fail('명왕 소켓의 색상 또는 활성 위치를 확인할 수 없습니다.');
+    const regular=!!s.talentId&&!netherTalent(s.talentId);
+    qualities.push(quality);
+    sockets.push({cell,regular});
+    if(!s.talentId)continue;
+    const options=seasonSlateOptions(regular?'Regular Talent':'nether:'+quality);
+    const hits=options.filter(o=>Number(seasonSlateEntry(o.id)?.id)===s.talentId);
+    if(hits.length!==1)fail('명왕 소켓에 기록된 재능을 확인할 수 없습니다.');
+    values['slot_'+(i+1)]=hits[0].id;
+  }
+  const nether={layout:layout.id,receipt:netherReceipt(),qualities,engraving:{base:base.length,sockets}};
+  if(banishment)nether.banishment=banishment;
+  const slate=createSlateInstance({instanceId:'log-slate-'+(order+1),slateId:type,shapeId:'custom',shape:layout.shape,nether,createdOrder:order});
+  return {slate,values};
+}
+
 function buildBoard(items, boardId) {
   let board = createDivinityBoard({ boardId });
   const bindings = {}, rows = [], reasons = [];
@@ -50,6 +82,25 @@ function buildBoard(items, boardId) {
     const label = `석판 ${i + 1}`;
     try {
       if (item.PageId !== -4 || !int(item.Index) || item.unresolved || item.duplicate || item.invalidSlate) fail("석판 상세 또는 슬롯 기록이 불완전합니다.");
+      const match=netherLoginLayout(item);
+      if(match){
+        if(board.slateInventory.some(s=>isSeasonNether(s.slateId)))fail('명왕의 신격은 하나만 장착할 수 있습니다.');
+        const {slate,values}=loggedNether(item,match,i);
+        let candidate;
+        try{candidate=placeSlate(addSlateToInventory(board,slate),slate.instanceId,match.layout.anchor);}
+        catch{fail('명왕의 신격이 허용 칸 밖에 있거나 다른 석판과 겹칩니다.');}
+        const row=seasonSlateTemplates({}, {board:candidate,requireBindings:false}).find(t=>t.slate.instanceId===slate.instanceId);
+        const options=Object.entries(values).map(([slot,id])=>{
+          const c=row.controls.find(c=>c.slot===slot);
+          const opt=c&&seasonSlateOptions(c.type).find(o=>o.id===id);
+          if(!opt)fail('명왕의 신격에서 재능 위치를 확인할 수 없습니다.');
+          return {slot,id,detail:opt.detail};
+        });
+        bindings[slate.instanceId]={templateId:match.type,sourcePageSha256:row.page.sourcePageSha256,slots:values};
+        board=candidate;
+        rows.push({name:row.name,index:item.Index,cells:match.layout.cells.map(({x,y})=>({x,y})),options,growing:!!match.layout.remaining});
+        continue;
+      }
       const templateId = item.UniqueItmId > 0 ? special[item.UniqueItmId] : normalIds.has(item.BaseId) ? "six_gods" : null;
       if (!templateId) fail("SS14에 연결되지 않은 석판 종류입니다.");
       if (item.devilBlockAttrId || item.growCount || item.EnhanceId || item.CustomEnhancedTimes) fail("석판 성장·강화 효과의 SS14 연결이 필요합니다.");

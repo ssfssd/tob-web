@@ -17,18 +17,35 @@ export function netherTalentOptions(label) {
 }
 export const netherSlateOptions = () => Object.keys(types).map(id=>({id,name:netherPage('ko',id).card.name,cap:1}));
 const groups = {nether_judgment:[1,4],nether_contamination:[2,5],nether_banishment:[6]};
-export function netherLayouts(type) {
-  return data.native.shapes.filter(s=>groups[type]?.includes(s.group) && !s.preview.length).map(s=>{
+export function netherLayouts(type,recordedLayout) {
+  const current=data.native.shapes.find(s=>String(s.id)===recordedLayout&&groups[type]?.includes(s.group));
+  return data.native.shapes.filter(s=>groups[type]?.includes(s.group) &&
+    (current?s.group===current.group&&s.grow===current.grow:!s.preview.length)).map(s=>{
     const position=data.native.positions[s.position];
     const cells=s.cells.map(c=>({x:position[0]-1+c.offset[0], y:position[1]-1+c.offset[1],slot:c.slot}));
     const anchor={x:Math.min(...cells.map(c=>c.x)),y:Math.min(...cells.map(c=>c.y))};
-    return {id:String(s.id),group:s.group,position:s.position,cells,anchor,shape:cells.map(c=>({x:c.x-anchor.x,y:c.y-anchor.y})),
+    return {id:String(s.id),group:s.group,position:s.position,cells,anchor,grow:s.grow,remaining:s.preview.length,shape:cells.map(c=>({x:c.x-anchor.x,y:c.y-anchor.y})),
       name:`${cells.length}칸 · 위치 ${position[0]}, ${position[1]}`};
   });
 }
+
+// A nether piece is keyed by its attribute group, board position and growth.
+// Preview cells describe future growth and never occupy the current board.
+export function netherLoginLayout(item) {
+  const attrs=data.native.attributes.filter(a=>a.itemId===item.BaseId&&
+    (!item.devilBlockAttrId||a.id===item.devilBlockAttrId)&&(!item.InfluenceId||a.influence===item.InfluenceId));
+  if(attrs.length!==1)return null;
+  const [attr]=attrs;
+  const type=Object.keys(groups).find(key=>groups[key].includes(attr.group));
+  const position=attr.allowed.find(id=>id===item.Index||Number(data.native.positions[id]?.join(''))===item.Index);
+  const shape=data.native.shapes.find(s=>s.group===attr.group&&s.position===position&&s.grow===(item.growCount??0));
+  if(!type||!shape)return null;
+  const layout=netherLayouts(type,String(shape.id)).find(l=>l.position===position);
+  return {type,layout,banishment:type==='nether_banishment'?attr.influence-12000:null};
+}
 export function netherTemplate(slate, board) {
   const page=netherPage('en',slate.slateId), ko=netherPage('ko',slate.slateId);
-  const layout=netherLayouts(slate.slateId).find(s=>s.id===slate.nether?.layout);
+  const layout=netherLayouts(slate.slateId,slate.nether?.layout).find(s=>s.id===slate.nether?.layout);
   const blockers=[];
   const actual=board.cells.filter(c=>c.slateInstanceId===slate.instanceId);
   if (!layout || slate.nether?.receipt !== netherReceipt() || actual.length!==layout.cells.length || layout.cells.some(p=>!actual.some(c=>c.x===p.x&&c.y===p.y)))
@@ -36,10 +53,34 @@ export function netherTemplate(slate, board) {
   const placed=new Set(board.cells.map(c=>c.slateInstanceId));
   if (board.slateInventory.filter(s=>placed.has(s.instanceId)&&(isSeasonNether(s.slateId)||s.slateId.startsWith('hades_'))).length>1)
     blockers.push({reason:'명왕의 신격은 종류와 관계없이 하나만 장착할 수 있습니다.'});
-  const controls=(layout?.cells??[]).map((c,index)=>({key:`${slate.instanceId}|slot_${c.slot}`,instanceId:slate.instanceId,slot:`slot_${c.slot}`,index,
-    quality:slate.nether?.qualities?.[index],type:`nether:${slate.nether?.qualities?.[index]}`,value:slate.slotSelectionsByKey?.[`slot_${c.slot}`]?.valueId??''}));
-  for(const c of controls) if(!netherQualityOptions.some(q=>q.id===c.quality)||c.value&&!netherTalentOptions(c.type).some(t=>t.id===c.value))
-    blockers.push({reason:'명왕 소켓 색상에 허용된 재능을 선택하세요.'});
+  const controls=[];
+  const add=(slot,type,quality,cell)=>{
+    const value=slate.slotSelectionsByKey?.[slot]?.valueId??'';
+    controls.push({key:slate.instanceId+'|'+slot,instanceId:slate.instanceId,slot,index:controls.length,type,quality,value,cell});
+    if(type.startsWith('nether:')&&(!netherQualityOptions.some(q=>q.id===quality)||value&&!netherTalentOptions(type).some(t=>t.id===value)))
+      blockers.push({reason:'명왕 소켓 색상에 허용된 재능을 선택하세요.'});
+  };
+  const engraving=slate.nether?.engraving;
+  if(engraving&&layout){
+    const {base,sockets}=engraving;
+    const valid=Number.isInteger(base)&&base>=0&&base<=3&&Array.isArray(sockets)&&
+      sockets.length<=layout.cells.length+layout.remaining&&Array.isArray(slate.nether.qualities)&&
+      sockets.length===slate.nether.qualities.length&&sockets.every((s,i)=>s&&typeof s.regular==='boolean'&&
+        (s.cell===null||layout.cells.some(c=>c.slot===s.cell))&&netherQualityOptions.some(q=>q.id===slate.nether.qualities[i]));
+    if(!valid)blockers.push({reason:'명왕의 성장 단계와 소켓 구성이 일치하지 않습니다.'});
+    else{
+      for(let n=0;n<base;n++)add('base_'+(n+1),'nether:red','red');
+      sockets.forEach((socket,n)=>{
+        if(socket.cell===null)return;
+        const quality=slate.nether.qualities[n];
+        add('slot_'+(n+1),socket.regular?'Regular Talent':'nether:'+quality,quality,socket.cell);
+      });
+      if(layout.remaining)blockers.push({reason:'성장 중인 명왕의 신격은 현재 배치와 재능만 반영합니다. 고유 효과는 계산 미지원입니다.'});
+    }
+  }else for(const [index,c] of (layout?.cells??[]).entries()){
+    const quality=slate.nether?.qualities?.[index];
+    add('slot_'+c.slot,'nether:'+quality,quality);
+  }
   if(Object.keys(slate.slotSelectionsByKey??{}).some(k=>!controls.some(c=>c.slot===k))) blockers.push({reason:'명왕 소켓 수와 저장 옵션이 일치하지 않습니다.'});
   return {slate,board,page,slug:`Nether_Kings_Divinity_${types[slate.slateId]}`,name:ko.card.name,detail:ko.card.detail,
     controls,blockers,cap:1,nether:true,layout,active:!blockers.length&&controls.length>0&&controls.every(c=>c.value)};

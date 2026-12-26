@@ -1,4 +1,5 @@
 import {lastLogin} from './seasonLoginFile.js';
+import {loginPactHistory} from './seasonLoginPact.js';
 import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
 import {previewLocalGameLog,skillSlot} from './localGameLogImport.js';
 import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './seasonReferenceCharacter.js';
@@ -8,6 +9,7 @@ import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
 import {SS14_EXTENSIONS} from './data/ss14Extensions.generated.js';
+import {pactAllocationKeys,pactNodeActive} from './seasonDestiny.js';
 import {editSeasonWorkspace as edit,openSharedSeasonBuild,resetSeasonWorkspace,shareableSeasonBuild} from './seasonWorkspace.js';
 
 const list=value=>value&&typeof value==='object'?Object.values(value):[];
@@ -99,22 +101,18 @@ function applyPrism(doc,root,warn) {
   }catch{return skip();}
 }
 
-function contracts(root) {
+function contracts(root,history) {
   const c=root.ContractInfosV2;
-  const pointDatas=list(c.pointDatas).filter(p=>p?.contractPointId!==undefined).map(p=>({
-    contractPointId:p.contractPointId,isActive:p.isActive??false,
-    tattoInfo:p.tattoInfo?.Id||p.tattoInfo?.BaseId?{...itemFields(p.tattoInfo),equipped:true}:null,
-  }));
   return {baseInfo:{Level:root.player.Level},featuresInfo:{ContractInfosV2:{
-    ContractDatas:list(c.ContractDatas).map(d=>({areaId:d?.areaId,servantId:d?.servantId})),pointDatas,
-  }},servantInfo:{viewServants:list(root.ServantInfos?.servantData)
-    .filter(s=>Number.isSafeInteger(s?.servantId)).map(s=>({servantId:s.servantId,starLevel:s.starLevel}))}};
+    ContractDatas:list(c.ContractDatas).map(d=>({areaId:d?.areaId,servantId:d?.servantId})),pointDatas:history.points,
+  }},servantInfo:{viewServants:history.roster}};
 }
 
 // Only selections made through the editor and compact, curated messages may
 // leave this function. No account, instance, source line or raw record persists.
 export async function readLoginBuild(file,current,isCurrent) {
-  const snapshot=await lastLogin(file,isCurrent);
+  const past=loginPactHistory();
+  const snapshot=await lastLogin(file,isCurrent,past);
   if(!snapshot)return null;
   const {root}=snapshot;
   if(root.player?.SeasonId!==1601)throw Error('SS14 로그인 기록을 확인할 수 없습니다. SS14 캐릭터에 다시 접속하세요.');
@@ -159,12 +157,21 @@ export async function readLoginBuild(file,current,isCurrent) {
   if(!boards.length||omitted(snapshot,'geniusInfos'))warn('talents',boards.length?'재능 목록이 잘려 기록된 포인트만 반영했습니다.':'재능 보드 기록이 없습니다.');
   collect('talents','재능','talents',(d,rows)=>importReferenceTalents(d,boards,rows));
   doc=applyPrism(doc,root,warn);
+  const history=past.resolve(snapshot);
   if(root.ContractInfosV2?.ContractDatas===undefined)warn('pact','정령의 장착 기록이 없습니다.');
   else{
     if(omitted(snapshot,'ContractInfosV2'))warn('pact','정령의 계약 포인트 일부가 생략되었습니다.');
-    collect('pact','전투 정령','pact',(d,rows)=>applyPetContracts(d,contracts(root),rows,{login:true}));
+    collect('pact','전투 정령','pact',(d,rows)=>applyPetContracts(d,contracts(root,history),rows,{login:true}));
+    if(history.farming.pets.some(([id])=>id))doc=edit(doc,{kind:'farming',value:history.farming});
+    if(history.unknownDrops.length)warnings.add('드롭 정령 '+history.unknownDrops.join('·')+'번의 장착 또는 승급 기록이 불완전합니다.');
   }
   const record=extractSnapshot(snapshot,{source:'local',sha256:'local-only'});
+  const viewBoard=!!history.viewSlates&&!record.slatesObserved;
+  if(viewBoard){
+    record.slates=history.viewSlates;
+    record.slatesObserved=true;
+    record.groupCompleteness.slates=true;
+  }
   supplementSkills(record,root);
   const preview=previewLocalGameLog(record);
   for(const [key,label] of [['gear','장비'],['skills','스킬·보조']]){
@@ -179,11 +186,25 @@ export async function readLoginBuild(file,current,isCurrent) {
   if(slates?.selected&&!slates.blocked){
     doc=edit(doc,{kind:'slate-log',value:slates});
     counts.slates=slates.rows.length;
+    if(slates.rows.some(s=>s.growing))warn('divinity','성장 중인 명왕의 신격은 현재 배치와 재능을 불러왔습니다. 고유 효과는 계산 미지원입니다.');
   }else if(slates?.reasons.length){
     for(const reason of slates.reasons.slice(0,5))warn('divinity','신격 석판 배치 제외 · '+reason);
   }else warn('divinity','신격 석판 · 배치 기록이 없습니다.');
   if(!Object.values(counts).some(Boolean))throw Error('SS14에서 불러올 수 있는 항목이 없습니다. 기존 빌드는 유지됩니다.');
   if(gaps.size)doc=edit(doc,{kind:'login-gaps',value:[...gaps]});
   doc=edit(doc,{kind:'name',value:`${title} · Lv.${level} · 로그인${gaps.size?' (일부 반영)':''}`});
-  return {document:doc,counts,warnings:[...warnings]};
+  const slots=doc.targetBuild.pact.slots.filter(slot=>slot?.spirit);
+  const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
+  const details={
+    ranks:slots.filter(s=>s.spirit.level!=null).length,
+    viewRanks:counts.pact?history.viewRanks:0,
+    viewPoints:counts.pact?history.viewPoints:0,
+    viewBoard:viewBoard&&counts.slates>0,
+    drops:doc.targetBuild.ss14Inputs.farming?.pets.filter(([id])=>id).length??0,
+    earlierRanks:slots.filter(s=>s.spirit.earlierLogin).length,
+    contracts:total(s=>pactAllocationKeys(s).filter(k=>pactNodeActive(s,k)).length),
+    prerequisites:total(s=>s.loginPoints?.prerequisites?.length??0),
+    earlierPoints:total(s=>s.loginPoints?.earlier?.length??0),
+  };
+  return {document:doc,counts,details,warnings:[...warnings]};
 }

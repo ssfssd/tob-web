@@ -195,21 +195,24 @@ const ringKeys=['','innerRing1','innerRing2','innerRing3','innerRing4','innerRin
 function installLoginDestiny(copy,slotIndex,pet,key,tattoo) {
   const affixes=Object.values(tattoo.affixes).flat();
   const [affix]=affixes;
+  const extraIndex=/^extra-[0-4]$/u.test(key)?Number(key.at(-1)):undefined;
+  const child=copy.targetBuild.pact.slots[slotIndex]?.undeterminedFate?.slots?.[extraIndex];
   const ring=pet.page.parsed.rings.find(r=>r.slotId===key);
-  if(!ring||!Number.isSafeInteger(tattoo.BaseId)||affixes.length!==1||affix.invalid||
+  if(!ring&&!child||!Number.isSafeInteger(tattoo.BaseId)||affixes.length!==1||affix.invalid||
      affix.Id!==100000000+tattoo.BaseId||!tattoo.affixes.BaseAffix?.length)return;
   const matches=SS14_DESTINY.pages.en.rows.filter(row=>row.modifiers.length===1&&row.modifiers[0].id===String(affix.Id));
   if(matches.length!==1)return;
-  const choice=seasonDestinyOptions(key).find(o=>o.slug===matches[0].slug);
+  const size=child?(child.slotType==='micro'?'innerRing1':'midRing1'):key;
+  const choice=seasonDestinyOptions(size).find(o=>o.slug===matches[0].slug);
   if(!choice)return;
   let next=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key,value:1});
   next=editSeasonWorkspace(next,{kind:'destiny-selection',slotIndex,key,value:choice.id});
-  const row=seasonDestinyRow(next.targetBuild,slotIndex,ring);
+  const row=seasonDestinyRow(next.targetBuild,slotIndex,ring,{extraIndex});
   const controls=row?.destinyRollControls??[],values=affix.DynArgs??[];
   if(!row?.record||controls.length!==values.length)return;
   for(const [i,control] of controls.entries())
     next=editSeasonWorkspace(next,{kind:'destiny-roll',key:control.key,value:values[i]});
-  if(seasonDestinyRow(next.targetBuild,slotIndex,ring)?.reason)return;
+  if(seasonDestinyRow(next.targetBuild,slotIndex,ring,{extraIndex})?.reason)return;
   return next;
 }
 export function applyPetContracts(copy,build,rows,{login=false}={}) {
@@ -217,6 +220,7 @@ export function applyPetContracts(copy,build,rows,{login=false}={}) {
   if (contracts==null) return copy;
   const roster=list(build.servantInfo?.viewServants,300,'정령');
   const pets=seasonSpiritOptions(),seen=new Set(),ids=new Set();
+  const missingRanks=[],priorRanks=[],priorPoints=[],inferred=[];
   const points=new Map();
   for (const p of list(contracts.pointDatas,128,'계약 포인트')) {
     const key=p?.contractPointId;
@@ -244,32 +248,63 @@ export function applyPetContracts(copy,build,rows,{login=false}={}) {
     }
     if (ids.has(id)) throw Error('같은 전투 정령이 여러 칸에 있습니다.');
     ids.add(id);
-    const active=[],excluded=[],destinies=[];
+    const active=[],excluded=[],destinies=[],prerequisites=[],earlier=[],extraTypes=[];
+    // Extra socket size is fixed by the server. Never shift a later socket
+    // over a missing position, or assume that the eleventh point has children.
+    if(login&&points.has(area*100+11))for(let id=12;id<=16;id++){
+      const size=points.get(area*100+id)?.slotType;
+      if(!size)break;
+      extraTypes.push(size);
+    }
+    let fatePoint=false;
     let recorded=false;
     for (const [key,p] of points) {
       if (Math.floor(key/100)!==area) continue;
       recorded=true;
+      if(login&&key%100===11)fatePoint=true;
       if (!p.isActive) continue;
-      const ring=ringKeys[key%100];
-      if(login&&ring&&p.tattoInfo?.equipped)destinies.push([ring,p.tattoInfo]);
+      const position=key%100;
+      const ring=login&&position===11?'undetermined':login&&extraTypes[position-12]?'extra-'+(position-12):ringKeys[position];
+      if(login&&ring&&p.prerequisite)prerequisites.push(ring);
+      if(login&&ring&&p.earlierLogin)earlier.push(ring);
+      if(ring==='undetermined'){
+        active.push(ring);
+        if(p.tattoInfo?.equipped&&!extraTypes.length)excluded.push(key);
+      }
+      else if(login&&ring&&p.tattoInfo?.equipped)destinies.push([ring,p.tattoInfo]);
       else if (!ring||p.tattoInfo?.Id||p.tattoInfo?.BaseId) excluded.push(key);
       else active.push(ring);
     }
     copy=editSeasonWorkspace(copy,{kind:'spirit-selection',slotIndex,value:pet.id,missingRank:missing});
-    if(!missing)copy=editSeasonWorkspace(copy,{kind:'spirit-level',slotIndex,value:level});
-    copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key:'all',value:0});
-    for(const key of active)copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key,value:1});
+    const earlierLogin=login&&matches[0]?.earlierLogin===true;
+    if(!missing)copy=editSeasonWorkspace(copy,{kind:'spirit-level',slotIndex,value:level,earlierLogin});
+    for(const value of extraTypes)copy=editSeasonWorkspace(copy,{kind:'fate-slot',slotIndex,value});
+    copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key:'recorded',value:active,fatePoint});
     for(const [key,tattoo] of destinies){
       let installed;
       try{installed=installLoginDestiny(copy,slotIndex,pet,key,tattoo);}catch{ /* Keep this ring inactive. */ }
       if(installed){copy=installed;active.push(key);}
       else excluded.push(key);
     }
+    const evidence={prerequisites:prerequisites.filter(k=>active.includes(k)),earlier:earlier.filter(k=>active.includes(k))};
+    if(evidence.prerequisites.length||evidence.earlier.length){
+      copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key:'provenance',value:evidence});
+    }
     rows.push({label,name:pet.name+' · '+(missing?'레벨 미확인':level+'단계')+' · 활성 '+active.length+'칸'});
-    if(missing)rows.push({label,reason:'승급 기록이 생략되어 정령 레벨을 비워 두었습니다.'});
+    if(missing)missingRanks.push(area);
+    if(earlierLogin)priorRanks.push(area);
+    if(evidence.earlier.length)priorPoints.push(area);
+    if(evidence.prerequisites.length)inferred.push(area);
     if (!recorded) rows.push({label,reason:'포인트 정보가 없어 활성화하지 않았습니다.'});
     if (excluded.length) rows.push({label,reason:'운명·추가 칸 '+excluded.length+'개는 효과를 확인해야 합니다.'});
   }
+  const report=(areas,reason)=>{
+    if(areas.length)rows.push({label:'전투 정령 '+areas.sort().join('·')+'번',reason});
+  };
+  report(missingRanks,'승급 기록이 없어 레벨을 비워 두었습니다.');
+  report(priorRanks,'이전 로그인에서 가져온 레벨입니다. 현재 승급 단계를 확인하세요.');
+  report(priorPoints,'이전 로그인에서 가져온 계약 칸을 확인하세요.');
+  report(inferred,'선행 조건으로 복원한 칸의 장착 효과는 확인이 필요합니다.');
   return copy;
 }
 

@@ -17,6 +17,7 @@ export function pactDestinyPath(index,key) {
 export function pactAllocationKeys(slot) {
   const keys=[...pactRingOrder,'outer'];
   if (validFateLayout(slot?.undeterminedFate)) keys.push('undetermined',...slot.undeterminedFate.slots.map((_,i)=>'extra-'+i));
+  else if(slot?.fatePoint===true)keys.push('undetermined');
   return keys;
 }
 export function activeExtraSlot(slot,index) {

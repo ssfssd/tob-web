@@ -7,6 +7,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/gu,c=>({'&':'&amp;','<
 const button = (label,action,attrs='') => `<button type="button" data-ss14-action="${action}" ${attrs}>${label}</button>`;
 const colors = ['#79b1ce','#b6a0d8','#c7aa74','#79b8a4','#d69287','#85a2d5','#b0bd7d','#c18eae'];
 const labels = {'Regular Talent':'재능','Micro Talent':'미소 재능','Medium Talent':'중위 재능','Legendary Medium Talent':'레전드 중위 재능','Core Talent':'핵심 재능','Micro Talent or Medium Talent':'하위 또는 중위 재능','Medium Talent or Core Talent':'중위 또는 핵심 재능','Ultimate Nether King Talent Node':'명왕 재능','starfire':'복제 방향','void_gap':'복제 방향'};
+labels['Medium Talent or Legendary Medium Talent']='중위 또는 레전드 중위 재능';
 const genericOptionNames = new Set(['재능','미소 재능','하위 재능','중위 재능','레전드 중위 재능','핵심 재능','명왕 재능']);
 const slateSearchKey = value => value.replace(/[\s·]/gu,'').toLowerCase();
 function renderSlateOptions(choices,control,query) {
@@ -232,14 +233,15 @@ export function renderSlateEditor(s,{compact=false,inspectorOnly=false,hideInspe
         +(nativeSlateShapes(selected.slateId).length>1?button('모양 변경','slate-change-shape',slateAttrs):'');
     detail=`<header>${miniShape(shape,colors[board.slateInventory.indexOf(selected)%colors.length])}<h2>${esc(nameOf(selected))}</h2><span>${shape.length}칸</span></header>
       <div class="native-slot-actions slate-place-controls">${!fixed&&selected.anchor?button('↻ 회전','rotate-slate',slateAttrs):''}${placement}${selected.anchor?button('배치 해제','slate-unplace',slateAttrs):button('석판 삭제','remove-slate',slateAttrs)}</div>
-      ${row?.nether&&(!nether||nether===selected)?selectControl('명왕 배치','nether-layout',selected.nether?.layout,netherLayouts(selected.slateId),`data-key="${esc(selected.instanceId)}"`):''}
+      ${row?.nether&&(!nether||nether===selected)?selectControl('명왕 배치','nether-layout',selected.nether?.layout,netherLayouts(selected.slateId,selected.nether?.engraving?selected.nether.layout:undefined),`data-key="${esc(selected.instanceId)}"`):''}
+      ${row?.nether&&selected.nether?.engraving?`<p>현재 ${shape.length}칸 점유${row.layout?.remaining?' · 성장 예정 '+row.layout.remaining+'칸 제외':''}</p>`:''}
       ${selected.slateId==='nether_banishment'?selectControl('추방 효과','nether-banishment',selected.nether?.banishment,[{id:'',name:'선택하기'},...['파괴','슬래시','그림자','버스트','오멘','수렁','투사','공양','부착','불멸'].map((name,i)=>({id:String(i+1),name}))],`data-key="${esc(selected.instanceId)}"`):''}
       <div class="slate-socket-heading"><h3>옵션 소켓</h3>${control?button('목록으로','slate-cancel','aria-label="옵션 선택 취소"'):''}<span>${controls.filter(c=>c.value).length} / ${controls.length}</span></div>
       <div class="slate-sockets">${controls.map(c=>{
         const available=c.value?optionsFor(c.type):[],option=available.find(o=>o.id===c.value);
         const source=option?.source&&available.some(o=>o.id!==option.id&&o.detail===option.detail&&o.name===option.name);
         const effect=esc(option?.detail||(c.value?'이전 옵션 · 확인 필요':'옵션 선택'));
-        return `<div>${row.nether?selectControl(`소켓 ${c.index+1} 색상`,'nether-quality',c.quality,netherQualityOptions,`data-key="${esc(selected.instanceId)}" data-slot="${c.index}"`):''}${button(`<small>${c.index+1}. ${esc(c.type.startsWith('regular:')?'재능':labels[c.type]??'명왕 재능')}</small><span>${effect}</span>${source?`<small>${esc(option.source)}</small>`:''}`,'slate-socket',`data-id="${esc(selected.instanceId)}" data-slot="${esc(c.slot)}" data-role="slate-socket-${esc(c.slot)}" class="slate-socket" aria-expanded="${control?.slot===c.slot}" aria-label="옵션 ${c.index+1} 선택"`)}${c.value?button('해제','slate-option',`data-key="${esc(c.key)}" data-id="" data-slot="${esc(c.slot)}" class="slate-clear-option" aria-label="옵션 ${c.index+1} 해제"`):''}</div>`;
+        return `<div>${row.nether&&!selected.nether?.engraving?selectControl(`소켓 ${c.index+1} 색상`,'nether-quality',c.quality,netherQualityOptions,`data-key="${esc(selected.instanceId)}" data-slot="${c.index}"`):''}${button(`<small>${c.index+1}. ${esc(c.slot.startsWith('base_')?'기본 재능':c.cell?'장착 재능 · '+(netherQualityOptions.find(q=>q.id===c.quality)?.name??'색상 미확인'):c.type.startsWith('regular:')?'재능':labels[c.type]??'명왕 재능')}</small><span>${effect}</span>${source?`<small>${esc(option.source)}</small>`:''}`,'slate-socket',`data-id="${esc(selected.instanceId)}" data-slot="${esc(c.slot)}" data-role="slate-socket-${esc(c.slot)}" class="slate-socket" aria-expanded="${control?.slot===c.slot}" aria-label="옵션 ${c.index+1} 선택"`)}${c.value?button('해제','slate-option',`data-key="${esc(c.key)}" data-id="" data-slot="${esc(c.slot)}" class="slate-clear-option" aria-label="옵션 ${c.index+1} 해제"`):''}</div>`;
       }).join('')}</div>
       ${!row?'<p>이전 석판의 종류를 확인할 수 없습니다. 배치와 저장된 옵션은 유지합니다.</p>':''}
       ${control?`<section class="slate-option-picker" aria-label="석판 옵션 선택"><header><input type="search" data-slate-search data-role="slate-option-search" value="${esc(ui.query)}" placeholder="이름·효과·출처 검색" aria-label="석판 옵션 검색" /></header>${renderSlateOptions(choices,control,ui.query)}</section>`:''}

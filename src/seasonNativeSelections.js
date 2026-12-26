@@ -315,8 +315,18 @@ export function editNativeSeasonSelection(target, edit) {
     const slot=target.pact?.slots?.[index];
     const spirit=selectedSeasonSpirit(slot?.spirit?.spiritId);
     if (!spirit || spirit.drop) throw new Error('전투 정령의 활성 노드를 선택하세요.');
+    if(edit.key==='recorded'&&edit.fatePoint===true)slot.fatePoint=true;
     const keys=pactAllocationKeys(slot);
-    if(edit.key==='sequence'){
+    if(edit.key==='recorded'){
+      if(!Array.isArray(edit.value)||edit.value.some(k=>!keys.includes(k)))throw new Error('정령 계약 경로를 확인하세요.');
+      slot.inactiveNodes=keys.filter(k=>!edit.value.includes(k));
+      delete slot.loginPoints;
+    }else if(edit.key==='provenance'){
+      const {earlier,prerequisites}=edit.value??{};
+      if([earlier,prerequisites].some(a=>!Array.isArray(a)||a.some(k=>!keys.includes(k)||!pactNodeActive(slot,k))))
+        throw new Error('가져온 정령 계약 칸을 확인하세요.');
+      slot.loginPoints={earlier:[...earlier],prerequisites:[...prerequisites]};
+    }else if(edit.key==='sequence'){
       const available=keys.filter(key=>!pactNodeActive(slot,key));
       if(!Number.isInteger(edit.value)||edit.value<1||edit.value>available.length)throw new Error('이 정령에 투자할 포인트 수를 확인하세요.');
       slot.inactiveNodes=available.slice(edit.value);
@@ -324,7 +334,11 @@ export function editNativeSeasonSelection(target, edit) {
       if(![0,1].includes(edit.value)||edit.key!=='all' && !keys.includes(edit.key))throw new Error('정령의 노드를 확인하세요.');
       slot.inactiveNodes=keys.filter(k=>edit.key==='all'||edit.key===k ? !edit.value : !pactNodeActive(slot,k));
     }
-    if(!slot.inactiveNodes.length)delete slot.inactiveNodes;
+    if(!slot.inactiveNodes?.length)delete slot.inactiveNodes;
+    if(slot.loginPoints&&edit.key!=='provenance'){
+      for(const name of ['earlier','prerequisites'])slot.loginPoints[name]=slot.loginPoints[name].filter(k=>pactNodeActive(slot,k)&&edit.key!=='all'&&k!==edit.key);
+      if(!slot.loginPoints.earlier.length&&!slot.loginPoints.prerequisites.length)delete slot.loginPoints;
+    }
     capture(target,'pact');
   } else if (edit.kind === 'destiny-selection') {
     if(!Number.isInteger(index)||index<0||index>2)throw new Error('정령 칸을 확인하세요.');
@@ -353,6 +367,8 @@ export function editNativeSeasonSelection(target, edit) {
       const slot = target.pact.slots[index];
       if (!selectedSeasonSpirit(slot?.spirit?.spiritId)?.levels.includes(edit.value)) throw new Error("정령 레벨을 확인하세요.");
       slot.spirit.level = edit.value;
+      if(edit.earlierLogin===true)slot.spirit.earlierLogin=true;
+      else delete slot.spirit.earlierLogin;
     }
     capture(target, "pact");
   } else return false;

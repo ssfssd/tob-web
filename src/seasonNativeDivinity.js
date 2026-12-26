@@ -175,13 +175,15 @@ export function editNativeDivinity(target, edit) {
       if(other&&(!isSeasonNether(other.slateId)||other.instanceId!==edit.replaceId))throw Error('명왕의 신격은 하나만 배치할 수 있습니다.');
       if(edit.replaceId!=null&&other?.instanceId!==edit.replaceId)throw Error('교체할 명왕의 신격을 다시 선택하세요.');
       if(other)board=unplaceSlate(board,other.instanceId);
-      const layout=netherLayouts(slate.slateId).find(l=>l.id===edit.value);
+      const layout=netherLayouts(slate.slateId,slate.nether?.engraving?slate.nether.layout:undefined).find(l=>l.id===edit.value);
       if(!layout)throw new Error('현재 자료에 있는 명왕 배치를 선택하세요.');
       if(layout.cells.length!==slate.shape.length&&Object.keys(slate.slotSelectionsByKey??{}).length)throw new Error('소켓 수를 바꾸려면 장착된 명왕 옵션을 먼저 해제하세요.');
-      const replacement=createSlateInstance({...slate,shape:layout.shape,nether:{...slate.nether,layout:layout.id,qualities:layout.cells.map((_,i)=>slate.nether.qualities[i]??'blue')}});
+      const qualities=slate.nether.engraving?slate.nether.qualities:layout.cells.map((_,i)=>slate.nether.qualities[i]??'blue');
+      const replacement=createSlateInstance({...slate,shape:layout.shape,nether:{...slate.nether,layout:layout.id,qualities}});
       const candidate={...board,slateInventory:board.slateInventory.map(s=>s.instanceId===slate.instanceId?replacement:s)};
       board=placeNativeSlate(candidate,replacement,layout.anchor);
     } else if(edit.kind==='nether-quality') {
+      if(slate.nether?.engraving)throw new Error('가져온 명왕 소켓의 색상은 게임 기록을 따릅니다.');
       const slot=edit.slotIndex??edit.slot;
       if(!isSeasonNether(slate.slateId)||!netherQualityOptions.some(q=>q.id===edit.value)||!Number.isInteger(slot)||!slate.nether.qualities[slot])throw new Error('명왕 소켓 색상을 확인하세요.');
       const chosen=slate.slotSelectionsByKey?.[`slot_${slot+1}`]?.valueId;
