@@ -33,7 +33,7 @@ export function getSeasonSelectionOptions(category, index) {
   if (cache.has(key)) return cache.get(key);
   const items = category === "gear" ? getGearItemsForFilter(getGearFilterForSlot(GEAR_SLOT_KEYS[index]))
     : category === "skills" ? CATALOG.skills.filter((item) => item.type === (index < 5 ? "active" : "passive") || index < 5 && (item.type === "Modularization Skill" || SS14_CARDS_EN.records[item.id]?.tags?.includes('Focus'))) : [];
-  const additional = [...SS14_LOG_COMPLETION.identities, ...SS14_CURRENT_IDENTITIES].filter(item => item.categoryId === category
+  const additional = [...SS14_LOG_COMPLETION.identities, ...SS14_CURRENT_IDENTITIES].filter(item => item.categoryId === category && (!item.grantedBy || index===0)
     && (category === "gear" ? item.slots?.includes(index) : SS14_CARDS_EN.records[item.id]?.tags?.includes('Focus') || (item.type === "passive" ? index >= 5 : index < 5)));
   const options = [...items, ...additional].filter((item) => getSeasonSelectionRecord(category, item.id)).map((item) => {
     const ko = SS14_CARDS.records[item.id];
@@ -59,7 +59,7 @@ export function getSeasonPickerOptions(category, index, current) {
     if (card.detail === original.detail && card.tags?.join("|") === original.tags?.join("|"))
       aliases.set(option.id, bound.id);
   }
-  return options.filter(o => o.id === current || (!aliases.has(o.id) && aliases.get(current) !== o.id));
+  return options.filter(o => o.id === current || (!SS14_CARDS.records[o.id].grantedBy && !aliases.has(o.id) && aliases.get(current) !== o.id));
 }
 
 // These are explicit edits to a separate target document. Never mutate source,
@@ -84,6 +84,9 @@ export function applySeasonSelections(target, selections, levels, isolated = fal
     const index = Number(key);
     target.selections ??= {};
     target.selections.gear ??= [];
+    // A login may contain just one later slot. JSON turns sparse holes into
+    // nulls, so use the same explicit empty slots before and after saving.
+    while(index<10&&target.selections.gear.length<index)target.selections.gear.push(null);
     target.selections.gear[index] = itemId;
     target.selectionProjection ??= {};
     target.selectionProjection.gear = [...target.selections.gear];
@@ -96,6 +99,7 @@ export function applySeasonSelections(target, selections, levels, isolated = fal
     const index = Number(key);
     target.selections ??= {};
     target.selections.skills ??= [];
+    while(index<9&&target.selections.skills.length<index)target.selections.skills.push(null);
     target.selections.skills[index] = itemId;
     target.selectionProjection ??= {};
     target.selectionProjection.skills = [...target.selections.skills];

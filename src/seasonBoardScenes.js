@@ -209,7 +209,7 @@ export function renderPactRosterSelection(s,{button,esc,icon}) {
   const effects=candidate?.korean.parsed.levelAffixes.find(r=>r.level===level)?.affixes;
   const inner=candidate ? spiritPickerEntry(candidate).effects : [];
   const levelPicker=s.overlay?.type==='board'&&candidate?.levels.length>1
-    ?`<label>정령 레벨<select data-pact-roster-level data-role="pact-roster-level">${candidate.levels.map(n=>`<option value="${n}"${n===level?' selected':''}>${n}레벨</option>`).join('')}</select></label>`:'';
+    ?`<label>정령 레벨<select data-pact-roster-level data-role="pact-roster-level">${level===null?'<option value="" selected disabled>레벨 미확인</option>':''}${candidate.levels.map(n=>`<option value="${n}"${n===level?' selected':''}>${n}레벨</option>`).join('')}</select></label>`:'';
   const previous=s.overlay?.rosterBase?.targetBuild.pact?.slots?.[i];
   const previousId=previous?.spirit?.spiritId;
   const replacementLoss=candidate&&previousId&&previousId!==candidate.id&&!candidate.aliases.includes(previousId)
@@ -278,7 +278,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     const combat=[0,1,2].map(j=>{
       const opt=option(j);
       const detail=opt?`<small>${summary(j)}</small>`:'';
-      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?' · Lv.'+esc(slots[j].spirit.level):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
+      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?slots[j].spirit.level==null?' · 레벨 미확인':' · Lv.'+esc(slots[j].spirit.level):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
         opt?'pact-inspect':'pact-roster',`data-index="${j}" aria-haspopup="dialog"`);
     }).join('');
     const drops=[0,1,2].map(j=>{
@@ -309,7 +309,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     const slider=Number.isFinite(c.value)&&c.min<c.max?`<input type="range" ${attributes} data-role="${esc(id)}-slider" step="${10**-precision}" aria-label="${esc(label)} 조절" />`:'';
     return `<div class="pact-roll" data-destiny-roll-pair><label>${esc(label)}<small>${c.min}~${c.max}${c.value===''?' · 입력 필요':''}</small><input type="number" id="${esc(id)}" data-role="${esc(id)}" ${attributes} step="any" aria-label="${esc(label)}" /></label>${slider}</div>`;
   }).join('');
-  const levelText=o?.korean.parsed.levelAffixes.find(l=>l.level===slot.spirit.level)?.affixes.join('\n');
+  const levelText=o?.korean.parsed.levelAffixes.find(l=>l.level===slot.spirit.level)?.affixes.join('\n')??'로그에 승급 단계가 없습니다. 정령 레벨을 선택하세요.';
   function destinyPicker(key,selected,options,enabled=true){
     const label=options.find(option=>option.id===selected)?.name??(selected?'이전 숙명':'숙명 선택');
     const remove=selected?button('숙명 제거','pact-select-destiny',`data-index="${i}" data-key="${esc(key)}" data-id=""`):'';
@@ -353,7 +353,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     `${o?occupiedActions?.(i,renderPactReplacementLoss(slot,i,esc,'함께 해제'))
       ??button('정령 교체','pact-roster',`data-index="${i}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
     ${o?select('정령 레벨','scene-level','spirit-level',slot.spirit.level,o.levels.map(n=>({id:n,name:n+'레벨'})),`data-slot="${i}"`):''}
-    ${o?`<h4>현재 레벨 효과</h4><p>${esc(o.korean.parsed.levelAffixes.find(l=>l.level===slot.spirit.level)?.affixes.join('\n'))}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;
+    ${o?`<h4>현재 레벨 효과</h4><p>${esc(levelText)}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;
   const remaining=pactAllocationKeys(slot).filter(key=>!pactNodeActive(slot,key));
   const sequence=remaining.length ? `<label>투자할 포인트 <input id="pact-spend-count" type="number" min="1" max="${remaining.length}" step="1" value="1"></label>${button('이 정령에 순서대로 배분','pact-spend',`data-index="${i}"`)}` : '';
   const inspector=`<section class="board-inspector" aria-label="정령 설정" data-role="pact-inspector" tabindex="-1"><header>${slot?.spirit?icon(slot.spirit.spiritId):''}<h3>정령 ${i+1}${o?' · '+esc(o.name):''}</h3></header>${o?`<small class="pact-allocation-summary">${summary(i)}</small>`:''}${settings}</section>`;
@@ -363,7 +363,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     ${s.pactInspectorSeparated?'':inspector}
     ${o?`<div class="pact-board-actions"><details data-role="pact-overview"><summary>장착 현황</summary>${[0,1,2].map(j=>{
       const spirit=option(j);if(!spirit)return '';
-      return `<p>${esc(spirit.name)} · ${esc(slots[j].spirit.level)}레벨 · ${summary(j)}</p>`;
+      return `<p>${esc(spirit.name)} · ${slots[j].spirit.level==null?'레벨 미확인':esc(slots[j].spirit.level)+'레벨'} · ${summary(j)}</p>`;
     }).join('')}</details>${o.drop?'':`<details data-role="pact-bulk-allocation"><summary>일괄 배분</summary>${sequence+turn('전체 활성','all',1)+turn('포인트 초기화','all',0)}</details>`}
     ${ringList?`<details data-role="pact-ring-selector"><summary>${o.drop?'드롭 효과 목록':'숙명 슬롯 목록'}</summary><div class="pact-ring-list" role="group" aria-label="${o.drop?'드롭 효과':'링과 장착 숙명'}">${ringList}${button('외환 효과 · '+esc(o.korean.parsed.mainAffix.name),'pact-inspect',`data-index="${i}" data-key="outer" aria-pressed="${!!outer}"`)}</div></details>`:''}</div>`:''}</div>`;
 }

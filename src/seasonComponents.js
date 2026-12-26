@@ -500,8 +500,9 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
     const entry = en?.parsed.levelAffixes.find((row) => row.level === level);
     const koEntry = ko?.parsed.levelAffixes.find((row) => row.level === level);
     const inactiveOuter = entry && !pactNodeActive(slot, 'outer') ? '외환 포인트 회수' : '';
-    add("pact", `pact.slots.${index}.spirit`, item, en, `level:${level}`, entry?.affixes.join("\n"), { detail: koEntry?.affixes.join("\n") }, 1, '', null, null, inactiveOuter);
-    if (!entry || en?.parsed.duplicateDataLevels.length) continue;
+    add("pact", `pact.slots.${index}.spirit`, item, en, `level:${level}`, entry?.affixes.join("\n"), { detail: koEntry?.affixes.join("\n") }, 1,
+      level===null?'로그에 정령 승급 단계가 없습니다. 실제 정령 레벨을 선택하세요.':'', null, null, inactiveOuter);
+    if ((!entry&&level!==null) || en?.parsed.duplicateDataLevels.length) continue;
     const addDestiny = (destiny, inactiveRing = '') => {
         const reason = inactiveRing && destiny.destinyRollControls.length ? '' : destiny.reason;
         add("pact", destiny.path, destiny.item, destiny.page, destiny.record, destiny.text, destiny.koText, 1, reason, null, null, inactiveRing || destiny.activation?.inactiveReason);
@@ -518,6 +519,7 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
         addDestiny(seasonDestinyRow(build, index, ring), inactiveRing);
         continue;
       }
+      if(!entry)continue;
       const translated = ko?.parsed.rings.find((row) => row.slotId === ring.slotId && row.dataId === ring.dataId);
       const explicitlyEmpty=ring.name==='Empty Talent Node (Medium)'&&ring.effect===''&&ring.dataId===200
         &&ring.contentFieldCount===3&&/^midRing[1-3]$/u.test(ring.slotId)&&ring.dataLevel===6+Number(ring.slotId.at(-1));
@@ -525,6 +527,7 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
         ring.effect, { name: translated?.name, detail: translated?.effect },1,'',null,null,
         inactiveRing || (explicitlyEmpty?'원문에서 효과 없는 공백 포인트로 확인됨':undefined));
     }
+    if(!entry)continue;
     // The SS14 promotion table includes the outer-ring base effect (and its
     // higher-level replacement). It is one effect, not a second additive copy.
     const mainInLevelTable = en?.parsed.levelAffixes.some(r => r.affixes.includes(en.parsed.mainAffix?.effect));

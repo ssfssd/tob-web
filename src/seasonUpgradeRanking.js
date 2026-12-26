@@ -1,4 +1,5 @@
 import {normalizeBuild} from './engine.js';
+import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {getSeasonPickerOptions, getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS, isTwoHandedWeapon} from './seasonSelections.js';
 import {seasonTalentNodes, selectedSeasonSpirit} from './seasonNativeSelections.js';
 import {nativeElixirOptions} from './seasonNativeExtensions.js';
@@ -77,7 +78,7 @@ function optionCandidates(document,report,group,slot,skill,rangeBounds=false){
   }
   for(const [rowIndex,row] of [...build.skills.active,...build.skills.passive].entries()){
     const label=report.components.find(c=>c.category==='skills'&&c.id===row.skillId)?.name??'스킬 '+(rowIndex+1);
-    if(row.skillId && row.level<100)change(label+' · '+(rowIndex+1)+'번 칸 레벨',{kind:'skill-level',rowIndex},row.level,row.level+1);
+    if(row.skillId && row.skillId!==GRANTED_FLAME && row.level<100)change(label+' · '+(rowIndex+1)+'번 칸 레벨',{kind:'skill-level',rowIndex},row.level,row.level+1);
     for(const [supportIndex,support] of (row.supports??[]).entries())if(support?.supportId && support.level<100)
       change('스킬 '+(rowIndex+1)+' · 보조 '+(supportIndex+1)+' 레벨',{kind:'support-level',rowIndex,supportIndex},support.level,support.level+1);
   }
@@ -90,7 +91,7 @@ function optionCandidates(document,report,group,slot,skill,rangeBounds=false){
   }
   for(const [slotIndex,slot] of (build.pact.slots??[]).entries()){
     const spirit=slot?.spirit;
-    if(spirit && selectedSeasonSpirit(spirit.spiritId)?.levels.includes(spirit.level+1))
+    if(Number.isInteger(spirit?.level) && selectedSeasonSpirit(spirit.spiritId)?.levels.includes(spirit.level+1))
       change('정령 '+(slotIndex+1)+' 레벨',{kind:'spirit-level',slotIndex},spirit.level,spirit.level+1);
   }
   for(const [slotIndex,m] of (document.targetBuild.hero?.memories??[]).entries()){

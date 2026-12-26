@@ -9,6 +9,7 @@ import { SS14_LOG_GEAR } from "./data/ss14LogGear.generated.js";
 import { SS14_COMPONENTS } from "./data/ss14Components.generated.js";
 import { SS14_SPIRIT_NAMES } from "./data/ss14SpiritNames.generated.js";
 import { seasonGearMetadata } from './seasonGearSlots.js';
+import { ss14GearIcons } from './data/ss14GearIcons.generated.js';
 
 // Correct source-index compatibility in memory, without migrating saved builds.
 for(const identity of SS14_CURRENT_DATABASE.identities.filter(i=>i.categoryId==='gear')) {
@@ -28,6 +29,28 @@ for (const [id, locales] of Object.entries(SS14_CURRENT_DATABASE.records)) {
   const ko = category === "supports" ? SS14_SUPPORTS : SS14_CARDS;
   if (!verified(en.records[id]) || locales.en.supersedesHash === en.records[id]?.sourcePageSha256) en.records[id] = locales.en;
   if (locales.ko && (!verified(ko.records[id]) || locales.ko.supersedesHash === ko.records[id]?.sourcePageSha256)) ko.records[id] = locales.ko;
+}
+// This is a link to the granting amulet, not a separately collected skill.
+// The SS14 item verifies the name and level only. Its receipt and icon stay
+// attached so no damage, tags or standalone skill source can be inferred.
+export const IMMOLATING_AMULET='gear-ss14-current-immolating-world';
+export const GRANTED_FLAME='skills-ss14-granted-true-flame-immolation';
+function grantLink(card,pattern) {
+  const match=card?.detail?.match(pattern);
+  if(!match || card.season!=='SS14'||!card.sourceSeasonEvidence?.verificationComplete||
+    card.sourceSeasonEvidence.actualSeason!==14||card.sourceRecordKey!=='Immolating_World')return;
+  const {flavorReceipt,...source}=card;
+  return {...source,itemId:GRANTED_FLAME,category:'skills',name:match[1],detail:match[0],tags:[],
+    grantedBy:IMMOLATING_AMULET,calculationReady:false,sourceDataIds:[]};
+}
+const grantedEn=grantLink(SS14_GEAR_EN.records[IMMOLATING_AMULET],/^Replaces the Main Skill with Lv\. 20 (True Flame Immolation)$/mu);
+const grantedKo=grantLink(SS14_CARDS.records[IMMOLATING_AMULET],/^메인 스킬을 20레벨 (화염의 정수) 로 바꾼다\.$/mu);
+if(grantedEn&&grantedKo?.koreanTextVerified) {
+  SS14_CARDS_EN.records[GRANTED_FLAME]=grantedEn;
+  SS14_CARDS.records[GRANTED_FLAME]=grantedKo;
+  SS14_CURRENT_DATABASE.identities.push({id:GRANTED_FLAME,categoryId:'skills',type:'active',
+    name:grantedKo.name,tags:[],grantedBy:IMMOLATING_AMULET,localIconPath:ss14GearIcons[IMMOLATING_AMULET],
+    tlidbText:{en:grantedEn,ko:grantedKo}});
 }
 for (const data of [SS14_CARDS, SS14_CARDS_EN, SS14_GEAR_EN, SS14_SUPPORTS, SS14_SUPPORTS_EN]) {
   data.requested = Object.keys(data.records).length;

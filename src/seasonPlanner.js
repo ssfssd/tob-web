@@ -53,6 +53,7 @@ import { lookupReference, readReferenceLibrary } from './seasonReferenceLibrary.
 import { validGameNumber } from './seasonFarming.js';
 import { prepareReferenceCharacter } from './seasonReferenceCharacter.js';
 import { prepareIngameBuildImport } from './seasonIngameBuildImport.js';
+import {readLoginBuild} from './seasonLoginImport.js';
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { filterSpiritPicker, SPIRIT_PICKER_GROUPS } from './seasonSpiritPicker.js';
 import { newSeasonTalentAllocationIssue } from './seasonAllocation.js';
@@ -672,8 +673,32 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           if(state.section==='divinity'&&boardCell(event.target)&&!boardCell(event.relatedTarget))showSlateFootprint(root,null);
         });
       }
-      root.ondragover = event => { if (state.slateDrag && boardCell(event.target)) {event.preventDefault();hover(event);} };
-      root.ondrop = event => api.slateDrop(event);
+      const fileDrag=event=>Array.from(event.dataTransfer?.types??[]).includes('Files');
+      const dropAllowed=()=>!state.overlay||state.overlay.type==='files'&&!state.overlay.pendingImport;
+      const highlight=on=>root.querySelector?.('[data-role="ss14-main-editor"]')?.classList.toggle('login-drag',on);
+      root.ondragleave=event=>{
+        if(!root.contains(event.relatedTarget))highlight(false);
+      };
+      root.ondragover = event => {
+        if(fileDrag(event)){
+          event.preventDefault();
+          event.dataTransfer.dropEffect=dropAllowed()?'copy':'none';
+          highlight(dropAllowed());
+        }else if(state.slateDrag && boardCell(event.target)){event.preventDefault();hover(event);}
+      };
+      root.ondrop = event => {
+        if(!fileDrag(event))return api.slateDrop(event);
+        event.preventDefault();
+        highlight(false);
+        if(!dropAllowed())return;
+        const files=event.dataTransfer.files;
+        if(files.length!==1||!/\.(?:log|json)$/iu.test(files[0].name)){
+          state.error='게임 로그(.log) 또는 빌드 JSON 파일 하나를 놓으세요.';
+          api.render();return;
+        }
+        state.overlay??={type:'files'};
+        return api.readBuildFile(files[0]);
+      };
       root.ondragend = () => { state.slateDrag=null;showSlateFootprint(root,null); };
       const previousFocus=globalThis.document.activeElement;
       const modalFocus=previousFocus?.closest?.('[role="dialog"]') ? previousFocus : null;
@@ -1262,13 +1287,39 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.focusField=edit?{edit,key}:null;
       state.focusRole=role;
     },
+    async readLoginFile(file) {
+      if(!file||state.overlay&&state.overlay.type!=='files')return;
+      const panel=state.overlay??={type:'files'};
+      if(panel.pendingImport)return;
+      const request=panel.fileRequest=(panel.fileRequest??0)+1;
+      const current=()=>state.overlay===panel&&request===panel.fileRequest;
+      panel.readingLogin=true;
+      state.error='';
+      try{
+        const incoming=readLoginBuild(file,state.document,current);
+        api.render();
+        const result=await incoming;
+        if(!current()||!result)return;
+        const {document:next,counts,warnings}=result;
+        api.stageImportedCopy(next,false,{counts,warnings});
+      }catch(error){
+        if(!current())return;
+        state.error=error instanceof Error&&/^[가-힣]|^SS14|^128MB/u.test(error.message)
+          ?error.message:'게임 로그를 읽지 못했습니다. 게임 접속을 마친 뒤 파일을 다시 선택하세요.';
+      }finally{
+        if(current())delete panel.readingLogin;
+      }
+      api.render();
+    },
     async readBuildFile(file) {
       const panel = state.overlay;
       if (!file || panel?.type !== 'files') return;
+      if(/\.log$/iu.test(file.name))return api.readLoginFile(file);
+      delete panel.readingLogin;
       const request = panel.fileRequest = (panel.fileRequest ?? 0) + 1;
       try {
         if (file.size > 8_000_000) throw new Error('빌드 JSON 파일 크기를 확인하세요.');
-        const text = await file.text();
+        const text = (await file.text()).replace(/^\uFEFF/u,'');
         if (panel !== state.overlay || request !== panel.fileRequest) return;
         let candidate;
         try { candidate=JSON.parse(text); } catch { /* The regular importer reports JSON errors. */ }
@@ -1284,7 +1335,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const name=containsHanScript(result.build.name)?'91TOB 빌드':result.build.name;
           copy.targetBuild.name=name.slice(0,147)+' · SS14 이전 검토';
           api.stageImportedCopy(copy,true);
-        } else api.importCopy(text);
+        } else api.importCopy(text,candidate);
       } catch(error) {
         if (panel !== state.overlay || request !== panel.fileRequest) return;
         state.error=error.message;
@@ -1413,19 +1464,25 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if (state.overlay===panel) api.render();
       }
     },
-    importCopy(text) {
+    importCopy(text,candidate) {
+      const panel=state.overlay;
+      if(panel?.type==='files'){
+        text=text.replace(/^\uFEFF/u,'');
+        if(text.length>8_000_000)throw Error('빌드 JSON 파일 크기를 확인하세요.');
+              }
       api.stageImportedCopy(importSeasonWorkspace(text));
     },
-    stageImportedCopy(next,external=false) {
+        stageImportedCopy(next,external=false,login=null) {
       exportSeasonWorkspace(next);
       const board=state.overlay?.type==='files'&&state.overlay.boardDraft;
       if(board&&JSON.stringify(board.document.targetBuild)!==JSON.stringify(state.document.targetBuild)) {
         state.overlay.pendingImport=next;
         state.overlay.pendingExternal=external;
+        state.overlay.pendingLogin=login;
         state.error='';
         return;
       }
-      api.openImportedCopy(next,external);
+      api.openImportedCopy(next,external,login);
     },
     finishBoardImport(apply) {
       const panel=state.overlay;
@@ -1433,9 +1490,17 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const next=panel.pendingImport;
       state.overlay=panel.boardDraft;
       if(apply)api.applyBoard();
-      api.openImportedCopy(next,panel.pendingExternal);
+      api.openImportedCopy(next,panel.pendingExternal,panel.pendingLogin);
     },
-    openImportedCopy(next,external=false) {
+    openImportedCopy(next,external=false,login=null) {
+      if(login){
+        openIncomingCopy(next,'마지막 로그인 시점의 빌드를 새 사본으로 열었습니다.');
+        state.section='overview';
+        state.fromOverview=false;
+        state.loginReport={id:next.id,...login};
+        state.focusRole='login-result';
+        return;
+      }
       openIncomingCopy(next,external?'91TOB 파일을 SS14 이전 검토 사본으로 열었습니다.':next.targetBuild.name+' 빌드를 새 사본으로 가져왔습니다.');
     },
     async readLog(file) {
@@ -1462,7 +1527,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
-      const inputKey=event.target.dataset?.candidateDps;
+            const inputKey=event.target.dataset?.candidateDps;
       if(inputKey){
         const field=event.target,draft=state.picker?.dpsCandidate;
         if(!draft||field.dataset.id!==draft.id||state.picker.candidate!==draft.id||!draft.fields.some(f=>f.key===inputKey))return;
@@ -1930,6 +1995,12 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         form[key]=input.value;
         if(key==='slug'||key==='rarity')Object.assign(form,prismForm(form).draft);
         api.render();return;
+      }
+      if(input.hasAttribute?.('data-login-file')){
+        const file=input.files?.[0];
+        input.value='';
+        if(file)void api.readLoginFile(file);
+        return;
       }
       if (input.hasAttribute?.('data-reference-file')) {
         const files=Array.from(input.files??[]);
@@ -3576,7 +3647,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           if (region) {state.overlay.region=region;state.overlay.error='';}
           else state.overlay.error='영역의 너비와 높이는 각각 2% 이상이어야 합니다.';
           state.focusRole='screenshot-apply-region';
-        } else if (action === "import") {
+                } else if (action === "import") {
+          if(state.overlay?.type==='files')state.overlay.fileRequest=(state.overlay.fileRequest??0)+1;
           api.importCopy(globalThis.document.getElementById("native-import").value);
         } else if (action === "advisor-apply-game-critical") api.edit({ kind: "game-critical-input", key: d.row });
         else if (action === "advisor-select-thea-board") api.edit({ kind: "thea-board", value: globalThis.document.getElementById("season-thea-board").value });

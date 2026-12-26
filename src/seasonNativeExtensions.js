@@ -65,6 +65,9 @@ function host(target, index, id) {
   inputs.skills ??= {};
   if (id) inputs.skills[index] = { itemId: id, sourcePageSha256: SS14_CARDS_EN.records[id].sourcePageSha256 };
   else delete inputs.skills[index];
+  // A log can start with an elixir or a module when the main skill is absent.
+  // Avoid sparse levels that cannot be saved or edited a second time.
+  target.skillLevels = Array.from({ length: 9 }, (_, row) => target.skillLevels[row] ?? 0);
   target.skillLevels[index] = id ? 20 : 0;
   target.skills.active[index] = { ...target.skills.active[index], skillId: id, level: id ? 20 : 0, supports: [], unlockedSupportCount: 0 };
   rebindSeasonSkillInputs(inputs, index, id);

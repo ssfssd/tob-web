@@ -10,6 +10,7 @@ import { theaCombatPin } from "./seasonTheaCombatInputs.js";
 import { hasRevelation, isThea, revelationBoardOptions, revelationNodeOptions, theaRulePin } from "./seasonTheaRevelation.js";
 import { prepareSeasonMigration, reopenSeasonResearchCopy, isSeasonMigrationSource } from "./seasonMigration.js";
 import { applySeasonSelections, getSeasonSelectionOptions, getSeasonSelectionRecord, isTwoHandedWeapon } from "./seasonSelections.js";
+import { GRANTED_FLAME, IMMOLATING_AMULET } from './seasonCurrentDatabase.js';
 import { parseTlidbGearTooltip } from "./tlidbGearTooltipCalculation.js";
 import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
@@ -40,7 +41,7 @@ import { applySeasonHeroSelection, validSeasonHeroSelection, editSeasonHeroSelec
 import { editNativeSeasonSelection, setSeasonCoreTalent } from "./seasonNativeSelections.js";
 import { editNativeDivinity } from "./seasonNativeDivinity.js";
 import { editNativeExtension, clearNativeExtension, nativeModuleOptions, nativeElixirOptions, nativeModuleForItem } from "./seasonNativeExtensions.js";
-import { validLogReview, editLogReview, LOG_REVIEW_GROUPS } from "./seasonLogReview.js";
+import { validLogReview, editLogReview, LOG_REVIEW_GROUPS, LOGIN_REVIEW_GROUPS } from "./seasonLogReview.js";
 
 export const SEASON_WORKSPACE_STORAGE_KEY = "tob.season-workspaces.v1";
 const MODEL = "tlidb-ss14-editable-v1";
@@ -289,6 +290,8 @@ function validDocument(document) {
   const normalized = normalizeBuild(applySeasonSupportSelections(applySeasonSelections(
     applySeasonConfigurations(document.sourceBuild, target.ss14Inputs.configurations), changes, target.skillLevels,
     target.ss14Inputs.selectionMode === "isolated-v1"), target.ss14Inputs.supportSelections));
+  if(normalized.selections.skills[0]===GRANTED_FLAME&&
+    (normalized.gear.slots[4]?.itemId!==IMMOLATING_AMULET||target.skillLevels[0]!==20))return false;
   if (Object.entries(target.ss14Inputs.offense ?? {}).some(([key, binding]) => binding.itemId !== normalized.selections.skills[Number(key)])) return false;
   if (Object.entries(target.ss14Inputs.dps?.skills ?? {}).some(([key, binding]) => binding.itemId !== normalized.selections.skills[Number(key)])) return false;
   if (target.skillLevels.length !== normalized.skillLevels.length
@@ -405,6 +408,13 @@ export function resetSeasonWorkspace(document) {
 
 export function editSeasonWorkspace(document, edit) {
   if (!validDocument(document)) throw new Error("SS14 편집 문서 형식을 확인할 수 없습니다.");
+  const mainGrant=document.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME;
+  if(mainGrant&&edit.kind==='gear-selection'&&edit.slotIndex===4&&edit.value!==IMMOLATING_AMULET)
+    return editSeasonWorkspace(editSeasonWorkspace(document,{kind:'skill-selection',rowIndex:0,value:''}),edit);
+  if(mainGrant&&edit.kind==='skill-level'&&edit.rowIndex===0&&edit.value!==20)
+    throw Error('이 스킬은 목걸이로 20레벨에 고정됩니다.');
+  if(edit.kind==='skill-selection'&&edit.value===GRANTED_FLAME&&document.targetBuild.gear?.slots?.[4]?.itemId!==IMMOLATING_AMULET)
+    throw Error('스킬을 부여하는 목걸이가 필요합니다.');
   if(edit.kind==='support-selection'&&(edit.supportTier!==undefined||edit.supportRolls!==undefined||edit.supportConditions!==undefined)){
     const {supportTier,supportRolls={},supportConditions={},...selection}=edit;
     if(!object(supportRolls)||!object(supportConditions)||!selection.value)throw Error('보조 옵션과 조건을 확인하세요.');
@@ -499,6 +509,10 @@ export function editSeasonWorkspace(document, edit) {
       for (const key of Object.keys(target.ss14Inputs.componentConditions ?? {}))
         if (key.startsWith(`gear.slots.${edit.slotIndex}.`)) delete target.ss14Inputs.componentConditions[key];
     applyShelf(target,edit.value,edit.slotIndex,{newSlatePage:edit.newSlatePage===true});
+  } else if (edit.kind === "login-gaps") {
+    if(!Array.isArray(edit.value)||edit.value.some(key=>!Object.hasOwn(LOGIN_REVIEW_GROUPS,key)))
+      throw Error('로그 확인 항목을 확인하세요.');
+    target.ss14Inputs.logReview=Object.fromEntries(edit.value.map(key=>[key,null]));
   } else if (edit.kind === "log-review-reset") {
     target.ss14Inputs.logReview = Object.fromEntries(Object.keys(LOG_REVIEW_GROUPS).filter(k => k !== 'divinity' || edit.value !== 1).map(k => [k, null]));
   } else if (edit.kind === "log-review") {

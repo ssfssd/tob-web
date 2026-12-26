@@ -1,0 +1,189 @@
+import {lastLogin} from './seasonLoginFile.js';
+import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
+import {previewLocalGameLog,skillSlot} from './localGameLogImport.js';
+import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './seasonReferenceCharacter.js';
+import {importReferenceTalents} from './seasonIngameTalents.js';
+import {applyLoginMemories} from './seasonLoginMemories.js';
+import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
+import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
+import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
+import {SS14_EXTENSIONS} from './data/ss14Extensions.generated.js';
+import {editSeasonWorkspace as edit,openSharedSeasonBuild,resetSeasonWorkspace,shareableSeasonBuild} from './seasonWorkspace.js';
+
+const list=value=>value&&typeof value==='object'?Object.values(value):[];
+const omitted=(snapshot,...keys)=>snapshot.truncated.some(({path})=>keys.every((k,i)=>path[i]===k));
+
+// Only an explicit layout reference can establish that a skill from the
+// inventory is equipped. Join within this reply and discard instance IDs.
+function supplementSkills(record,root) {
+  if(record.groupCompleteness.skills||!record.skillLayout.length)return;
+  const slots=list(root.skillLayout?.slots).filter(s=>Number.isFinite(s?.key));
+  const items=list(root.skills?.skills).filter(s=>Number.isFinite(s?.BaseId));
+  const occupied=new Set(record.skills.map(s=>s.Index));
+  for(const [i,{slot,observedSkillRef}] of record.skillLayout.entries()){
+    if(occupied.has(slot)||!Number.isInteger(slot)||!skillSlot(slot)||!observedSkillRef?.startsWith('alternate-skill-'))continue;
+    const id=slots[i]?.value?.skillId;
+    if(!(Number.isSafeInteger(id)&&id>0||typeof id==='string'&&id.length>0&&id.length<=128&&id!=='0'))continue;
+    if(slots.filter(s=>s.key===slot||s.value?.skillId===id).length!==1||items.filter(item=>item.Id===id).length!==1)continue;
+    const item=record.alternateSkills.find(row=>row.ref===observedSkillRef);
+    if(!item||!Number.isInteger(item.Level)||!Number.isInteger(item.BaseId))continue;
+    record.skills.push({PageId:-6,Index:slot,BaseId:item.BaseId,Level:item.Level});
+  }
+}
+
+function heroIdentity(root) {
+  const h=root.heroCharacterv3OverView??root.heroCharacterV3OverView;
+  const overview=h&&{
+    heroPurchaseId:h.heroPurchaseId,
+    treeActivatedNodes:list(h.treeActivatedNodes),
+    pointOverView:{activeId:list(h.pointOverView?.activeId)},
+    extraTraitAffixState:h.extraTraitAffixState,
+  };
+  const heroPurchaseId=root.player?.HeroPurchaseId;
+  const identity=heroOf({baseInfo:{heroPurchaseId}},{heroCharacterV3OverView:overview});
+  return {identity,memories:h?.reminiscenceOverView?.reminiscence,extra:h?.defaultReminis};
+}
+
+function careers(root,warn) {
+  return list(root.geniusInfos?.info).map((tree,index)=>{
+    // In login replies the first (god) board has a single-digit career ID.
+    // Every actual node must still match the normalized 2-digit board code.
+    const id=tree?.geniusCareerId;
+    const geniusCareerId=Number.isInteger(id)&&id>=1&&id<=6?id*10:id;
+    const spent=list(tree?.geniusList).filter(n=>n?.point!==undefined);
+    // A prism grants extra effects. The spent points and chosen core are
+    // explicit in the login record even when a modifier isn't supported.
+    if(list(tree?.Modifiers).length||!tree?.prismInfo?.item&&spent.some(n=>n.inPrismArea||list(n.extAffix).length))
+      warn('talents',`재능 보드 ${index+1} · 추가 효과는 별도 확인이 필요합니다.`);
+    const geniusList=spent.map(n=>({geniusId:n.geniusId,point:n.point,disable:n.disable}));
+    return {geniusCareerId,geniusList,bonusGeniusInfo:list(tree?.bonusGeniusInfo)};
+  });
+}
+
+function applyPrism(doc,root,warn) {
+  const equipped=list(root.geniusInfos?.info).map((t,slotIndex)=>({slotIndex,prism:t?.prismInfo}))
+    .filter(e=>e.prism?.item?.BaseId);
+  if(!equipped.length)return doc;
+  const [{slotIndex,prism}]=equipped;
+  const skip=()=>{warn('talents','프리즘의 종류·옵션 또는 장착 위치를 확인할 수 없어 재능만 가져왔습니다.');return doc;};
+  const {item,geniusId}=prism;
+  if(equipped.length!==1||!Number.isSafeInteger(geniusId)||!Number.isSafeInteger(item.BaseId))return skip();
+  const slug=SS14_LOGIN_IDS.prisms[item.BaseId],rarity=item.RareValue===100?'legendary':item.RareValue===3?'rare':null;
+  const {affixes}=itemFields(item);
+  const prefixes=affixes.Prefix??[],bases=affixes.BaseAffix??[];
+  if(!slug||!rarity||bases.length!==1||prefixes.length!==(rarity==='legendary'?3:2)||
+      [...bases,...prefixes].some(a=>a.invalid||!Number.isSafeInteger(a.Id)||a.DynArgs?.length))return skip();
+  const choices=seasonPrismChoices(slug,rarity),base=String(bases[0].Id),draft={slug,rarity,base};
+  for(const {Id} of prefixes){
+    const id=String(Id);
+    const matches=['area','rare','legendary'].flatMap(kind=>{
+      const mapped=rarity==='legendary'&&kind!=='legendary'?prismBaseChoice(id,base,kind):null;
+      const option=choices[kind].find(o=>o.id===id||o.id===mapped);
+      return option?[{kind,value:option.id}]:[];
+    });
+    if(matches.length!==1||Object.hasOwn(draft,matches[0].kind))return skip();
+    const [{kind,value}]=matches;
+    draft[kind]=value;
+    if(kind==='rare'&&value!==id)draft.appliedRareId=id;
+  }
+  try{
+    const key='login-prism';
+    const created=edit(doc,{kind:'prism-create',slotIndex,key,value:draft});
+    const placed=edit(created,{kind:'prism-place',slotIndex,key,value:'talents-'+geniusId});
+    const prismItem=placed.targetBuild.talents.prismInventory.find(p=>p.instanceId===key);
+    const plan=inspectSeasonPrism(placed.targetBuild,prismItem,SS14_EXTENSIONS.pages['en/Ethereal_Prism']);
+    if(!plan.coordinates?.length)return skip();
+    if(!plan.supported||list(item.BaseAttrAffix).length||list(prism.extAffix).length)
+      warn('talents',`재능 보드 ${slotIndex+1} · 프리즘을 배치했습니다. 추가 효과 일부는 계산 미지원입니다.`);
+    return placed;
+  }catch{return skip();}
+}
+
+function contracts(root) {
+  const c=root.ContractInfosV2;
+  const pointDatas=list(c.pointDatas).filter(p=>p?.contractPointId!==undefined).map(p=>({
+    contractPointId:p.contractPointId,isActive:p.isActive??false,
+    tattoInfo:p.tattoInfo?.Id||p.tattoInfo?.BaseId?{...itemFields(p.tattoInfo),equipped:true}:null,
+  }));
+  return {baseInfo:{Level:root.player.Level},featuresInfo:{ContractInfosV2:{
+    ContractDatas:list(c.ContractDatas).map(d=>({areaId:d?.areaId,servantId:d?.servantId})),pointDatas,
+  }},servantInfo:{viewServants:list(root.ServantInfos?.servantData)
+    .filter(s=>Number.isSafeInteger(s?.servantId)).map(s=>({servantId:s.servantId,starLevel:s.starLevel}))}};
+}
+
+// Only selections made through the editor and compact, curated messages may
+// leave this function. No account, instance, source line or raw record persists.
+export async function readLoginBuild(file,current,isCurrent) {
+  const snapshot=await lastLogin(file,isCurrent);
+  if(!snapshot)return null;
+  const {root}=snapshot;
+  if(root.player?.SeasonId!==1601)throw Error('SS14 로그인 기록을 확인할 수 없습니다. SS14 캐릭터에 다시 접속하세요.');
+  const level=root.player.Level;
+  if(!Number.isInteger(level)||level<1||level>100)throw Error('로그인 기록에서 캐릭터 레벨을 확인할 수 없습니다.');
+  const bag=root.bag;
+  if(list(bag?.wearItems).length>128||list(bag?.dressSkillItems).length>128||
+      list(bag?.dressingTalentBlocks).length>48||list(root.skillLayout?.slots).length>128||
+      list(root.skills?.skills).length>2048||list(root.geniusInfos?.info).length>4)
+    throw Error('로그인 기록이 허용된 장착 칸 수를 초과했습니다.');
+  let doc=openSharedSeasonBuild(shareableSeasonBuild(resetSeasonWorkspace(current)));
+  doc=edit(doc,{kind:'hero-level',value:level});
+  const counts={hero:0,traits:0,memories:0,talents:0,pact:0,gear:0,skills:0,slates:0};
+  const gaps=new Set(),warnings=new Set();
+  const warn=(key,text)=>{gaps.add(key);warnings.add(text);};
+  const collect=(key,label,kind,apply)=>{
+    const rows=[];
+    try{doc=apply(doc,rows);}
+    catch{warn(key,label+'의 기록이 일치하지 않아 제외했습니다.');return;}
+    for(const row of rows){
+      if(row.reason)warn(key,row.label+' · '+row.reason);
+      else counts[kind]++;
+    }
+  };
+  let title='SS14',hero;
+  try{
+    hero=heroIdentity(root);
+    const choice=hero.identity.hero;
+    doc=edit(doc,{kind:'hero-selection',value:choice.id});
+    title=choice.name.split('|').at(-1).trim()+' · '+choice.title;
+    counts.hero=1;
+  }catch{warn('hero','히어로 분기를 확인할 수 없습니다.');}
+  if(counts.hero){
+    if(!hero.identity.overview||omitted(snapshot,'heroCharacterv3OverView')||omitted(snapshot,'heroCharacterV3OverView'))
+      warn('hero','히어로 특성과 추억 기록이 일부 생략되었습니다.');
+    collect('hero','히어로 특성','traits',(d,rows)=>applyTraits(d,hero.identity,rows));
+    if(hero.memories===undefined&&level>=45)warn('hero','장착한 추억 기록이 없습니다.');
+    if(hero.extra?.id||hero.extra?.detail?.BaseId)warn('hero','추가 추억의 효과를 확인하세요.');
+    collect('hero','추억','memories',(d,rows)=>applyLoginMemories(d,list(hero.memories),rows));
+  }
+  const boards=careers(root,warn);
+  if(!boards.length||omitted(snapshot,'geniusInfos'))warn('talents',boards.length?'재능 목록이 잘려 기록된 포인트만 반영했습니다.':'재능 보드 기록이 없습니다.');
+  collect('talents','재능','talents',(d,rows)=>importReferenceTalents(d,boards,rows));
+  doc=applyPrism(doc,root,warn);
+  if(root.ContractInfosV2?.ContractDatas===undefined)warn('pact','정령의 장착 기록이 없습니다.');
+  else{
+    if(omitted(snapshot,'ContractInfosV2'))warn('pact','정령의 계약 포인트 일부가 생략되었습니다.');
+    collect('pact','전투 정령','pact',(d,rows)=>applyPetContracts(d,contracts(root),rows,{login:true}));
+  }
+  const record=extractSnapshot(snapshot,{source:'local',sha256:'local-only'});
+  supplementSkills(record,root);
+  const preview=previewLocalGameLog(record);
+  for(const [key,label] of [['gear','장비'],['skills','스킬·보조']]){
+    const selected=preview.rows.filter(row=>(row.category==='gear')===(key==='gear'));
+    if(!record.groupCompleteness[key]||selected.length!==record[key].length)
+      warn(key,label+' 기록이 일부 생략되었거나 장착 위치가 불분명합니다.');
+    collect(key,label,key,(d,rows)=>applyCharacterEquipment(d,selected,rows));
+  }
+  if(doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME)
+    warn('skills','장비가 부여한 메인 스킬을 가져왔습니다. 스킬 자체 대미지 수치는 미확인입니다.');
+  const slates=preview.slates;
+  if(slates?.selected&&!slates.blocked){
+    doc=edit(doc,{kind:'slate-log',value:slates});
+    counts.slates=slates.rows.length;
+  }else if(slates?.reasons.length){
+    for(const reason of slates.reasons.slice(0,5))warn('divinity','신격 석판 배치 제외 · '+reason);
+  }else warn('divinity','신격 석판 · 배치 기록이 없습니다.');
+  if(!Object.values(counts).some(Boolean))throw Error('SS14에서 불러올 수 있는 항목이 없습니다. 기존 빌드는 유지됩니다.');
+  if(gaps.size)doc=edit(doc,{kind:'login-gaps',value:[...gaps]});
+  doc=edit(doc,{kind:'name',value:`${title} · Lv.${level} · 로그인${gaps.size?' (일부 반영)':''}`});
+  return {document:doc,counts,warnings:[...warnings]};
+}

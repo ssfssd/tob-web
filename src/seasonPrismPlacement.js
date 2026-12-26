@@ -48,10 +48,33 @@ export function seasonPrismChoices(slug,rarity) {
     rare:options(m.rareGaugeAffixes),legendary:item&&rarity==="legendary"?options(getPrismLegendaryAffixes(m,slug)):[]};
 }
 const fields={base:"baseAffixModifierId",area:"areaAffixModifierId",rare:"rareRandomAffixModifierId",legendary:"legendaryRandomAffixModifierId"};
+// The login reply uses the enhanced legendary modifier where the editor
+// stores a base choice. Both SS14 texts and the boost must agree exactly.
+export function prismBaseChoice(id,base,kind){
+  const {choices}=prismCatalog();
+  if(!/^12243\d{5}$/u.test(id)||!choices.has(id))return;
+  const original=id.replace(/^122/u,'121');
+  if(!choices.has(original))return;
+  const en=prismPage('en').parsed.modifiers;
+  const line=key=>en.find(r=>r.id===key)?.text;
+  if(kind==='area')return line(id)===line(original)&&choices.get(id).name===choices.get(original).name?original:undefined;
+  const boost=line(base)?.match(/^\+(\d+) % to the effects of Random Affixes on this Prism$/u);
+  if(!boost)return;
+  const before=line(original),after=line(id);
+  const amounts=before.match(/-?\d+(?:\.\d+)?/gu)??[];
+  if(amounts.length!==1)return;
+  const enhanced=Number(amounts[0])*(100+Number(boost[1]))/100;
+  return before.replace(amounts[0],String(enhanced))===after?original:undefined;
+}
 export function describeSeasonPrism(item) {
   const choices=seasonPrismChoices(item.prismItemSlug,item.rarity);
-  const lines=Object.entries(fields).flatMap(([key,field])=>item[field]
-    ?[choices[key].find(option=>option.id===item[field])?.name??'한국어 원문 미제공']:[]);
+  const lines=Object.entries(fields).flatMap(([key,field])=>{
+    if(!item[field])return [];
+    if(key==='rare'&&item.rarity==='legendary'&&item.appliedRareId&&
+        prismBaseChoice(item.appliedRareId,item.baseAffixModifierId,key)===item[field])
+      return [prismCatalog().choices.get(item.appliedRareId).name];
+    return [choices[key].find(option=>option.id===item[field])?.name??'한국어 원문 미제공'];
+  });
   return {name:choices.item?.name??'제노 프리즘',lines};
 }
 export function savedSeasonPrismNode(tree,placement) {
@@ -74,7 +97,9 @@ export function editSeasonPrism(build,edit) {
     }
     const result=addPrismToInventory(m,talents,item);
     if(result.status!=="created") throw Error("프리즘을 보관할 수 없습니다.");
-    talents.prismInventory=[{...result.item,prismItemName:item.name},...(talents.prismInventory??[])];
+    if(draft.appliedRareId&&(draft.rarity!=='legendary'||prismBaseChoice(draft.appliedRareId,draft.base,'rare')!==draft.rare))
+      throw Error('강화된 프리즘 옵션을 확인하세요.');
+    talents.prismInventory=[{...result.item,prismItemName:item.name,...(draft.appliedRareId?{appliedRareId:draft.appliedRareId}:{})},...(talents.prismInventory??[])];
     return;
   }
   if ((talents.boards??[]).some(b=>b?.placedPrism || b?.prismSlots?.some(Boolean) || b?.placedInverseImage || b?.inverseImageSlots?.some(Boolean)))

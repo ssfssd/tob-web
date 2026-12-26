@@ -80,7 +80,7 @@ const icon = id => {
 };
 const button = (text, action, attrs = "") => `<button type="button" data-ss14-action="${action}" ${attrs}>${text}</button>`;
 const field = (label, kind, value, attrs = "") => `<label>${esc(label)}<input type="number" data-season-edit="${kind}" value="${esc(value)}" ${attrs} /></label>`;
-const select = (label, id, kind, value, options, attrs = "", search = false) => `${search ? `<label>이름 검색<input type="search" data-season-filter="${id}" aria-label="${esc(label)} 이름 검색" /></label>` : ""}<label>${esc(label)}<select id="${id}" aria-label="${esc(label)}" data-season-edit="${kind}" ${attrs}>${kind==='spirit-level'||kind==='memory-selection'&&value?'':`<option value="">${kind==='hero-choice'?'미정':'선택 안 함'}</option>`}${value && !options.some(o => String(o.id) === String(value)) ? `<option value="${esc(value)}" selected>이전 선택 보존 · SS14 원문 미확보</option>` : ""}${options.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(value) ? " selected" : ""}${o.searchText?` data-search-text="${esc(o.searchText)}"`:''}>${esc(o.name)}</option>`).join("")}</select></label>`;
+const select = (label, id, kind, value, options, attrs = "", search = false) => `${search ? `<label>이름 검색<input type="search" data-season-filter="${id}" aria-label="${esc(label)} 이름 검색" /></label>` : ""}<label>${esc(label)}<select id="${id}" aria-label="${esc(label)}" data-season-edit="${kind}" ${attrs}>${kind==='spirit-level'&&value==null?'<option selected disabled value="">레벨 미확인</option>':kind==='spirit-level'||kind==='memory-selection'&&value?'':`<option value="">${kind==='hero-choice'?'미정':'선택 안 함'}</option>`}${value && !options.some(o => String(o.id) === String(value)) ? `<option value="${esc(value)}" selected>이전 선택 보존 · SS14 원문 미확보</option>` : ""}${options.map(o => `<option value="${esc(o.id)}"${String(o.id) === String(value) ? " selected" : ""}${o.searchText?` data-search-text="${esc(o.searchText)}"`:''}>${esc(o.name)}</option>`).join("")}</select></label>`;
 const slot = (id, label, type, index) => button(`${icon(id)}<span><small>${esc(label)}</small><strong>${id ? esc(title(id)) : "선택하기"}</strong></span>`, "edit-slot", `data-type="${type}" data-index="${index}" class="native-slot ${id ? "is-filled" : ""}" aria-label="${esc(label)} 편집" title="${esc(label)} · ${id ? esc(title(id)) : "선택하기"}"`);
 
 function traitEmblem(heroId, trait, level) {
@@ -1348,7 +1348,7 @@ function homeBoards(s) {
   const pactRows=Array.from({length:3},(_,i)=>{
     const slot=build.pact?.slots?.[i],o=selectedSeasonSpirit(slot?.spirit?.spiritId,spirits);
     const name=o?.name??(slot?.spirit?'한국어 이름 미제공':'미장착');
-    const spirit=button(`<b>${o?icon(o.id):'＋'}</b><span>${esc(name)}</span>${o?`<small>Lv.${esc(slot.spirit.level)}</small>`:''}`,slot?.spirit?'pact-inspect':'pact-roster',`data-index="${i}" data-role="home-spirit-${i}" aria-label="정령 ${i+1} · ${esc(name)}"`);
+    const spirit=button(`<b>${o?icon(o.id):'＋'}</b><span>${esc(name)}</span>${o?`<small>${slot.spirit.level==null?'레벨 미확인':'Lv.'+esc(slot.spirit.level)}</small>`:''}`,slot?.spirit?'pact-inspect':'pact-roster',`data-index="${i}" data-role="home-spirit-${i}" aria-label="정령 ${i+1} · ${esc(name)}"`);
     const rings=(o?.korean.parsed.rings??[]).map(r=>{
       const installed=slot.rings?.[r.slotId]?.installedDestiny;
       const name=pactRingDisplayName(r,installed);
@@ -1733,7 +1733,7 @@ function overlay(s) {
       ${renderBuildSlotPreview(s,s.overlay.preview,{showOptionsInline:true,action:'교환'})}`;
   }
   else if (type === 'reset-build') content='<p>현재 구성을 비웁니다. 장비·추억은 보관함에 남고 저장된 빌드는 유지됩니다.</p>';
-  else if (type === "files") {
+    else if (type === "files") {
     const board=s.overlay.boardDraft,doc=board?.document??s.document;
     const pending=s.overlay.pendingImport;
     const exportIssue=season91SlateExportIssue(doc.targetBuild);
@@ -1741,10 +1741,24 @@ function overlay(s) {
       ? button('91TOB 파일로 저장','download-91-file','disabled aria-describedby="slate-page-export-note"')
         +`<small id="slate-page-export-note">${esc(exportIssue)} TOB JSON으로 저장하세요.</small>`
       : button(s.overlay.exporting91?'91TOB 확인 중…':'91TOB 파일로 저장','download-91-file',s.overlay.exporting91?'disabled':'');
-    const filePicker=export91+(!board&&!isOfflineEdition()?(RUNTIME_POLICY.mode==='cloud'?'<details><summary>스크린샷 가져오기 안내</summary><p>웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요.</p></details>':button('스크린샷 가져오기','open-screenshot-import')):'')
-      +(!board?button('게임 빌드 불러오기','open-ingame-code'):'')+'<label>빌드 JSON 열기 <small>TOB · 91TOB</small><input type="file" accept=".json,application/json" aria-label="빌드 JSON 열기" data-build-file></label>';
+    let formats='TOB · 91TOB',jsonHint='파일은 이 브라우저에서만 읽습니다.';
+        const filePicker=`<label class="build-json-picker">
+      <strong>빌드 JSON 열기</strong><small>${formats}</small>
+      <span>파일 선택</span><input type="file" accept=".json,application/json" aria-label="빌드 JSON 열기" data-role="build-file" data-build-file>
+      <small>${jsonHint}</small></label>`;
+    const otherImports=board?'':`<div class="file-commands">${button('게임 빌드 불러오기','open-ingame-code')}
+      ${RUNTIME_POLICY.allowGameLogs?button('로그 항목 직접 선택','local-log'):''}
+      ${!isOfflineEdition()&&RUNTIME_POLICY.mode!=='cloud'?button('스크린샷 가져오기','open-screenshot-import'):''}</div>`;
+    const help=board?'':`
+      ${RUNTIME_POLICY.mode==='cloud'?'<details><summary>스크린샷 가져오기 안내</summary><p>웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요.</p></details>':''}`;
     content = pending?`<section aria-label="석판 변경 확인"><h3>미적용 석판 변경</h3><p>${esc(pending.targetBuild.name)} 빌드를 열기 전에 현재 변경을 선택하세요.</p><div class="board-import-actions">${button('석판 변경 보존 후 열기','board-import-apply')}${button('석판 변경 버리고 열기','board-import-discard')}${button('석판 편집으로','close')}</div></section>`
-    : `${board?'':`${button("사본 저장", "copy")}${RUNTIME_POLICY.allowGameLogs ? button("게임 로그 가져오기", "local-log") : `<details><summary>게임 로그 가져오기 안내</summary><p>${esc(LOCAL_LOG_ONLY_MESSAGE)}</p></details>`}`}${button("TOB JSON으로 저장","download-build")}${filePicker}<details><summary>JSON 텍스트로 옮기기</summary><label>TOB SS14 빌드 내보내기<textarea readonly aria-label="TOB SS14 빌드 내보내기">${esc(exportSeasonWorkspace(doc))}</textarea></label><label>TOB SS14 빌드 가져오기<textarea id="native-import" aria-label="TOB SS14 빌드 가져오기"></textarea></label>${button("가져오기", "import")}</details>${board?button('석판 편집으로','close'):'<details><summary>이전 시즌 보관함</summary><button type="button" data-action="open-preserved-build">이전 시즌 빌드 열기</button></details>'}`;
+    : s.overlay.readingLogin?`<section class="login-reading" role="status" aria-live="polite"><strong>마지막 로그인 기록을 읽고 있습니다.</strong><p>게임 로그는 기기 안에서만 처리합니다.</p></section>`
+    : `<div class="build-file-tools">${loginPicker()}${filePicker}${otherImports}
+      <h3>저장 · 내보내기</h3><div class="file-commands">${board?'':button('사본 저장','copy')}${button("TOB JSON으로 저장","download-build")}${export91}</div>
+      <details><summary>JSON 텍스트로 옮기기</summary>
+        <label>TOB SS14 빌드 내보내기<textarea readonly aria-label="TOB SS14 빌드 내보내기">${esc(exportSeasonWorkspace(doc))}</textarea></label>
+        <label>TOB SS14 빌드 가져오기<textarea id="native-import" maxlength="8000000" aria-label="TOB SS14 빌드 가져오기"></textarea></label>${button("가져오기", "import")}
+      </details>${help}${board?button('석판 편집으로','close'):'<details><summary>이전 시즌 보관함</summary><button type="button" data-action="open-preserved-build">이전 시즌 빌드 열기</button></details>'}</div>`;
   }
   else if (type === "share") content = `${s.overlay.savedList?`<p><strong>${esc(s.overlay.sourceName)}</strong> 저장본</p>`:''}<div class="build-share-panel"><label>공유 링크<input type="text" id="share-link" aria-label="공유 링크" readonly value="${esc(s.overlay.link)}" /></label>${button("공유 링크 복사","copy-link",s.overlay.link?"":"disabled")}<p id="share-status" role="status">${esc(s.overlay.message)}</p></div>
     ${s.overlay.savedList?'':`<details data-role="share-code-tools"><summary>빌드 코드로 공유하거나 가져오기</summary><label>내 빌드 코드<textarea id="share-code" readonly spellcheck="false" aria-label="내 빌드 코드">${esc(s.overlay.code)}</textarea></label>${button("코드 복사","copy-code",s.overlay.code?"":"disabled")}<label>받은 빌드 코드<textarea id="share-paste" spellcheck="false" placeholder="TOB14-1.…" aria-label="받은 빌드 코드">${esc(s.overlay.paste)}</textarea></label>${button("새 사본으로 열기","import-code")}</details>`}`;
@@ -1784,7 +1798,8 @@ function overlay(s) {
   const titles = { 'reset-build':'빌드 초기화', shelf:"보관함", share: "빌드 공유", saves: "저장 빌드", files: "빌드 파일", screenshot:'스크린샷 가져오기', "local-log": "게임 로그 가져오기", effects: "효과별 출처", hero: "히어로 선택", traits: "히어로 특성", memory: "히어로 추억", talents: "재능 편집", pact: "정령 편집", extensions: "영약·모듈화" };
   const heading = type==='ring-swap'?'좌우 반지 교환':type==='workshop'?(s.overlay.kind==='gear'?'장비 제작':'추억 제작'):type==='memory'?seasonMemoryOptions(s.overlay.index).name:type==='ingame-code'?'빌드 코드':titles[type] ?? "빌드 편집";
   const heroCandidate=type==='hero'?s.overlay.candidate:null;
-  const footer = heroCandidate ? drawerDps(s,heroCandidate.comparison,button('이 히어로 선택','pick-hunter',`data-id="${esc(s.overlay.candidateId)}"`),heroCandidate)
+  const footer =
+        heroCandidate ? drawerDps(s,heroCandidate.comparison,button('이 히어로 선택','pick-hunter',`data-id="${esc(s.overlay.candidateId)}"`),heroCandidate)
     : type==='shelf' ? shelfFooter : ['saves','share','ingame-code','hero','traits'].includes(type) ? '' : type==='extensions' ? renderDrawerBar(s) : type==='ring-swap'
     ? `<footer>${button('교환','apply-ring-swap')}${button('취소','close')}</footer>`
     : `<footer>${type==='reset-build'?button('초기화','confirm-reset-build')+button('취소','close'):`${!["workshop","shelf","share","local-log", "files", "saves", "effects", "hero", "screenshot"].includes(type) ? button("편집 완료", "close") : button("닫기", "close")}`}</footer>`;
@@ -1937,6 +1952,39 @@ function renderUptimeDetails(s) {
       }).join('')}</ul>`:''}
       ${observed}${button('전투 조건 보기','result-tab','data-tab="conditions"')}</details>`;
 }
+function loginPicker(){
+  return `<div class="login-file">
+    <label class="build-json-picker login-file-picker">
+      <strong>게임 로그로 빌드 열기</strong><small>UE_game.log를 놓으면 마지막 로그인 시점의 새 사본이 열립니다.</small>
+      <span>로그 선택</span><input type="file" accept=".log" aria-label="게임 로그로 빌드 열기" data-login-file>
+      <small>이 기기에서만 읽습니다. 원본 로그는 저장하거나 전송하지 않습니다.</small>
+    </label>
+    <details><summary>게임 로그 위치와 기록 방법</summary>
+      <p>게임에서 설정 → 기타 → 로그 오픈을 켜고, 원하는 캐릭터에 다시 접속하세요.</p>
+      <p>Steam에서 게임 설치 폴더를 열고 아래 경로의 파일을 선택하세요.</p>
+      <code>UE_game\\TorchLight\\Saved\\Logs\\UE_game.log</code>
+      <p>접속 후 바꾼 장비와 스킬은 다시 접속해야 반영됩니다. 게임이 일부 기록을 생략하면 확인된 항목만 가져옵니다.</p>
+    </details>
+  </div>`;
+}
+
+function loginSummary(s){
+  const report=s.loginReport;
+  if(!report||report.id!==s.document.id)return '';
+  const {counts,warnings}=report;
+  const labels={hero:'히어로',traits:'특성',memories:'추억',talents:'재능 보드',pact:'전투 정령',gear:'장비',skills:'스킬·보조',slates:'석판'};
+  const details=Object.entries(labels).map(([key,label])=>`<span>${label} <b>${counts[key]}</b></span>`).join('');
+  return `<details class="login-result">
+    <summary data-role="login-result" data-focus-collapsed><strong>로그인 시점 · 가져온 구성</strong>
+      <span>장비 ${counts.gear}개 · 재능 ${counts.talents}판 · 정령 ${counts.pact}개 · 추억 ${counts.memories}개</span>
+      <em>${warnings.length?'미확인 항목 보기':'내역 보기'}</em>
+    </summary>
+    <div class="login-counts">${details}</div>
+    ${warnings.length?`<p>불러올 때 확인하지 못한 항목입니다. 기록이 잘린 경우 전체 DPS를 확정할 수 없습니다.</p>
+      <ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
+  </details>`;
+}
+
 export function nativeSaveStatus(s) {
   return (s.dirty?s.draftError:'')||s.notice||s.draftError||(s.dirty?(s.draftSaved?'임시 저장됨':'저장하지 않은 변경'):s.document.revision?'저장됨':'새 SS14 사본');
 }
@@ -1954,7 +2002,7 @@ export function renderSeasonPlanner(s) {
       ${tabs.filter(([id])=>id!=='support-matrix').map(([id,label])=>button(armoryMark(id)+`<span>${label}</span>`,
         'section',`data-section="${id}" aria-pressed="${scene.section===id}" aria-label="${label}" title="${label}"`)).join('')}
     </nav>
-    <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files','ingame-code'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
+    <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files','ingame-code'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${scene.section==='overview'?loginSummary(s):''}${body}</section></main>
     ${scene.section==='farming'?'':renderNativeDps(s)}</div>
     ${overlay(s)}</div>`;
 }

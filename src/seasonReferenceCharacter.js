@@ -9,6 +9,8 @@ import {previewLogSlates} from './seasonLogSlates.js';
 import {inspectLogGear} from './seasonLogGear.js';
 import {isTwoHandedWeapon} from './seasonSelections.js';
 import {importReferenceTalents} from './seasonIngameTalents.js';
+import {seasonDestinyOptions,seasonDestinyRow} from './seasonDestiny.js';
+import {SS14_DESTINY} from './data/ss14Destiny.generated.js';
 
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 function list(x, max, label) {
@@ -17,7 +19,7 @@ function list(x, max, label) {
   return x;
 }
 
-function heroOf(data, features) {
+export function heroOf(data, features) {
   const overview = features.heroCharacterV3OverView;
   const ids = [data.baseInfo?.heroPurchaseId,overview?.heroPurchaseId].filter(v=>v!==undefined && v!==0);
   if (ids.some(n=>!Number.isSafeInteger(n) || n!==ids[0])) throw Error('히어로 분기가 서로 다릅니다.');
@@ -27,7 +29,7 @@ function heroOf(data, features) {
   return {hero,bindings:binding[1],overview};
 }
 
-function applyTraits(copy, {hero,bindings,overview}, rows) {
+export function applyTraits(copy, {hero,bindings,overview}, rows) {
   const nodes = list(overview?.treeActivatedNodes,100,'히어로 트리');
   const extra=overview?.extraTraitAffixState;
   if (extra?.enabled!==false&&(extra?.activatedNodeId||extra?.activated_node_id))
@@ -149,7 +151,10 @@ function skillsOf(features,rows) {
 
 function applyEquipment(copy,features,rows) {
   const gear=gearOf(features,rows), skills=skillsOf(features,rows);
-  const preview=previewLocalGameLog({gear,skills}).rows;
+  return applyCharacterEquipment(copy,previewLocalGameLog({gear,skills}).rows,rows);
+}
+
+export function applyCharacterEquipment(copy,preview,rows) {
   const main=preview.find(r=>r.category==='gear' && r.index===0);
   const invalidHands=main?.itemId && isTwoHandedWeapon(main.itemId) && preview.some(r=>r.category==='gear' && r.index===1);
   const ordered=preview.sort((a,b)=>Number(a.category==='supports')-Number(b.category==='supports') ||
@@ -184,7 +189,30 @@ function applyEquipment(copy,features,rows) {
 // which differs from the unlock order (e.g. 107 precedes 103).
 const ringKeys=['','innerRing1','innerRing2','innerRing3','innerRing4','innerRing5','innerRing6',
   'midRing1','midRing2','midRing3','outer'];
-function applyPetContracts(copy,build,rows) {
+
+// Only a worn tattoo with a unique base modifier can replace a ring. The
+// editor checks the socket size and applies the dual-kismet rule to the pair.
+function installLoginDestiny(copy,slotIndex,pet,key,tattoo) {
+  const affixes=Object.values(tattoo.affixes).flat();
+  const [affix]=affixes;
+  const ring=pet.page.parsed.rings.find(r=>r.slotId===key);
+  if(!ring||!Number.isSafeInteger(tattoo.BaseId)||affixes.length!==1||affix.invalid||
+     affix.Id!==100000000+tattoo.BaseId||!tattoo.affixes.BaseAffix?.length)return;
+  const matches=SS14_DESTINY.pages.en.rows.filter(row=>row.modifiers.length===1&&row.modifiers[0].id===String(affix.Id));
+  if(matches.length!==1)return;
+  const choice=seasonDestinyOptions(key).find(o=>o.slug===matches[0].slug);
+  if(!choice)return;
+  let next=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key,value:1});
+  next=editSeasonWorkspace(next,{kind:'destiny-selection',slotIndex,key,value:choice.id});
+  const row=seasonDestinyRow(next.targetBuild,slotIndex,ring);
+  const controls=row?.destinyRollControls??[],values=affix.DynArgs??[];
+  if(!row?.record||controls.length!==values.length)return;
+  for(const [i,control] of controls.entries())
+    next=editSeasonWorkspace(next,{kind:'destiny-roll',key:control.key,value:values[i]});
+  if(seasonDestinyRow(next.targetBuild,slotIndex,ring)?.reason)return;
+  return next;
+}
+export function applyPetContracts(copy,build,rows,{login=false}={}) {
   const contracts=build.featuresInfo?.ContractInfosV2;
   if (contracts==null) return copy;
   const roster=list(build.servantInfo?.viewServants,300,'정령');
@@ -205,28 +233,40 @@ function applyPetContracts(copy,build,rows) {
     const pet=Number.isSafeInteger(id)&&pets.find(p=>!p.drop&&p.id===SS14_REFERENCE_SPIRITS[id]);
     const matches=roster.filter(s=>s?.servantId===id);
     const rank=matches[0]?.starLevel;
-    if (!pet || matches.length!==1 || !Number.isInteger(rank) || !pet.levels.includes(rank+1) ||
+    // PetMgr assigns the login roster's starLevel directly. Only the view
+    // response (viewServants) uses zero-based ranks.
+    const level=login?rank:rank+1;
+    const missing=login && (matches.length===0||matches.length===1&&rank===undefined);
+    if (!pet || (!missing && (matches.length!==1 || !Number.isInteger(rank) || !pet.levels.includes(level))) ||
         build.baseInfo.Level<[1,36,62][slotIndex]) {
       rows.push({label,reason:'계약 칸과 승급 단계를 확인할 수 없습니다.'});
       continue;
     }
     if (ids.has(id)) throw Error('같은 전투 정령이 여러 칸에 있습니다.');
     ids.add(id);
-    const active=[],excluded=[];
+    const active=[],excluded=[],destinies=[];
     let recorded=false;
     for (const [key,p] of points) {
       if (Math.floor(key/100)!==area) continue;
       recorded=true;
       if (!p.isActive) continue;
       const ring=ringKeys[key%100];
-      if (!ring||p.tattoInfo?.Id||p.tattoInfo?.BaseId) excluded.push(key);
+      if(login&&ring&&p.tattoInfo?.equipped)destinies.push([ring,p.tattoInfo]);
+      else if (!ring||p.tattoInfo?.Id||p.tattoInfo?.BaseId) excluded.push(key);
       else active.push(ring);
     }
-    copy=editSeasonWorkspace(copy,{kind:'spirit-selection',slotIndex,value:pet.id});
-    copy=editSeasonWorkspace(copy,{kind:'spirit-level',slotIndex,value:rank+1});
+    copy=editSeasonWorkspace(copy,{kind:'spirit-selection',slotIndex,value:pet.id,missingRank:missing});
+    if(!missing)copy=editSeasonWorkspace(copy,{kind:'spirit-level',slotIndex,value:level});
     copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key:'all',value:0});
     for(const key of active)copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key,value:1});
-    rows.push({label,name:pet.name+' · '+(rank+1)+'단계 · 활성 '+active.length+'칸'});
+    for(const [key,tattoo] of destinies){
+      let installed;
+      try{installed=installLoginDestiny(copy,slotIndex,pet,key,tattoo);}catch{ /* Keep this ring inactive. */ }
+      if(installed){copy=installed;active.push(key);}
+      else excluded.push(key);
+    }
+    rows.push({label,name:pet.name+' · '+(missing?'레벨 미확인':level+'단계')+' · 활성 '+active.length+'칸'});
+    if(missing)rows.push({label,reason:'승급 기록이 생략되어 정령 레벨을 비워 두었습니다.'});
     if (!recorded) rows.push({label,reason:'포인트 정보가 없어 활성화하지 않았습니다.'});
     if (excluded.length) rows.push({label,reason:'운명·추가 칸 '+excluded.length+'개는 효과를 확인해야 합니다.'});
   }

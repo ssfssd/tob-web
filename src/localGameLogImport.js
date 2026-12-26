@@ -8,6 +8,8 @@ import { getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS } from "./seasonSele
 import { seasonSupportOptions } from "./seasonSupport.js";
 import { exportSeasonWorkspace, importSeasonWorkspace, editSeasonWorkspace } from "./seasonWorkspace.js";
 import { assertLocalLogAccess } from "./runtimePolicy.js";
+import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
+import {GRANTED_FLAME,IMMOLATING_AMULET} from './seasonCurrentDatabase.js';
 
 export const LOCAL_LOG_MAX_BYTES = 128 * 1024 * 1024;
 const gearSlots = { 1: 2, 2: 0, 3: 1, 4: 3, 5: 4, 6: 7, 7: 8, 8: 6, 9: 5, 10: 9 };
@@ -101,11 +103,12 @@ export async function readLocalGameLog(file) {
   return records;
 }
 
-function match(options, nativeId) {
+function match(options, nativeId, category) {
   // Older catalogs are used only for stable identity. All selectable items and
   // numeric authority come from the verified SS14 options above. The candidate
   // is shown before application; ambiguous identifiers never auto-select.
-  const hits = options.filter(option => Object.values(findItemById(option.id)?.tlidbText ?? {})
+  const current=SS14_LOGIN_IDS[category]?.[nativeId];
+  const hits = options.filter(option => current===option.id || Object.values(findItemById(option.id)?.tlidbText ?? {})
     .some(locale => locale.sourceDataIds?.some(id => String(id) === String(nativeId))));
   return hits.length === 1 ? hits[0].id : "";
 }
@@ -117,7 +120,11 @@ export function previewLocalGameLog(record, { moment = "latest" } = {}) {
   const add = (item, category, index, supportIndex = null) => {
     const options = category === "supports" ? seasonSupportOptions() : getSeasonSelectionOptions(category, index);
     const nativeId = category === "gear" && item.UniqueItmId > 0 ? item.UniqueItmId : item.BaseId;
-    const itemId = !item.removed && nativeId ? match(options, nativeId) : "";
+    const amulets=category==='skills'&&index===0&&nativeId===7352&&item.Level===20
+      ?rows.filter(row=>row.category==='gear'&&row.index===4):[];
+    const granted=amulets.length===1&&amulets[0].selected&&amulets[0].itemId===IMMOLATING_AMULET
+      &&options.some(o=>o.id===GRANTED_FLAME);
+    const itemId = !item.removed && nativeId ? (granted?GRANTED_FLAME:match(options, nativeId, category)) : "";
     const level = category === "gear" ? null : levelOf(item) ?? "";
     const affixCount = Object.values(item.affixes ?? {}).reduce((n, values) => n + values.length, 0);
     const logGear = category === "gear" && !item.removed ? captureLogGear(item, itemId, logGroupComplete(record, "gear") && !item.unresolved && !record.changedAfterSnapshot) : null;
@@ -209,6 +216,8 @@ export function applyEquippedRows(copy, rows, allRows = rows) {
       if (row.logGear?.itemId !== row.itemId) throw new Error(`${row.label}의 로그 장비와 선택한 장비가 다릅니다. 일치 항목을 확인하세요.`);
       apply({ kind: "gear-log-options", slotIndex: row.index, value: row.logGear });
     } else if (row.category === "skills") {
+      if(row.itemId===GRANTED_FLAME&&(copy.targetBuild.gear?.slots?.[4]?.itemId!==IMMOLATING_AMULET||row.level!==20))
+        throw Error('스킬을 부여하는 목걸이와 레벨을 확인하세요.');
       apply({ kind: "skill-selection", rowIndex: row.index, value: row.itemId });
       apply({ kind: "skill-level", rowIndex: row.index, value: row.level });
     } else {
