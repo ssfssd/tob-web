@@ -1,4 +1,4 @@
-import { manualResourceBalance, averageObservedChannelCost } from './seasonDps.js';
+import { manualResourceBalance, averageObservedChannelCost, seasonDamageFields } from './seasonDps.js';
 import { ELIXIR_OVERLAP_KEY } from './seasonExtensions.js';
 import { excludedSeasonHitRoutes } from './seasonEffectSources.js';
 
@@ -30,8 +30,6 @@ export function calculateElixirAverage(build, projection, calculateState) {
   return result;
 }
 
-const damageFields=['dps','manualDps','spellBurstDps','repeatDps','heroDps','dotDps','reapingDps','netherDps','minionDps','fixedNumbedHitDps','fixedNumbedDotDps','fixedNumbedReapingDps'];
-const damageFieldsFor = row => [...damageFields,...['permafrostDps','minionHitDps','moduleIgniteDps','fixedNumbedMinionDps'].filter(key=>Object.hasOwn(row.values,key))];
 const weighted=(states,read)=>states.every(({value})=>Number.isFinite(read(value)))
   ? states.reduce((sum,{value,weight})=>sum+read(value)*weight,0) : null;
 
@@ -55,6 +53,26 @@ function averageDotDefense(samples,key) {
   if(states.some(state=>!state))return undefined;
   const first=JSON.stringify(states[0]);
   return states.every(state=>JSON.stringify(state)===first)?states[0]:{states};
+}
+
+function averageStatuses(samples) {
+  const first=samples[0]?.value?.statuses;
+  if (!first?.length || !samples.every(({value})=>value.statuses?.length===first.length)) return undefined;
+  const result=[];
+  for (const status of first) {
+    const entries=samples.map(({value,weight})=>({value:value.statuses.find(s=>s.kind===status.kind),weight}));
+    // A single stack value is meaningful only when stack and duration rules agree.
+    if (!entries.every(({value})=>value && ['type','count','seconds','chance','limit','igniteSpeed'].every(key=>value[key]===status[key])))
+      return undefined;
+    const averaged={...status};
+    for (const key of ['base','active','dps','explosion','secondaryFire']) {
+      if (!entries.some(({value})=>Object.hasOwn(value,key))) continue;
+      averaged[key]=weighted(entries,value=>value[key]);
+      if (!Number.isFinite(averaged[key])) return undefined;
+    }
+    result.push(averaged);
+  }
+  return result;
 }
 
 function observedStates(varying) {
@@ -81,7 +99,7 @@ export function applyObservedElixirUptime(build,report,calculateState) {
   const {times,overlap,reason}=observedStates(varying);
   if(reason){
     report.fullDps={...original,supported:false,dps:null,rows:original.rows.map(row=>({...row,supported:false,dotBreakdown:undefined,permafrostBreakdown:undefined,permafrostHitDps:undefined,minionDamageByType:undefined,
-      values:{...row.values,...Object.fromEntries(damageFieldsFor(row).map(key=>[key,null]))}})),manualResources:null,
+      values:{...row.values,...Object.fromEntries(seasonDamageFields([row]).map(key=>[key,null]))}})),manualResources:null,
       blockers:[...new Set([...original.blockers,reason])],
       sharedBlockers:[...new Set([...original.sharedBlockers,reason])]};
     return;
@@ -128,6 +146,7 @@ export function applyObservedElixirUptime(build,report,calculateState) {
   const rows=first.rows.map(row=>{
     const samples=states.map(({value,weight})=>({value:value.rows.find(r=>r.rowIndex===row.rowIndex&&r.id===row.id),weight}));
     const rowSupported=canAverageRows&&samples.every(({value})=>value?.supported&&Number.isFinite(value.values.dps));
+    const statuses=rowSupported?averageStatuses(samples):undefined;
     const stable=(key)=>samples.every(({value})=>value?.[key]===row[key])?row[key]:null;
     const channel=samples.length>1?averageObservedChannelCost(samples):null;
     const manaPerSecond=channel?channel.manualManaPerSecond:weighted(samples,r=>r?.manualManaPerSecond);
@@ -167,6 +186,7 @@ export function applyObservedElixirUptime(build,report,calculateState) {
             weightedLifePerSecond:Number.isFinite(life)?life*weight:null};
         })},
       }),
+      ...(row.statuses && {statuses,statusDamage:statuses?.[0]}),
       dotBreakdown:rowSupported?averageDotBreakdown(samples,'dotBreakdown'):undefined,
       minionDamageByType:rowSupported?averageDamageMap(samples,'minionDamageByType','minionDps'):undefined,
       moduleDotDpsByAction:rowSupported?averageDamageMap(samples,'moduleDotDpsByAction','minionDps'):undefined,
@@ -182,7 +202,8 @@ export function applyObservedElixirUptime(build,report,calculateState) {
       values:{...row.values,manualRate:weighted(samples,r=>r?.values.manualRate),
         ...Object.fromEntries(['burstActivationRate','burstExtraRate'].filter(key=>Object.hasOwn(row.values,key))
           .map(key=>[key,weighted(samples,r=>r?.values[key])])),
-        ...Object.fromEntries(damageFieldsFor(row).map(key=>[key,rowSupported?weighted(samples,r=>r?.values[key]??0):null]))}};
+        ...Object.fromEntries(seasonDamageFields(samples.map(s=>s.value)).map(key=>
+          [key,rowSupported?weighted(samples,r=>Object.hasOwn(r.values,key)?r.values[key]:0):null]))}};
   });
   const recovery=(first.manualResources?.recovery??[]).map(r=>({...r,value:weighted(states,
     value=>value.manualResources?.recovery.find(row=>row.id===r.id)?.value)}));

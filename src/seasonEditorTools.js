@@ -230,7 +230,7 @@ export function pickerSearchMatcher(query, matchWords=false) {
   };
 }
 
-export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,start}={}){
+export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,start,hasSkill}={}){
   const assumed=s.report.assumedDps;
   const d=s.report.fullDps;
   const showAssumed=!d.supported&&assumed?.supported;
@@ -238,6 +238,8 @@ export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,sta
   const change=compactSeasonEditDelta(showAssumed?s.editComparison?.assumed:s.editComparison);
   const body=`<span>${partial?'부분 DPS · 미지원 제외':showAssumed?SEASON_ADVISOR_METRICS.assumedDps:'전체 DPS'}</span><b data-mobile-dps>${s.pending.size?'입력 적용 대기':Number.isFinite(value)?fmt(value):blockedStatus}</b><small data-mobile-delta>${!partial&&!s.pending.size&&change?(change.previous?'직전 ':'')+signed(change.value.delta):''}</small>`;
   const hasBlockers=d.blockers?.length||assumed?.blockers?.length;
+  if(!s.pending.size && !d.supported && hasSkill===false)
+    return `<button type="button" class="mobile-dps-bar" aria-label="주력 스킬 선택" data-ss14-action="inspect-calculation-skill" data-index="0" data-return-role="result-tab-stats">${body}<span class="mobile-dps-action">스킬 선택 ›</span></button>`;
   if(review)
     return `<button type="button" class="mobile-dps-bar" aria-label="${partial?'부분 DPS 제외 항목 보기':'미지원 항목 보기'}" data-ss14-action="result-tab" data-tab="calculation" data-focus-role="partial-dps-review">${body}</button>`;
   if(start?.needsWeapon)
@@ -246,5 +248,5 @@ export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,sta
     return `<button type="button" class="mobile-dps-bar" aria-label="전체 DPS 입력 항목 보기" data-ss14-action="result-tab" data-tab="stats" data-focus-role="dps-start">${body}</button>`;
   if (!s.pending.size&&!d.supported&&hasBlockers)
     return `<button type="button" class="mobile-dps-bar" aria-label="${blockedStatus==='입력 필요'?'전체 DPS 입력 항목 보기':'전체 DPS 보류 이유 보기'}" data-ss14-action="result-tab" data-tab="calculation" data-show-dps="true" data-focus-role="calculation-requirements">${body}</button>`;
-  return `<button type="button" class="mobile-dps-bar" aria-label="DPS 상세 보기" data-ss14-action="show-mobile-results">${body}</button>`;
+  return `<button type="button" class="mobile-dps-bar" aria-label="DPS 상세 보기" data-ss14-action="show-mobile-results">${body}<span class="mobile-dps-action">상세 ›</span></button>`;
 }

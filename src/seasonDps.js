@@ -58,6 +58,15 @@ export const SEASON_DPS_PARTS = [
   ['flameExplosionDps','화염의 주입 폭발'], ['markDps','표식 폭파'], ['statusDps','점화·몰락·외상'], ['burnBlastDps','점화 폭발'], ['settledDps','악화 정산'], ['omenDps', '오멘'], ['playerDeteriorationDps', '악화'],
 ];
 
+// Some routes only exist while a buff is active. Include every route seen
+// in the measurement, even if the initial state had no such damage.
+export function seasonDamageFields(rows) {
+  return ['dps', ...SEASON_DPS_PARTS.map(([key])=>key),
+    'minionHitDps','moduleIgniteDps','minionDeteriorationDps','igniteReapingDps',
+    'fixedNumbedHitDps','fixedNumbedDotDps','fixedNumbedReapingDps','fixedNumbedMinionDps']
+    .filter(key=>rows.some(row=>row?.values && Object.hasOwn(row.values,key)));
+}
+
 export function seasonDamageComposition(report) {
   if (!report?.supported || !Number.isFinite(report.dps) || report.dps < 0) return null;
   const parts = SEASON_DPS_PARTS.map(([key, label]) => ({ key, label, value: 0 }));
@@ -1991,7 +2000,9 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
           appliedReapingOverlap = overlap;
           const reapWeight = reapDuration * reapRate * overlap / 100;
           reapingDps = (frostActive ? frostActiveDps : activeDotDps) * reapWeight;
-          for(const {type,active} of frostActive?activeFrostDamage:activeDotDamage)addTypedDamage(type,active*reapWeight);
+          // The source DoT already includes mitigation. Reaping settles it as
+          // true damage, while Numbed still contributes through the source.
+          if (reapingDps) addTypedDamage('true',reapingDps);
           if (!frostActive) lightningReapingDps = activeLightningDotDps * reapWeight;
         }
       }
@@ -2110,11 +2121,23 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
     if(charge?.damageTargets>1&&statuses.length)
       reasons.push('여러 대상의 상태 이상 중첩은 미지원입니다. 적중 대미지 계산 범위를 주 대상으로 바꾸세요.');
     const statusDps=statuses.reduce((n,r)=>n+r.dps,0);
-    const burnSecondary=status?.explosion?5*(report.beforeDefense?1:1-reduction*.6)*b.burnExplosions:0;
+    let burnSecondary=0;
+    if (status && record?.sourceRecordKey==='Burning_Shot' && b.burnExplosions>0) {
+      // Burning Shot has two distinct payloads. Only the secondary fire
+      // damage rolls against defense here. Armor penetration is hit-only.
+      const form=mechanicPage(build,'Damage_Form')?.body;
+      if (!record.detail.includes('5-5 Secondary Fire Damage') ||
+          !form?.includes('Secondary Damage is neither Hit Damage nor Damage Over Time') ||
+          !form.includes('ignores Resistance and Armor') ||
+          !body(rules,'Resistance_Penetration').includes('Hit, DoT, Secondary, Reflect'))
+        reasons.push('점화 폭발의 간접 화염 대미지와 방어 적용 근거 미확인');
+      const fire=resistanceBreakdown('fire');
+      burnSecondary=5*b.burnExplosions*(report.beforeDefense?1:(1-reduction*.6)*(1-fire.effective/100));
+      status.secondaryFire=burnSecondary;
+    }
     const burnBlastDps=(status?.explosion??0)+burnSecondary;
     for(const applied of statuses)if(applied.dps)addTypedDamage(applied.type,applied.dps);
     if(burnBlastDps){
-      if(!record.detail.includes('5-5 Secondary Fire Damage'))reasons.push('점화 폭발의 간접 화염 대미지 미확인');
       addTypedDamage('true',status.explosion);
       addTypedDamage('fire',burnSecondary);
     }
@@ -2404,7 +2427,7 @@ export function calculateSeasonDps(build, report, { rules = SS14_DPS_RULES } = {
       ...(sharedCommand?.receipt ? [sharedCommand.receipt] : []),
       ...(channelPage ? [channelPage] : []),
       ...["Damage_Form", "Amplified_Damage_Over_Time", "Whimsy", "Whimsy_Signal", "Whimsy_Explosion", "Ingenuity_Overload",
-        ...(rows.some(row => row.mechanics?.some(m => m.kind === "wilting-beam-reaping")) ? ["Damage_Over_Time_Reaping"] : [])].map(slug => mechanicPage(build, slug)).filter(Boolean)],
+        ...(rows.some(row => row.harvest || row.mechanics?.some(m => m.kind === "wilting-beam-reaping")) ? ["Damage_Over_Time_Reaping"] : [])].map(slug => mechanicPage(build, slug)).filter(Boolean)],
     limitation: "입력한 적 1명·시전 시간 배분·적중률·현재 효과 상태에서 선택된 공격을 합산합니다. 자원 지속 가능성이나 실전 유지율은 자동 예측하지 않습니다. 적중률·발동 횟수·지속 대미지 유지율은 관측값이며, 미해석 효과가 남으면 전체 DPS를 표시하지 않습니다." };
 }
 

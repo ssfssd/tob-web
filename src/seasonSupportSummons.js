@@ -113,6 +113,6 @@ export function applyMagusHarvest(rows,combat,timed) {
     row.harvest.sourceRow=src.rowIndex;
     row.values.dps+=amount;
     row.values.reapingDps=amount;
-    row.minionDamageByType[type]=(row.minionDamageByType[type]??0)+amount;
+    row.minionDamageByType.true=(row.minionDamageByType.true??0)+amount;
   }
 }

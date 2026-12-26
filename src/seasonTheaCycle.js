@@ -6,7 +6,7 @@ import { createTheaEventRuntime, validTheaEvents } from "./seasonTheaEvents.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { theaCombatEnabled } from "./seasonTheaCombatInputs.js";
 import { calculateTheaCombatAverage } from "./seasonTheaCombat.js";
-import { manualResourceBalance, seasonDamageTypeParts, averageObservedChannelCost } from "./seasonDps.js";
+import { manualResourceBalance, seasonDamageTypeParts, averageObservedChannelCost, seasonDamageFields } from "./seasonDps.js";
 
 export function validTheaInputs(inputs) {
   if (inputs.theaCombatReceipt !== undefined && !/^[a-f0-9]{64}$/u.test(inputs.theaCombatReceipt)) return false;
@@ -195,14 +195,16 @@ export function calculateTheaAverage(build, calculateState) {
     return total;
   };
   const rows = report.fullDps.rows.map(row => ({ ...row, supported: supported && row.supported, values: { ...row.values } }));
-  const damageKeys = ["manualDps", "spellBurstDps", "repeatDps", "heroDps", "netherDps", "dotDps", "minionDps", "dps"];
-  for (const row of rows) for (const key of damageKeys) row.values[key] = supported ? simulation.segments.reduce((total, segment) => {
-    const stateRow = cache.get(segment).rows.find(r => r.rowIndex === row.rowIndex && r.id === row.id);
-    const value = stateRow?.values[key] ?? (stateRow && (key === "minionDps" || key === "netherDps") ? 0 : NaN);
-    return total + value * segment.seconds / cycle.seconds;
-  }, 0) : null;
   for (const row of rows) {
     const stateRow = state => state.rows.find(r => r.rowIndex === row.rowIndex && r.id === row.id);
+    const samples=supported ? simulation.segments.map(segment=>stateRow(cache.get(segment))) : [];
+    for (const key of seasonDamageFields([row,...samples])) {
+      row.values[key]=timeAverage(state=>{
+        const sample=stateRow(state);
+        if (!sample) return null;
+        return Object.hasOwn(sample.values,key) ? sample.values[key] : 0;
+      });
+    }
     for (const key of ['dotBreakdown','permafrostBreakdown']) {
       const initial = row[key];
       if (!initial) continue;
@@ -229,10 +231,6 @@ export function calculateTheaAverage(build, calculateState) {
         row.damageByType=types;
         if (row.values.minionDps>0&&row.values.minionDps===row.values.dps) row.minionDamageByType=types;
       }
-    }
-    for (const key of ["reapingDps", "permafrostDps", "minionHitDps", "fixedNumbedHitDps", "fixedNumbedDotDps", "fixedNumbedReapingDps", "fixedNumbedMinionDps"]) {
-      if (!Object.hasOwn(row.values,key)) continue;
-      row.values[key] = timeAverage(state => stateRow(state)?.values[key]);
     }
     const channel = supported && !projectileCast ? averageObservedChannelCost(simulation.segments.map(segment=>({
       value:stateRow(cache.get(segment)),weight:segment.seconds/cycle.seconds,

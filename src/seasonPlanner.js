@@ -1,5 +1,6 @@
 import {selectedTalentItem} from './seasonTalentLayout.js';
-import { matchingTrainingDummy, trainingDummySelection } from "./seasonTrainingDummy.js";
+import { matchingTrainingDummy, trainingDummySelection, trainingDummyLevels, renderDummyRows } from "./seasonTrainingDummy.js";
+import { calculateSeasonBuild } from "./seasonBuild.js";
 import {dpsStartPlan,dpsStartEdits} from './seasonDpsStart.js';
 import { usesExtensionInput } from './seasonExtensions.js';
 import { downloadJson } from "./downloadJson.js";
@@ -532,6 +533,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     state.dpsStartValues=null;
     state.dpsStartError='';
     state.dummyComparison = null;
+    state.dummyPreview = null;
     state.upgrades=null;
     state.analysis = null;
     state.supportImpact = null;
@@ -915,6 +917,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           state.section=state.overlay.returnSection;
           const {returnRole}=state.overlay;
           if(returnRole==='partial-dps-review')state.focusRole=seasonPartialDpsReview(state.document,state.report)?returnRole:'result-tab-calculation';
+          else if(returnRole==='result-tab-stats')state.focusRole=returnRole;
           else state.focusRole=returnRole?(state.supportImpact?returnRole:'result-tab-analysis'):'edit-calculation-skill';
         }
       } else if(state.overlay?.kind==='memory') {
@@ -1130,6 +1133,48 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(active())Object.assign(job,{busy:false,error:e.message});
       }
       if(active())api.render();
+    },
+    async previewDummies() {
+      if(state.overlay||state.pending.size||!state.document)return;
+      const {document,report}=state;
+      const current=matchingTrainingDummy(document.targetBuild.ss14Inputs.dps?.enemy);
+      const score=result=>result.supported&&Number.isFinite(result.dps)?result.dps:null;
+      const preview={busy:true,base:score(report.fullDps),rows:[]};
+      state.dummyPreview=preview;
+      for(const dummy of trainingDummyLevels){
+        // Yield between targets so a new edit or a closed comparison can cancel the remaining work.
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(state.dummyPreview!==preview)return;
+        if(current===dummy){
+          preview.rows.push({...dummy,current:true,dps:preview.base});
+          continue;
+        }
+        try {
+          const trial=editSeasonWorkspace(document,{kind:'dummy-level',value:dummy.level});
+          const result=calculateSeasonBuild(trial.targetBuild,{sourceBuild:trial.sourceBuild,includeAverage:false});
+          preview.rows.push({...dummy,dps:score(result.fullDps)});
+        } catch {
+          preview.rows.push({...dummy,error:true,dps:null});
+        }
+      }
+      preview.busy=false;
+      const list=root?.querySelector?.('.dummy-rows');
+      if(list)setPlannerHtml(list,renderDummyRows(preview));
+    },
+    applyDummy(focusRole) {
+      const isolated=state.pending.size===1;
+      const before=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
+      const beforeDps=state.report.fullDps;
+      const draft=state.dpsStartValues;
+      api.flush();
+      const after=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
+      const afterDps=state.report.fullDps;
+      if(isolated&&before&&after&&before.level!==after.level){
+        state.dpsStartValues=draft;
+        if(beforeDps.supported&&afterDps.supported)
+          state.dummyComparison={from:before.level,to:after.level,before:beforeDps.dps,after:afterDps.dps};
+      }
+      state.focusRole=focusRole;
     },
     resetComparison() {
       api.flush();
@@ -1771,6 +1816,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(ranking)ranking.hidden=true;
       const edit = readSeasonPlannerEdit(input);
       state.pending.set(editKey(edit), edit);
+      state.dummyPreview=null;
+      const dummyControl=root?.querySelector?.('[data-role="dummy-control"]');
+      if(dummyControl)dummyControl.hidden=true;
+      const damageTypes=root?.querySelector?.('[data-role="damage-types-shortcut"]');
+      if(damageTypes)damageTypes.hidden=true;
       if(edit.kind==='custom-options'){
         clearTimeout(customOptionTimer);
         if(!event.isComposing)customOptionTimer=setTimeout(()=>{
@@ -2135,17 +2185,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         return;
       }
       if(input.dataset.seasonEdit==='dummy-level'){
-        api.run(()=>{
-          const isolated=state.pending.size===1;
-          const before=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
-          const beforeDps=state.report.fullDps;
-          api.flush();
-          const after=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
-          const afterDps=state.report.fullDps;
-          if(isolated&&before&&after&&before.level!==after.level&&beforeDps.supported&&afterDps.supported)
-            state.dummyComparison={from:before.level,to:after.level,before:beforeDps.dps,after:afterDps.dps};
-          state.focusRole='training-dummy-picker';
-        });
+        api.run(()=>api.applyDummy('training-dummy-picker'));
         return;
       }
       // Number/text fields commit on blur without removing the button that the
@@ -2383,6 +2423,22 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       }
       api.run(() => {
         if(action==='toggle-navigation'){state.navCollapsed=!state.navCollapsed;state.focusRole='nav-toggle';return;}
+        if(action==='toggle-dummies'){
+          if(state.dummyPreview)state.dummyPreview=null;
+          else void api.previewDummies();
+          state.focusRole='dummy-toggle';
+          return;
+        }
+        if(action==='apply-dummy'){
+          const preview=state.dummyPreview;
+          if(!preview||preview.busy||state.overlay||state.pending.size)return;
+          const row=preview.rows.find(r=>r.level===Number(d.level));
+          if(!row||row.current||row.error)return;
+          const edit={kind:'dummy-level',value:row.level};
+          state.pending.set(editKey(edit),edit);
+          api.applyDummy('dummy-toggle');
+          return;
+        }
         if(state.section==='overview' && !state.overlay && ['inspect-gear','inspect-skill','inspect-socket','overview-board'].includes(action))state.fromOverview=true;
         if(action==='overview-board' && ['talents','pact','divinity'].includes(d.section)){api.openBoard(d.section);return;}
         if(action==='board-undo'||action==='board-redo'){api.restoreBoard(action==='board-redo');return;}
@@ -2969,6 +3025,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           return;
         }
         if (action === 'result-tab') {
+          state.dummyPreview=null;
           state.showComparisonReasons = d.tab === 'analysis' && d.showReasons === 'true';
           state.showDpsNotes = d.tab === 'calculation' && d.showDps === 'true';
           if (d.tab === 'calculation' && /^[0-8]$/u.test(d.index??'')) state.calculationIndex = Number(d.index);
@@ -3230,7 +3287,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const section=state.section;
           api.openSkill(Number(d.index));
           state.overlay.returnSection=section;
-          if(d.returnRole==='partial-dps-review')state.overlay.returnRole=d.returnRole;
+          if(['partial-dps-review','result-tab-stats'].includes(d.returnRole))state.overlay.returnRole=d.returnRole;
         }
         else if (action === "inspect-skill") api.openSkill(Number(d.index),null,d.role?.startsWith('skill-slot-'));
         else if (action === "inspect-gear") api.openGear(Number(d.index));
@@ -3830,6 +3887,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       });
     },
     keydown(event) {
+      if(event.key==='Escape'&&!event.isComposing&&!state.overlay&&state.dummyPreview&&event.target?.closest?.('.dummy-control')){
+        event.preventDefault();
+        api.run(()=>{state.dummyPreview=null;state.focusRole='dummy-toggle';});
+        return;
+      }
       if(event.key==='Enter'&&!event.isComposing&&event.target?.dataset?.dpsStart){
         event.preventDefault();
         event.target.closest('.dps-start')?.querySelector('[data-ss14-action="apply-dps-start"]')?.click();

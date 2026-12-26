@@ -1,9 +1,10 @@
 import { normalizeBuild } from "./engine.js";
 import { SEASON_DAMAGE_TYPE_LABELS } from './seasonDps.js';
+import {renderDummyControl} from './seasonTrainingDummy.js';
 import {dpsStartPlan,renderDpsStart,renderCandidateDpsInputs} from './seasonDpsStart.js';
 import { findItemById } from "./catalog.js";
 import { getIngameHeroArt } from "./ingameHeroArt.js";
-import { talentTreeIcon, seasonGearCardIcon } from "./ingameUiAssets.js";
+import { talentTreeIcon, seasonGearCardIcon, armoryMark, emptyGearMark } from "./ingameUiAssets.js";
 import { renderTalentScene, renderPactScene, pactRingImage, boardTalentNodes } from "./seasonBoardScenes.js";
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { spriteKeys, columns, rows as spriteRows } from "./data/heroTraitArtwork.generated.js";
@@ -40,7 +41,7 @@ import { corrosionCard, corrosionOptions,corrosionBasePool } from './seasonCorro
 import { calculateSeasonBuild, seasonGearSlotRollEntry } from './seasonBuild.js';
 import { parseSeasonComponentLines } from './seasonComponents.js';
 import { seasonExtensionRows } from './seasonExtensions.js';
-import { renderReasons } from './seasonResultPanels.js';
+import { renderReasons, renderDamageTypeShortcut } from './seasonResultPanels.js';
 import { renderDamageBreakdown, renderResourceChanges, renderSkillLevelChanges, renderSlotPreview, shelfTools, mobileDpsBar, plannerSearchKey, pickerSearchMatcher, BOARD_TITLES, renderBoardOptionChanges } from './seasonEditorTools.js';
 import { renderSlateEditor,slateEditorBoard,slatePreviewOffsets } from './seasonSlateEditor.js';
 import { regularSlateFamilies,seasonSlateOptionSource,season91SlateExportIssue } from './seasonDivinity.js';
@@ -135,14 +136,21 @@ export function renderHeroPath(s) {
     return `<div class="hunter-stage"><b class="hunter-level">${level}레벨</b><div class="hunter-stage-choices">${buttons}</div>${stage?heroMemorySlot(b,stage-1,level):''}</div>`;
   }).join('');
 }
+function heroIllustration(id, gallery=false) {
+  const art=getIngameHeroArt(id);
+  if(art)return `<img src="${esc(art)}" alt="" ${gallery?'loading="lazy"':'class="hunter-portrait"'}>`;
+  const trait=seasonHeroTraitOptions(id).find(t=>t.level===1);
+  return `<span class="hunter-insignia" aria-hidden="true">${traitEmblem(id,trait,'◆')}</span>`;
+}
 function heroPanel(s) {
   const b=s.document.targetBuild,id=b.hero?.branchId,hero=seasonHeroOptions().find(h=>h.id===id);
-  const art=getIngameHeroArt(id);
-  const portrait=art?`<img class="hunter-portrait" src="${esc(art)}" alt="">`:'';
+  const portrait=hero?heroIllustration(id):['lightning-shadow','wisdom-of-the-gods','seething-silhouette'].map(slug=>
+    `<img src="${getIngameHeroArt('hero-tlidb-com-cn-'+slug)}" alt="">`).join('');
+  const artwork=`<div class="hunter-art${hero?'':' hunter-lineup'}" aria-hidden="true">${portrait}</div>`;
   const heading=hero?`<h3>${esc(hero.name.replace('|',' · '))} <small>${esc(hero.title)}</small></h3>`:'';
   const level=field('레벨','hero-level',b.heroLevel??90,'min="1" max="100" step="1" aria-label="히어로 레벨"');
   const pick=button(hero?'히어로 변경':'히어로 선택','edit-slot','data-type="hero" data-role="hero-picker-open" aria-haspopup="dialog"');
-  return `<div class="hunter-scene"><h2 class="hunter-heading">히어로 · 추억</h2><div class="hunter-showcase">${portrait}<div class="hunter-caption">${heading}<div class="hunter-controls">${level}${pick}</div></div></div>
+  return `<div class="hunter-scene"><h2 class="hunter-heading">히어로 · 추억</h2><div class="hunter-showcase">${artwork}<div class="hunter-caption">${heading}<div class="hunter-controls">${level}${pick}</div></div></div>
     <div class="hunter-path${hero?'':' hunter-no-hero'}">${renderHeroPath(s)}</div></div>`;
 }
 function skillCardText(card) {
@@ -852,7 +860,7 @@ function equipmentPanel(s, category) {
     ?button('반지 교환','preview-ring-swap','data-role="ring-swap-open"'): '';
   const slots = `<nav class="equipped-list" aria-label="장비 슬롯"><header class="equipment-heading"><h2>장비</h2><div class="native-slot-actions">${swap}${shelf}</div></header><div class="gear-slots">${positions.map(i => {
       const current = b.gear.slots[i]?.itemId;
-      return button(`${current?icon(current):'<span class="empty-slot-mark" aria-hidden="true">＋</span>'}<span><small>${esc(label(i))}</small>${current?`<strong>${esc(title(current))}</strong>`:''}</span>`,
+      return button(`${current?icon(current):emptyGearMark(i)}<span><small>${esc(label(i))}</small>${current?`<strong>${esc(title(current))}</strong>`:''}</span>`,
         "inspect-gear", `data-index="${i}" data-role="gear-slot-${i}"${current?' class="is-filled"':''} aria-label="${esc(label(i)+' · '+(current?title(current):'미장착'))}" aria-haspopup="dialog" aria-expanded="${s.overlay?.type==='gear'&&selected===i}"`);
     }).join("")}</div></nav>`;
   const tools=s.section==='gear'?`<div class="home-gear-tools"><select aria-label="장비 부위" data-home-gear-slot data-role="home-gear-slot">${SEASON_GEAR_SLOT_LABELS.map((name,i)=>`<option value="${i}"${i===selected?' selected':''}>${esc(name)}</option>`).join('')}</select>${button('장비 제작','workshop-open',`data-kind="gear" data-index="${selected}"`)}${button('교체 추천','rank-slot-replacement',`data-index="${selected}" aria-label="${esc(label(selected))} 교체 추천"`)}</div>`:'';
@@ -990,8 +998,7 @@ function slotEditor(s) {
       ${candidate.candidate.report.fullDps.blockers.some(reason=>/레벨 히어로 특성/u.test(reason))?'<p>특성 선택 후 DPS 계산</p>':''}</section>`:'';
     const warning=!preview&&lostMemories?`<p class="hunter-warning">히어로를 바꾸면 장착한 추억 ${lostMemories}개가 해제됩니다.</p>`:'';
     return `<div class="hunter-filter"><label>히어로 검색<input type="search" data-hunter-filter value="${esc(query)}" aria-label="히어로 이름·칭호 검색" placeholder="이름·칭호"></label>${button(compare?'비교 끝내기':'교체 비교','compare-hunters',`data-role="hero-compare" aria-pressed="${compare}"`)}</div>${preview||warning}<div class="hunter-gallery">${options.map(h => {
-      const art = getIngameHeroArt(h.id);
-      return button(`${art ? `<img src="${esc(art)}" alt="" loading="lazy">` : ""}<span><strong>${esc(h.name.split('|').at(-1))}</strong><small>${esc(h.title)}</small></span>`,
+      return button(`${heroIllustration(h.id,true)}<span><strong>${esc(h.name.split('|').at(-1))}</strong><small>${esc(h.title)}</small></span>`,
         compare?"preview-hunter":"pick-hunter", `data-id="${esc(h.id)}" data-role="hero-choice-${esc(h.id)}" title="${esc(name(h))}" data-hunter-name="${esc(name(h))}" aria-pressed="${(candidateId??b.hero.branchId)===h.id}"${matches(name(h))?'':' hidden'}`);
     }).join("")}</div><p data-hunter-empty${options.some(h=>matches(name(h)))?' hidden':''}>검색 결과가 없습니다.</p>`;
   }
@@ -1841,8 +1848,10 @@ export function renderNativeDps(s) {
     analysis: () => renderResultAnalysis(s,{partial}),
   };
   return `<aside class="native-dps-dock" id="native-dps-summary" tabindex="-1" aria-label="SS14 계산 결과">
-    ${mobileDpsBar(s,esc(blockedStatus),{partial,review,start})}
+    ${mobileDpsBar(s,esc(blockedStatus),{partial,review,start,hasSkill})}
     <div class="native-result-summary" data-role="dps-result" tabindex="-1">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${status}</strong>
+    ${!partial?renderDamageTypeShortcut(s):''}
+    ${renderDummyControl(s,button)}
     ${s.rankTrialOrigin?button('기준 빌드 분석으로 돌아가기','return-rank-origin','data-role="return-rank-origin"'):''}
     ${partial?'':renderEditDpsComparison(s, true)}
     ${dpsLink}
@@ -1940,7 +1949,11 @@ export function renderSeasonPlanner(s) {
   const body = scene.section === "overview" ? `<div class="build-overview">${heroPanel(scene)}<div class="overview-loadout">${equipmentPanel(scene,'skills')}${equipmentPanel(scene,'gear')}</div>${homeBoards(scene)}</div>` : s.section === "hero" ? heroPanel(s) : ["skills", "gear"].includes(s.section) ? equipmentPanel(s, s.section)
     : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
   return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button('코드','open-ingame-code','data-role="open-code" aria-label="빌드 코드"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
-    <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">${button(s.navCollapsed?'☰':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}${tabs.filter(([id])=>id!=='support-matrix').map(([id, label]) => button(label, "section", `data-section="${id}" aria-pressed="${scene.section === id}"`)).join("")}</nav>
+    <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">
+      ${button(s.navCollapsed?'›':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}
+      ${tabs.filter(([id])=>id!=='support-matrix').map(([id,label])=>button(armoryMark(id)+`<span>${label}</span>`,
+        'section',`data-section="${id}" aria-pressed="${scene.section===id}" aria-label="${label}" title="${label}"`)).join('')}
+    </nav>
     <div data-editor-section="${esc(scene.section)}" class="native-content${scene.section==='farming'?' farm-content':''}"${s.overlay?' inert':''}><main class="season-native-scroll" tabindex="-1"><section class="planner-section ${scene.section === "hero" ? "hero-section" : ""}"><h1${hasPanelHeading?' class="panel-heading-accessible"':''}>${esc(tabs.find(([id]) => id === scene.section)?.[1])}</h1>${s.error&&!['board','files','ingame-code'].includes(s.overlay?.type) ? `<p role="alert">${esc(s.error)}</p>` : ""}${body}</section></main>
     ${scene.section==='farming'?'':renderNativeDps(s)}</div>
     ${overlay(s)}</div>`;

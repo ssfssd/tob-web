@@ -1154,7 +1154,12 @@ export function renderSkillCalculation(s,{partial=false,showIssues=true,sharedSk
   const inputs=showIssues&&actionIssues.length&&!s.showDpsNotes
     ? renderReasons(s,actionIssues,report.fullDps,index) : '';
   const dpsLabel=assumed?'스킬 방어 전 DPS':'스킬 DPS';
-  const total=amounts.length&&displayRow?.supported?calcGroup(dpsLabel,skillDps,calcRows(amounts),'selected-skill-dps'):
+  const burn=displayRow?.statusDamage;
+  const burnDetails=v.burnBlastDps>0 && Number.isFinite(burn?.secondaryFire) && Number.isFinite(burn.explosion)
+    ? calcGroup('점화 폭발 내역','',calcRows([
+      ['점화 정산 · 트루 대미지',number(burn.explosion)],['간접 화염 대미지',number(burn.secondaryFire)],
+    ]),'burn-blast-details') : '';
+  const total=amounts.length&&displayRow?.supported?calcGroup(dpsLabel,skillDps,calcRows(amounts)+burnDetails,'selected-skill-dps'):
     !displayRow?.supported&&inputs
       ? calcGroup(dpsLabel,skillDps,inputs,'selected-skill-dps'):
     `<p class="skill-calc-total" data-role="selected-skill-dps"><span>${dpsLabel}</span><b>${skillDps}</b></p>`;
@@ -1379,6 +1384,28 @@ export function renderNumbedCalculation(s) {
     button('마취 조건 편집','requirement','data-section="combat" data-field="thea-event" data-field-key="numbedEnabled"'),'numeric-numbed');
 }
 
+function canShowShares(rows,total) {
+  return total>0 && rows.every(r=>r.supported&&Number.isFinite(r.values.dps)&&r.values.dps>=0)
+    && Math.abs(rows.reduce((sum,r)=>sum+r.values.dps,0)-total)<Math.max(0.000001,total*1e-8);
+}
+
+export function renderDamageTypeShortcut(s) {
+  const full=s.report.fullDps;
+  if(s.pending.size||!full.supported||!canShowShares(full.rows??[],full.dps))return '';
+  const parts=seasonDamageTypeComposition(full)?.filter(p=>p.value>0).sort((a,b)=>b.value-a.value);
+  if(!parts||parts.length<2)return '';
+  const labels=parts.map(({type,value})=>{
+    const share=value/full.dps*100;
+    return SEASON_DAMAGE_BREAKDOWN_LABELS[type]+' '+(share<.01?'0.01% 미만':number(share)+'%');
+  });
+  const chart=parts.map(({type,value})=>`<i class="damage-${type}" style="flex-grow:${value/full.dps}"></i>`).join('');
+  const legend=parts.slice(0,2).map(({type},i)=>`<span class="damage-${type}">${esc(labels[i])}</span>`).join('');
+  const description=(parts.some(p=>p.type==='execute')?'속성·도태':'속성별')+' DPS 비중 보기 · '+labels.join(' · ');
+  return button(`<span class="damage-track" aria-hidden="true">${chart}</span>
+    <span class="damage-legend">${legend}${parts.length>2?' 외 '+(parts.length-2)+'종':''}<b aria-hidden="true">›</b></span>`,
+    'result-tab',`data-role="damage-types-shortcut" data-tab="analysis" data-focus-role="analysis-damage-types" aria-label="${esc(description)}"`);
+}
+
 function skillContributions(s,partial) {
   const metric=partial?'fullDps':preferredSeasonDpsMetric(s.report);
   const dps=s.report[metric];
@@ -1393,8 +1420,7 @@ function skillContributions(s,partial) {
   if(s.pending.size||!slots.length)return '';
   const included=partial?rows.filter(row=>row.supported):rows;
   const total=partial?.dps??dps.dps;
-  const reconciled=(partial||dps.supported) && total>0 && included.every(r=>r.supported&&Number.isFinite(r.values.dps)&&r.values.dps>=0)
-    && Math.abs(included.reduce((sum,r)=>sum+r.values.dps,0)-total)<Math.max(0.000001,total*1e-8);
+  const reconciled=(partial||dps.supported) && canShowShares(included,total);
   const nameFor=card=>card?.season==='SS14'&&card.koreanTextVerified?esc(card.name):'한국어 이름 미제공';
   const shareCell=value=>`<td>${number(value/total*100)}%<meter aria-hidden="true" min="0" max="100" value="${Math.min(100,value/total*100)}"></meter></td>`;
   const bySkill = new Map();

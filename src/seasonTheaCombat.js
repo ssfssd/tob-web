@@ -846,7 +846,7 @@ export function createTheaCombatTimeline(build, report, getReport, { seconds, wa
               if (inMeasurement(time)) reapedNativeRows.set(row.rowIndex,(reapedNativeRows.get(row.rowIndex)??0)+1);
               recordDamage(row.rowIndex,'reapingDps',amount,time);
               recordDamage(row.rowIndex,'numbedReapingDps',(row.combat.numbedDotWithoutAffliction ?? 0) * weight,time);
-              if (inMeasurement(time)) recordTypes(row.rowIndex,row.combat.persistentByType,weight);
+              if (inMeasurement(time)) recordTypes(row.rowIndex,{true:amount},1);
             }
           }
           const active = activeIgnites();
@@ -857,7 +857,7 @@ export function createTheaCombatTimeline(build, report, getReport, { seconds, wa
               const amount = effect.damage * multiplier;
               recordDamage(effect.row,'reapingDps',amount,time);
               recordDamage(effect.row,'igniteReapingDps',amount,time);
-              if (inMeasurement(time)) recordTypes(effect.row,{fire:amount},1);
+              if (inMeasurement(time)) recordTypes(effect.row,{true:amount},1);
             }
           }
         }

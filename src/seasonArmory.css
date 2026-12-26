@@ -1,0 +1,545 @@
+/* SS14 main editor. Keep board geometry, in-game item art and gear rarity colors intact. */
+.season-native[data-role="ss14-main-editor"] {
+  --scene-gold:#ffd081;
+  --scene-muted:#aabdc7;
+  --scene-line:#394955;
+  --ember:#ff9843;
+  --recess:#0d161e;
+  background:#101a23 url('../assets/ingame-ui/game/common-background.png') center/cover;
+  color:#ecf1f3;
+  scrollbar-color:#51626e #0f171f;
+  scrollbar-width:thin;
+}
+.season-native :is(button,input,select,textarea,summary):focus-visible {
+  outline:2px solid #ffce7d;
+  outline-offset:-2px;
+}
+.season-native > .planner-header {
+  margin:0;
+  background:linear-gradient(175deg,#202f3a,#121c25 78%);
+  border-bottom:1px solid #48545b;
+  box-shadow:0 2px 9px #0005;
+  padding-inline:clamp(10px,1.4vw,24px);
+}
+.season-native .native-brand {
+  position:relative;
+  padding-left:35px;
+  color:#fff0cf;
+  font:italic 900 25px/1 "Arial Black",Arial,sans-serif;
+  letter-spacing:-1px;
+}
+.season-native .native-brand::before {
+  content:"";
+  position:absolute;
+  left:0;
+  top:50%;
+  width:31px;
+  height:37px;
+  transform:translateY(-50%);
+  background:linear-gradient(165deg,#fff3b2 9%,#ffaf39 42%,#ff6423 79%);
+  clip-path:polygon(68% 0,59% 32%,93% 23%,66% 71%,100% 51%,47% 100%,58% 64%,37% 69%,51% 32%,22% 59%,30% 51%,21% 88%,0 52%,29% 18%,25% 34%);
+}
+.season-native .native-brand small {font:700 12px/1.4 "Torchlight UI",sans-serif;letter-spacing:.04em;margin-left:2px}
+.season-native .planner-header .build-chip input {
+  background:#08131c91;
+  color:#faf3e5;
+  border-bottom-color:#607889;
+  padding-inline:12px;
+}
+.season-native .planner-header [data-role="native-save-status"] {color:#b7c7d2}
+.season-native .planner-header button,
+.season-native :is(.home-gear-tools,.dummy-control,.hunter-controls,.native-slot-actions) button,
+.season-native .skill-overview > button {
+  border-radius:1px;
+  background:linear-gradient(#293b47,#1d2c36);
+  color:#e2eaf0;
+  border-color:#455764;
+}
+.season-native .planner-header .header-primary-actions button:first-child,
+.season-native .hunter-scene .hunter-controls button,
+.season-native .native-result-panel .dps-start > button,
+.season-native .native-numeric-stats > button[data-ss14-action="inspect-calculation-skill"] {
+  border:1px solid #ffc361;
+  color:#2a170d;
+  background:linear-gradient(108deg,#ffb13e,#ff9140 70%,#ffbe65);
+  font-weight:700;
+  clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px);
+}
+.season-native .planner-header button:not(:disabled):hover,
+.season-native .native-content:not(.farm-content) :is(.hunter-controls,.native-slot-actions,.home-gear-tools,.dps-start) button:not(:disabled):hover {
+  filter:brightness(1.15);
+  border-color:var(--scene-gold);
+}
+.season-native .planner-header button:disabled {opacity:.52}
+.season-native .planner-header [data-ss14-action="reset-build"] {color:#d2b7a8;background:transparent;border-color:#5d4f4b}
+.season-native .planner-header [data-ss14-action="reset-build"]:hover {color:#ffb591;border-color:#c46036}
+.season-native > .quick-category-menu {background:#0f1a23ed;border-color:#3a4952;gap:2px}
+.season-native > .quick-category-menu [data-section] {
+  position:relative;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  color:#b8cbd4;
+  background:none;
+  border:0;
+  border-radius:0;
+}
+.armory-mark,.gear-slots .empty-slot-mark svg {
+  width:21px;
+  height:21px;
+  flex:none;
+  stroke:currentColor;
+  stroke-linejoin:round;
+  stroke-linecap:round;
+  stroke-width:1.65;
+  fill:none;
+  pointer-events:none;
+}
+.season-native > .quick-category-menu [data-section]:is(:hover,:focus-visible) {background:#263946;color:#fff4df}
+.season-native > .quick-category-menu [data-section][aria-pressed="true"] {
+  box-shadow:inset 0 -3px var(--ember);
+  color:#ffdb96;
+  background:linear-gradient(0deg,#de752438,transparent);
+}
+.season-native > .quick-category-menu [data-section][aria-pressed="true"] .armory-mark {color:var(--ember)}
+@media(min-width:1001px) {
+  .season-native > .quick-category-menu {width:138px;padding:4px 0;gap:2px}
+  .season-native > .quick-category-menu [data-section] {justify-content:start;gap:10px;min-height:48px;padding:6px 10px 6px 16px;font-size:14px}
+  .season-native > .quick-category-menu [data-section][aria-pressed="true"] {
+    background:linear-gradient(100deg,#dd712d4d,#c775281a 87%,transparent 87%);
+    box-shadow:inset 3px 0 var(--ember);
+  }
+  .season-native > .quick-category-menu .nav-toggle {font:24px/1 Arial,sans-serif;text-align:right;padding-right:16px;min-height:34px;color:#b4c6cf}
+  .season-native > .quick-category-menu.is-folded {width:52px;padding-inline:0}
+  .season-native > .quick-category-menu.is-folded [data-section] {display:flex;justify-content:center;padding:0}
+  .season-native > .quick-category-menu.is-folded [data-section] span {display:none}
+  .season-native > .quick-category-menu.is-folded .nav-toggle {text-align:center;padding-inline:0}
+}
+@media(max-width:1000px) {
+  .season-native > .quick-category-menu .armory-mark {display:none}
+}
+
+/* The hero, controls and memories share one illustrated strip. */
+.season-native .season-native-scroll {padding:clamp(10px,1.25vw,22px)}
+.season-native .build-overview {gap:14px}
+.season-native .planner-section .hunter-scene {
+  --edge:clamp(10px,1vw,16px);
+  display:grid;
+  grid-template-columns:clamp(170px,29%,350px) minmax(0,1fr);
+  grid-template-rows:auto auto 1fr;
+  align-items:center;
+  column-gap:var(--edge);
+  padding:0 var(--edge) 0 0;
+  min-height:166px;
+  border:1px solid #4b606e;
+  background:linear-gradient(104deg,#234666bf 4%,#101b26eb 48%,#162733f7),url('../assets/ingame-ui/game/skill-pattern.png') left center/300px;
+  box-shadow:inset 0 1px #9cc5de21,0 3px 7px #070d1329;
+}
+.season-native .planner-section .hunter-showcase {display:contents}
+.season-native .hunter-scene .hunter-art {
+  position:relative;
+  grid-column:1;
+  grid-row:1/4;
+  align-self:stretch;
+  overflow:hidden;
+  min-height:166px;
+  background:radial-gradient(ellipse at 50% 64%,#5db4de80,transparent 66%),#183149;
+  clip-path:polygon(0 0,100% 0,94% 58%,99% 54%,93% 100%,0 100%);
+}
+.hunter-art::before,.hunter-art::after {content:"";position:absolute;inset:0;pointer-events:none}
+.hunter-art::before {background:url('../assets/ingame-ui/game/skill-rays.png') center center/cover;mix-blend-mode:screen;opacity:.35}
+.hunter-art::after {background:linear-gradient(0deg,#08131e8c,transparent 31%);box-shadow:inset 0 0 16px #0004}
+.season-native .hunter-scene .hunter-art > img {
+  display:block;
+  position:absolute;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:50% 22%;
+}
+.season-native .hunter-insignia {
+  display:grid;
+  position:absolute;
+  inset:0;
+  place-items:center;
+}
+.season-native .hunter-insignia .stage-emblem {width:clamp(66px,7vw,110px);height:auto;aspect-ratio:1;padding:0}
+.season-native .hunter-gallery button {border-radius:1px;background:#172632;border:1px solid #354959}
+.season-native .hunter-gallery button:hover {border-color:var(--scene-gold);background:#263c4b}
+.season-native .hunter-gallery .hunter-insignia {
+  position:relative;
+  height:80px;
+  padding:0;
+  background:radial-gradient(ellipse,#285071,#112231);
+}
+.season-native .hunter-gallery .hunter-insignia .stage-emblem {width:68px}
+.season-native .hunter-insignia .stage-emblem img {width:75%;height:75%;object-fit:contain}
+.season-native .hunter-scene .hunter-lineup {background:linear-gradient(110deg,#563740,#152434 32%,#244270 64%,#693c28)}
+.season-native .hunter-scene .hunter-lineup img {
+  width:43%;
+  object-position:50% 13%;
+  clip-path:polygon(28% 0,100% 0,72% 100%,0 100%);
+}
+.season-native .hunter-scene .hunter-lineup img:first-child {left:-5%;object-position:46% 7%;clip-path:polygon(0 0,100% 0,72% 100%,0 100%)}
+.season-native .hunter-scene .hunter-lineup img:nth-child(2) {left:27%;object-position:50% 18%}
+.season-native .hunter-scene .hunter-lineup img:last-child {left:59%;object-position:40% 16%;clip-path:polygon(28% 0,100% 0,100% 100%,0 100%)}
+.season-native .hunter-scene .hunter-heading {
+  grid-column:2;
+  margin:var(--edge) 0 6px;
+  padding:0;
+  border:0;
+  font-weight:700;
+  color:#fff1d9;
+}
+.season-native .hunter-scene .hunter-caption {display:flex;gap:6px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.season-native .hunter-scene .hunter-caption h3 {font-size:19px;line-height:1.35;color:#fff4d9;word-break:keep-all}
+.season-native .hunter-scene .hunter-caption h3 small {font-size:13px;display:inline-block}
+.season-native .hunter-controls {gap:8px}
+.season-native .hunter-controls label {display:flex;gap:7px;color:#c0d0dc}
+.season-native .hunter-controls button {min-height:36px;padding-inline:18px}
+.season-native .hunter-controls input {background:var(--recess);border-color:#526e81;text-align:center}
+.season-native .hunter-scene .hunter-path {min-width:0;padding:10px 0 var(--edge)}
+.season-native .hunter-scene .memory-slots {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.season-native .hunter-scene .hunter-path .memory-slot {
+  min-width:0;
+  border:1px solid #425462;
+  background:linear-gradient(100deg,#293c4a,#192733);
+  border-radius:0;
+  padding:7px;
+  gap:6px;
+  min-height:52px;
+  overflow-wrap:anywhere;
+  word-break:keep-all;
+}
+.season-native .hunter-scene .memory-slot small {color:#a9bac5}
+.season-native .hunter-scene .memory-slot img {flex:none;object-fit:contain}
+.season-native .hunter-scene .hunter-stage {border-color:#405360;background:#0c1821aa}
+.season-native .hunter-scene .hunter-trait {border-radius:0;background:#213541}
+.season-native .hunter-scene .hunter-stage>.memory-slot {max-width:none;justify-items:center}
+.season-native .hunter-scene .hunter-path :is(.memory-slot,.hunter-trait):not(:disabled):hover {background-color:#354a57;box-shadow:inset 0 0 0 1px #f7b055}
+
+/* Keep the equipped skill and its sockets together, even with long names. */
+.season-native .overview-loadout {gap:14px}
+@container (min-width:750px) {
+  .season-native .overview-loadout {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+}
+.season-native .planner-section :is(.skill-overview,.gear-slot-overview,.overview-boards > section) {
+  padding:0 10px 10px;
+  border:1px solid #3c5261;
+  background:#101c26db;
+  box-shadow:inset 0 1px #94bed114;
+}
+.season-native .planner-section .equipped-list {background:none}
+.season-native .planner-section :is(.equipped-list > header,.overview-boards h2) {
+  display:flex;
+  gap:6px;
+  align-items:center;
+  justify-content:space-between;
+  min-height:46px;
+  margin:0 -10px 9px;
+  padding:5px 10px;
+  box-sizing:border-box;
+  background:linear-gradient(102deg,#304453,#1a2c3800 88%);
+  border-bottom:1px solid #405765;
+}
+.season-native .planner-section :is(.equipped-list > header,.overview-boards) h2 {color:#f4f0e6;font-size:16px}
+.season-native .planner-section .equipped-list > header h2 {margin:0}
+.season-native .planner-section :is(.equipped-list h2,.overview-boards h2 button)::before {
+  content:"";
+  display:inline-block;
+  width:4px;
+  height:14px;
+  margin-inline:3px 9px;
+  transform:skew(-16deg);
+  vertical-align:-1px;
+  background:var(--ember);
+}
+.season-native .planner-section [data-role="skill-energy"] {margin:0;padding:0;white-space:nowrap;font-size:13px;color:#bad1e0}
+.season-native .planner-section [data-role="skill-energy"] strong {display:inline;color:#90dfff;font-variant-numeric:tabular-nums}
+.season-native .skill-overview .equipped-list {gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.season-native .skill-overview .skill-chain {border:0;background:none;padding:0;gap:6px;min-width:0}
+.season-native .skill-overview .skill-chain:has(.chain-supports) {grid-column:1/-1}
+.season-native .skill-overview > button {margin-top:9px;width:100%;min-height:40px;color:#cadbe7}
+.season-native .skill-overview .skill-chain > button,
+.season-native .gear-slot-overview .gear-slots > button {
+  position:relative;
+  border:1px solid #374b58;
+  border-radius:0;
+  min-height:50px;
+  gap:8px;
+  padding:6px 8px;
+  background:linear-gradient(105deg,#152532,#14212b);
+  box-shadow:inset 0 2px 4px #06101855;
+}
+.season-native .skill-overview .skill-chain > button small,.season-native .gear-slots button small {color:#b4cad5;font-size:13px}
+.season-native .skill-overview .skill-chain > button .chain-skill-level {color:#fed689}
+.season-native .skill-overview .skill-chain > button img {width:38px;height:38px;object-fit:contain}
+.season-native .skill-overview .skill-chain:first-of-type > button,
+.season-native .skill-overview .skill-chain:has(.chain-supports) > button {
+  min-height:59px;
+  border-color:#4d7e96;
+  background:linear-gradient(105deg,#224765,#1a2d3c);
+}
+.season-native .skill-overview .skill-chain:first-of-type > button small {color:#fff1bd}
+.season-native .skill-overview .chain-supports :is(button,.chain-locked) {border-radius:0;background-color:#0c151d;border-color:#41515e}
+.season-native .skill-overview .chain-supports button {color:#c0ddee}
+.season-native .skill-overview .chain-supports button.chain-open-next {color:#f5c264}
+.season-native .skill-overview .chain-locked {color:#72838d}
+.season-native .skill-chain > button .empty-slot-mark {
+  position:relative;
+  isolation:isolate;
+  background:#4b697a;
+  color:#a5c5d5;
+  clip-path:polygon(50% 0,94% 25%,94% 75%,50% 100%,6% 75%,6% 25%);
+}
+.season-native .skill-chain > button .empty-slot-mark::before {
+  content:"";
+  position:absolute;
+  inset:1px;
+  background:var(--recess);
+  clip-path:inherit;
+  z-index:-1;
+}
+.season-native .gear-slot-overview .gear-slots {gap:6px}
+.season-native .gear-slot-overview .gear-slots > button {min-height:60px}
+.season-native .gear-slots > button > span {min-width:0;overflow-wrap:anywhere;word-break:keep-all}
+.season-native .gear-slots > button img {width:40px;height:42px;object-fit:contain}
+.season-native .gear-slots .empty-slot-mark {color:#829eae}
+.season-native .gear-slots .empty-slot-mark svg {width:29px;height:29px}
+.season-native .gear-slots > button:not(.is-filled)::after {
+  content:"+";
+  position:absolute;
+  right:5px;
+  top:2px;
+  color:#8ba3b4;
+  font-size:13px;
+}
+.season-native .gear-slot-overview .gear-slots > button.is-filled {
+  background:linear-gradient(115deg,#473622,#23282a 86%);
+  border-color:#936942;
+  color:#ffcd8c;
+}
+.season-native .planner-section .equipped-list button:not(:disabled):is(:hover,:focus-visible) {
+  border-color:#f1bd70;
+  background-color:#374553;
+  box-shadow:inset 0 0 12px #f2a54320;
+}
+.season-native .planner-section .equipped-list button:hover .empty-slot-mark {color:#ffe2a9}
+
+/* Combat readout. A missing number must never look like a measured zero. */
+.season-native .native-dps-dock {
+  padding:0 14px 18px;
+  border-color:#52636e;
+  background:#101a22f5;
+  font-variant-numeric:tabular-nums;
+}
+.season-native .native-dps-dock > * {flex-shrink:0;min-width:0}
+.season-native .native-result-summary {
+  margin-inline:-14px;
+  padding:16px 14px 10px;
+  background:linear-gradient(108deg,#1d2d39 24%,#142433c9),url('../assets/ingame-ui/game/skill-pattern.png') top right/240px;
+  border-bottom:1px solid #41535f;
+}
+.season-native .native-result-summary > small {color:#c9d8e0;font-size:13px;letter-spacing:.04em}
+.season-native .native-result-summary > strong,
+.season-native .native-result-summary .native-assumed-line strong {
+  margin:1px 0 7px;
+  color:#ffc268;
+  font-size:clamp(21px,2.15vw,34px);
+  line-height:1.3;
+  font-weight:700;
+}
+.season-native .native-result-summary .native-edit-comparison p {margin:6px 0 0;font-size:13px}
+.season-native .native-result-summary button {border-radius:0}
+.season-native .native-result-summary [data-role="damage-types-shortcut"] {
+  width:100%;
+  padding:4px 0;
+  background:none;
+  border:0;
+  color:#c9dbe5;
+  font-size:12px;
+  min-height:40px;
+  text-align:left;
+}
+.season-native [data-role="damage-types-shortcut"][hidden] {display:none}
+.season-native [data-role="damage-types-shortcut"]:hover {color:white;background:#33506754}
+.damage-physical {--damage-color:#b4c6cf}
+.damage-fire {--damage-color:#ff884a}
+.damage-cold {--damage-color:#63c8ff}
+.damage-lightning {--damage-color:#ffdc5e}
+.damage-erosion {--damage-color:#c48aff}
+.damage-true {--damage-color:#fff3d7}
+.damage-execute {--damage-color:#ff6380}
+.damage-track,.damage-legend {display:flex;width:100%;align-items:center}
+.damage-track {height:5px;gap:1px;background:#10171f;transform:skewX(-22deg)}
+.damage-track i {height:100%;background:var(--damage-color)}
+.damage-legend {gap:2px 10px;flex-wrap:wrap;margin-top:5px}
+.damage-legend span {color:var(--damage-color);word-break:keep-all}
+.damage-legend b {margin-left:auto;font:18px/1 Arial,sans-serif}
+.season-native [data-role="analysis-damage-types"] {scroll-margin-block:55px 10px}
+.season-native .dummy-control {margin-top:8px}
+.season-native .dummy-control[hidden],.season-native #dummy-preview[hidden] {display:none}
+.season-native .dummy-control > button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:4px;
+  width:100%;
+  padding:6px 9px;
+  font-size:13px;
+  min-height:37px;
+  background:#0c1721b8;
+  color:#d7e5ed;
+  border-color:#405564;
+}
+.season-native .dummy-control > button b {color:#ffce82;font-weight:500}
+.season-native .dummy-control > button b::after {content:"";display:inline-block;margin:0 2px 3px 7px;width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.season-native .dummy-control > button[aria-expanded="true"] b::after {transform:rotate(225deg);margin-bottom:0}
+.season-native #dummy-preview {background:#0c171f;padding:0 7px 6px;border:1px solid #405564;border-top:0}
+.dummy-rows > p,.dummy-rows > small {display:block;color:#bacbd4;font-size:12px;line-height:1.5;margin:0;padding:6px 0}
+.season-native .dummy-rows > button {
+  display:grid;
+  grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) auto;
+  gap:4px;
+  align-items:center;
+  font-variant-numeric:tabular-nums;
+  min-height:52px;
+  width:100%;
+  padding:5px;
+  border:0;
+  border-bottom:1px solid #334754;
+  background:#142531;
+  color:#ecf4fa;
+  font-size:14px;
+  text-align:left;
+}
+.dummy-rows button > span {display:grid;gap:2px;overflow-wrap:anywhere;word-break:keep-all}
+.dummy-rows button > span:nth-child(2) {text-align:right}
+.dummy-rows small,.dummy-rows button > span > span {font-size:12px;color:#b8cad6}
+.dummy-rows button i {min-width:27px;color:#ffce89;font:inherit;font-size:13px;text-align:center}
+.season-native .dummy-rows button[aria-current="true"] {opacity:1;background:#333027;box-shadow:inset 2px 0 var(--ember);color:#ffda98}
+.season-native .dummy-control .is-increase {color:#73e8bd}
+.season-native .dummy-control .is-decrease {color:#ff9484}
+.season-native .dummy-shift {display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;margin:7px 0 0;color:#b3c9d4;font-size:13px}
+.season-native .dummy-shift b {margin-left:auto;color:#f6efdf;font-weight:500}
+.season-native .native-result-summary .native-edit-comparison.is-compact {padding-bottom:0;margin:0;border:0}
+.season-native .native-result-summary .native-edit-comparison > button {
+  background:none;
+  padding:3px 0;
+  border:0;
+  min-height:28px;
+  color:#c9dce4;
+  font-size:13px;
+}
+.season-native .native-result-summary .native-edit-comparison > button::after {content:"  ›";color:var(--scene-gold)}
+.season-native #dummy-preview > button {padding:6px 8px;width:100%;min-height:36px;font-size:13px}
+.season-native .dummy-control button:is(:hover,:focus-visible):not(:disabled) {background:#294252;color:white;border-color:#d8b477}
+.season-native .native-dps-dock .native-result-tabs {gap:0;background:#12202a;padding:0;margin:10px 0;border-bottom:1px solid #475965}
+.season-native .native-dps-dock .native-result-tabs button {
+  min-height:40px;
+  padding:7px 2px;
+  border:0;
+  border-radius:0;
+  color:#c5d3dd;
+  background:none;
+  font-size:14px;
+}
+.season-native .native-result-tabs button:hover {background:#253946}
+.season-native .native-dps-dock .native-result-tabs button[aria-pressed="true"] {
+  color:#ffdb9c;
+  background:#a76a2529;
+  box-shadow:inset 0 -3px var(--ember);
+}
+.season-native .native-result-panel :is(.native-stat-list,.native-skill-stats) {background:#0c151d}
+.season-native .native-stat-list .native-stat-cell {min-height:33px;border-bottom:1px solid #23333d}
+.season-native .native-stat-list .native-stat-cell dt {color:#b9cbd4;font-size:13px}
+.season-native .native-stat-list .native-stat-cell dd {font-size:14px;color:#f7f2df}
+.season-native .native-numeric-stats > .native-stat-link {border-radius:0;border-color:#41596a;color:#e6f6ff;background:#203849}
+.season-native .native-result-panel :is(.dps-start,.skill-calculation details) {border-color:#395261;background:#182a36;border-radius:0}
+.season-native .skill-calculation dl {background:#0d1921}
+.season-native .mobile-dps-bar {background:#162732;border-color:var(--ember)}
+.mobile-dps-action {flex:none;color:var(--scene-gold);font-weight:500}
+
+.season-native .season-native-modal:not(.board-drawer) {
+  border-radius:1px;
+  background:#111d26;
+  border-color:#50606b;
+}
+.season-native .season-native-modal:not(.board-drawer) > header {
+  background:linear-gradient(100deg,#2c404e,#121c26);
+  color:#fff1d3;
+  border-bottom:1px solid #526674;
+}
+.season-native .season-native-modal > :is(header,footer) button {border-radius:1px}
+.season-native .season-native-modal > .drawer-dps {background:#152530;border-color:#b37e46}
+.season-native .season-native-modal > .drawer-dps strong {color:#ffd089}
+.season-native .equipment-catalog .catalog-rail {background:#101b24}
+.season-native .equipment-catalog .catalog-rail button[aria-pressed="true"] {background:#3b3329;color:#ffdb9b;box-shadow:inset 3px 0 var(--ember)}
+.season-native .equipment-drawer .equipment-catalog {background:#111e28;border-color:#334857}
+.season-native .skill-link-board {
+  border-left:1px solid #324959;
+  background:linear-gradient(107deg,#0c1821f5,#142431eb),url('../assets/ingame-ui/game/skill-pattern.png') center/320px;
+}
+.season-native .skill-link-board :is(.skill-board-costs,footer) {border-color:#405563;color:#f9d590}
+.season-native .skill-board-socket > button:first-child {background:#0b131a;border-color:#425968;color:#d2e6ef}
+.season-native .skill-board-socket > button:first-child[aria-pressed="true"] {background:#44301c;border-color:#f9ca72;box-shadow:0 0 0 1px #f6ae51}
+.season-native .skill-board-socket small {color:#cbdbe3}
+.season-native .skill-candidate-row {background:#192a36;border-radius:0}
+.season-native :is(.skill-catalog,.equipment-catalog) .native-picker-list button[data-ss14-action="quick-equip"] {
+  background:#282922;
+  border-color:#776045;
+  color:#ffdc9d;
+  border-radius:1px;
+}
+.season-native :is(.skill-catalog,.equipment-catalog) .native-picker-list button:not(:disabled):is(:hover,:focus-visible) {background:#2d414d;box-shadow:inset 2px 0 #ffb457}
+@media(min-width:1200px) {
+  .season-native .native-content:not(.farm-content) {grid-template-columns:minmax(0,1fr) clamp(316px,25vw,392px)}
+}
+@media(min-width:761px) and (max-width:1000px) {
+  .season-native .native-content:not(.farm-content) {grid-template-columns:minmax(0,1fr) 265px}
+  .season-native > .quick-category-menu [data-section] {padding-inline:8px;font-size:14px}
+}
+@container(max-width:509px) {
+  .season-native .gear-slot-overview .equipped-list > .gear-slots {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(min-width:510px) {
+  .season-native .gear-slot-overview .gear-slots > button {min-height:90px}
+  .season-native .gear-slot-overview .gear-slots > button > .empty-slot-mark svg {width:33px;height:33px}
+}
+@container(max-width:690px) {
+  .season-native .build-overview .hunter-scene {grid-template-columns:minmax(115px,33%) minmax(0,1fr);grid-template-rows:auto 1fr auto;padding:0}
+  .season-native .build-overview .hunter-scene .hunter-art {grid-row:1/3;min-height:124px}
+  .season-native .build-overview .hunter-scene .hunter-caption {padding:0 7px 8px 0}
+  .season-native .build-overview .hunter-scene .hunter-path {grid-column:1/-1;padding:8px}
+}
+@media(max-width:760px) {
+  .season-native .native-brand {padding-left:0}
+  .season-native .native-brand::before {display:none}
+  .season-native .planner-section .hunter-scene {grid-template-columns:minmax(105px,36%) minmax(0,1fr);grid-template-rows:auto 1fr auto;padding:0}
+  .season-native .hunter-scene .hunter-art {grid-row:1/3;min-height:138px}
+  .season-native .hunter-scene .hunter-path {grid-column:1/-1;padding:8px}
+  .season-native .hunter-scene .hunter-caption {padding:0 6px 8px 0}
+  .season-native .hunter-scene .hunter-caption h3 {font-size:16px}
+  .season-native .hunter-scene .hunter-controls {gap:5px}
+  .season-native .hunter-scene .hunter-controls button {min-height:40px;padding-inline:12px;font-size:14px}
+  .season-native .hunter-scene .hunter-controls input {min-height:36px;width:54px}
+  .season-native .hunter-scene .hunter-path .memory-slots .memory-slot {flex-direction:column;text-align:center;justify-content:center;padding:5px 2px;gap:2px}
+  .season-native .hunter-scene .hunter-path .memory-slots .memory-slot img {width:27px;height:27px}
+  .season-native .hunter-scene .memory-slot span {font-size:12px}
+  .season-native .native-dps-dock {padding-inline:12px;min-height:100%}
+  .season-native .mobile-dps-bar {min-height:46px}
+  .season-native .mobile-dps-bar small {overflow-wrap:anywhere}
+  .season-native .native-result-summary {padding:12px;margin-inline:-12px}
+  .season-native .dummy-control > button,.season-native #dummy-preview > button {min-height:44px}
+  .season-native .native-dps-dock .native-result-tabs button {min-height:44px}
+  .season-native .planner-section .skill-overview .skill-chain > button,
+  .season-native .planner-section .gear-slot-overview .gear-slots > button {padding:5px;gap:5px}
+  .season-native .gear-slots > button img {width:32px;height:36px}
+}
+@media(max-width:370px) {
+  .season-native .hunter-scene .hunter-controls {flex-direction:column;align-items:start}
+  .season-native .planner-section .hunter-scene .hunter-art {min-height:148px}
+  .season-native .skill-chain > button .empty-slot-mark {width:24px}
+  .season-native .gear-slots > button:not(.is-filled)::after {display:none}
+}
