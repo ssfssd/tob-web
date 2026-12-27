@@ -5,7 +5,7 @@ import { editSeasonWorkspace } from './seasonWorkspace.js';
 import { compareSeasonDpsSnapshots } from './seasonAdvisor.js';
 import { compareSeasonPartialDps } from './seasonCalculationIssues.js';
 import { itemGearKind } from './seasonItemCraft.js';
-import { normalizeBuild } from './engine.js';
+import { normalizeBuild } from './buildModel.js';
 import { getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { summarizeSeasonOptionSources } from './seasonNumericStats.js';
 import { describeSeasonOptionChange } from './seasonNumericStatsView.js';

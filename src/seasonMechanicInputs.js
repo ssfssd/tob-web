@@ -26,6 +26,8 @@ export function validHeroCombatInputs(inputs) {
   const value = inputs.heroCombat;
   if (value !== undefined && (!value || typeof value !== "object" || Array.isArray(value)
     || !Object.entries(value).every(([key, n]) => validCombatValue(SEASON_HERO_COMBAT_FIELDS[key], n)))) return false;
-  return inputs.mechanicReceipts === undefined || inputs.mechanicReceipts && typeof inputs.mechanicReceipts === "object"
-    && !Array.isArray(inputs.mechanicReceipts) && Object.entries(inputs.mechanicReceipts).every(([url, hash]) => Object.hasOwn(seasonMechanicPins(), url) && /^[a-f0-9]{64}$/u.test(hash));
+  if(inputs.mechanicReceipts===undefined)return true;
+  const pins=seasonMechanicPins();
+  return inputs.mechanicReceipts && typeof inputs.mechanicReceipts === "object"
+    && !Array.isArray(inputs.mechanicReceipts) && Object.entries(inputs.mechanicReceipts).every(([url, hash]) => Object.hasOwn(pins, url) && /^[a-f0-9]{64}$/u.test(hash));
 }

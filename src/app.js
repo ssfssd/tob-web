@@ -22,6 +22,7 @@ import { getExactBarrierBurstMechanicLocale } from "./barrierBurstMechanics.js";
 import { formatAppDateTime } from "./dateTimePresentation.js";
 import { getIngameHeroArt } from "./ingameHeroArt.js";
 import { createSeasonPlanner } from "./seasonPlanner.js";
+import { takeSeasonEditor, hasBoardChanges } from "./seasonApp.js";
 import { watchWebRelease } from './webRelease.js';
 import { pactPointStyle, renderPactConnections } from "./ingameLayout.js";
 import { getGearLocaleText, renderGearLocaleText } from "./gearLocale.js";
@@ -1172,7 +1173,8 @@ const state = {
   pendingSlot: null,
 };
 
-const seasonPlanner = createSeasonPlanner(localStorage, state.build, { sourceUnavailable: Boolean(getBuildStorageRevision(state.build)?.unreadable), recoverDraft:true });
+const transferredEditor = takeSeasonEditor();
+const seasonPlanner = transferredEditor ?? createSeasonPlanner(localStorage, state.build, { sourceUnavailable: Boolean(getBuildStorageRevision(state.build)?.unreadable), recoverDraft:true });
 let currentBuildRevision = getBuildStorageRevision(state.build);
 let noticeTimer = 0;
 let overlayOpenerToken = null;
@@ -14599,10 +14601,7 @@ window.addEventListener("storage", (event) => {
 
 // Saving replaces the document object, so an untouched board is recognized by its contents.
 function openBoardEdited() {
-  const { overlay, document: current } = seasonPlanner.state;
-  const board = overlay?.type === "board" ? overlay : overlay?.boardDraft;
-  return Boolean(board && (board.pending?.size
-    || JSON.stringify(board.document.targetBuild) !== JSON.stringify(current.targetBuild)));
+  return hasBoardChanges(seasonPlanner.state);
 }
 
 window.addEventListener("beforeunload", (event) => {
@@ -14684,6 +14683,12 @@ window.addEventListener("keydown", (event) => {
 });
 
 state.advisorWorkspace = latestSeasonWorkspace(state.advisorSeasonWorkspaces.documents, state.build);
+if(transferredEditor){
+  seasonPlanner.state.overlay=null;
+  seasonPlanner.state.notice='';
+  state.view='planner';
+  initializeLegacyRuntime();
+}
 const releaseBar = document.querySelector('[data-current-release]');
 const resumeKey = 'tob.web-release.resume';
 if (releaseBar?.dataset?.currentRelease) {

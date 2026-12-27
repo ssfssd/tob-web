@@ -1,4 +1,4 @@
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import {assertFarming, validFarming, validGameNumber} from './seasonFarming.js';
 import {restoreCustomOptionText} from './seasonCustomOptions.js';
 import { memoryBaseSource } from './seasonMemoryQuality.js';
@@ -41,12 +41,20 @@ import { applySeasonHeroSelection, validSeasonHeroSelection, editSeasonHeroSelec
 import { editNativeSeasonSelection, setSeasonCoreTalent } from "./seasonNativeSelections.js";
 import { editNativeDivinity } from "./seasonNativeDivinity.js";
 import { editNativeExtension, clearNativeExtension, nativeModuleOptions, nativeElixirOptions, nativeModuleForItem } from "./seasonNativeExtensions.js";
-import { validLogReview, editLogReview, LOG_REVIEW_GROUPS, LOGIN_REVIEW_GROUPS } from "./seasonLogReview.js";
+import { validLogReview, editLogReview, sharedLogReview, LOG_REVIEW_GROUPS, LOGIN_REVIEW_GROUPS } from "./seasonLogReview.js";
 
 export const SEASON_WORKSPACE_STORAGE_KEY = "tob.season-workspaces.v1";
 const MODEL = "tlidb-ss14-editable-v1";
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const json = (value) => JSON.stringify(value);
+// Object key order has no meaning in a JSON backup. Keep array order and
+// compare all fields, including unknown fields retained by migrations.
+function sameJson(left,right){
+  const a=json(left),b=json(right);
+  if(a===b)return true;
+  const ordered=(_,v)=>object(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v;
+  return JSON.stringify(left,ordered)===JSON.stringify(right,ordered);
+}
 function pinManaObservation(source, inputs) {
   if (Number.isFinite(inputs.character?.observedManaRecovery) && !inputs.observedManaRecoveryBasis)
     inputs.observedManaRecoveryBasis=observedManaRecoveryBasis(source,calculateSeasonBuild(source));
@@ -215,7 +223,7 @@ function inheritGearResourceStates(before, after, slotIndex) {
 function validDocument(document) {
   if (!object(document) || document.schemaVersion !== 1 || !Number.isInteger(document.revision) || document.revision < 0
     || typeof document.id !== "string" || !document.id || document.id === document.sourceBuild?.id
-    || !(isSeasonMigrationSource(document.sourceBuild) || json(document.sourceBuild) === json(sharedBase()))
+    || !(isSeasonMigrationSource(document.sourceBuild) || sameJson(document.sourceBuild,sharedBase()))
     || !Number.isFinite(Date.parse(document.createdAt)) || !Number.isFinite(Date.parse(document.updatedAt))) return false;
   const target = document.targetBuild;
   if (!object(target) || typeof target.name !== "string" || !target.name.trim() || target.name.length > 160
@@ -246,8 +254,10 @@ function validDocument(document) {
   if (!validSeasonSlateSelections(target)) return false;
   if (!validSeasonMemoryBases(target) || !((target.hero?.memories ?? []).every(validMemoryQuality))) return false;
   if (!validSeasonMemoryRolls(target)) return false;
-  if (target.ss14Inputs.extensionInputs !== undefined && !validSeasonExtensionInputs(target, projectSeasonComponents(target).rows.flatMap((r) => r.extensionControls ?? []))) return false;
-  if (target.ss14Inputs.destinyRolls !== undefined && !validSeasonDestinyRolls(target, projectSeasonComponents(target).rows.flatMap((r) => r.destinyRollControls ?? []))) return false;
+  let projection;
+  const rows=()=>projection??=projectSeasonComponents(target).rows;
+  if (target.ss14Inputs.extensionInputs !== undefined && !validSeasonExtensionInputs(target, rows().flatMap((r) => r.extensionControls ?? []))) return false;
+  if (target.ss14Inputs.destinyRolls !== undefined && !validSeasonDestinyRolls(target, rows().flatMap((r) => r.destinyRollControls ?? []))) return false;
   if (target.ss14Inputs.blessings !== undefined && (!object(target.ss14Inputs.blessings)
     || !Object.entries(target.ss14Inputs.blessings).every(([key, value]) => SEASON_BLESSINGS.includes(key) && validBlessingCount(value)))) return false;
   if (target.ss14Inputs.blessingRuleReceipts !== undefined && (!object(target.ss14Inputs.blessingRuleReceipts)
@@ -270,7 +280,7 @@ function validDocument(document) {
       && object(binding) && Number.isInteger(binding.value) && binding.value >= 0 && binding.value <= 1000
       && /^[a-f0-9]{64}$/u.test(binding.sourcePageSha256)))) return false;
   if (target.ss14Inputs.componentConditions) {
-    const controls = projectSeasonComponents(target).rows.flatMap((r) => r.conditionControls);
+    const controls = rows().flatMap((r) => r.conditionControls);
     for (const [key, binding] of Object.entries(target.ss14Inputs.componentConditions)) {
       const control = controls.find((c) => c.key === key && c.sourcePageSha256 === binding.sourcePageSha256);
       if (control && !validSeasonConditionValue(control, binding.value)) return false;
@@ -346,7 +356,7 @@ function validDocument(document) {
     const caps=calculateSeasonBuild(target,{includeTheaAverage:false}).blessings.caps;
     if(Object.entries(target.ss14Inputs.blessings).some(([key,value])=>value>caps[key]))return false;
   }
-  return json(target) === json(targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
+  return sameJson(target,targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
 
 function applyTrainingDummy(target, level) {
@@ -1016,15 +1026,56 @@ export function applySeasonConfigurationTransfer(document, currentBuild, draft) 
   return prepareSeasonConfigurationTransfer(document, currentBuild, draft.groups).document;
 }
 
+// Keep only the validation result for the exact serialized revision. Callers
+// always receive a fresh parse, never a shared, mutable build or saved copy.
+const checkedWorkspaces=new WeakMap();
+function readWorkspaceList(storage) {
+  const raw=storage.getItem(SEASON_WORKSPACE_STORAGE_KEY);
+  const value=raw===null?{schemaVersion:1,documents:[]}:JSON.parse(raw);
+  if(!object(value)||value.schemaVersion!==1||!Array.isArray(value.documents))throw Error('invalid');
+  const cached=checkedWorkspaces.get(storage);
+  let issues=cached?.raw===raw?cached.issues:null;
+  if(!issues){
+    const counts=new Map();
+    for(const row of value.documents)counts.set(row?.id,(counts.get(row?.id)??0)+1);
+    issues=[];
+    value.documents.forEach((row,index)=>{
+      const duplicate=typeof row?.id==='string'&&counts.get(row.id)>1;
+      try{if(!duplicate&&validDocument(row))return;}catch{ /* Isolate a damaged entry. */ }
+      const name=row?.targetBuild?.name;
+      issues.push({index,name:typeof name==='string'?name.slice(0,160):'',duplicate});
+    });
+    checkedWorkspaces.set(storage,{raw,issues});
+  }
+  const blocked=new Set(issues.map(i=>i.index));
+  return {raw,value,issues,documents:value.documents.filter((_,i)=>!blocked.has(i))};
+}
 export function loadSeasonWorkspaces(storage) {
   try {
-    const raw = storage.getItem(SEASON_WORKSPACE_STORAGE_KEY);
-    if (raw === null) return { documents: [], error: "" };
-    const value = JSON.parse(raw);
-    if (!object(value) || value.schemaVersion !== 1 || !Array.isArray(value.documents)
-      || !value.documents.every(validDocument) || new Set(value.documents.map((row) => row.id)).size !== value.documents.length) throw new Error("invalid");
-    return { documents: value.documents, error: "" };
-  } catch { return { documents: [], error: "저장된 SS14 편집 문서를 읽을 수 없습니다. 기존 저장 내용은 변경하지 않았습니다." }; }
+    const {documents,issues}=readWorkspaceList(storage);
+    return {documents,error:'',issues:issues.map(i=>({...i}))};
+  } catch { return {documents:[],issues:[],error:"저장된 SS14 편집 문서를 읽을 수 없습니다. 기존 저장 내용은 변경하지 않았습니다."}; }
+}
+
+export function exportWorkspaceRecovery(storage,index){
+  if(index===undefined){
+    const raw=storage.getItem(SEASON_WORKSPACE_STORAGE_KEY);
+    if(raw===null)throw Error('저장된 원본을 찾지 못했습니다.');
+    return raw;
+  }
+  const {value,issues}=readWorkspaceList(storage);
+  if(!issues.some(i=>i.index===index))throw Error('저장 목록이 변경되었습니다. 불러오기를 다시 여세요.');
+  return JSON.stringify({format:'tob-season-workspace',version:1,document:value.documents[index]},null,2);
+}
+function listForWrite(storage){
+  try{return readWorkspaceList(storage);}
+  catch{throw Error('저장된 SS14 편집 문서를 읽을 수 없습니다. 기존 저장 내용은 변경하지 않았습니다.');}
+}
+function storeList(storage,loaded,documents,issues){
+  const text=json({...loaded.value,documents});
+  if(storage.getItem(SEASON_WORKSPACE_STORAGE_KEY)!==loaded.raw)throw Error('다른 탭에서 저장 목록이 변경되었습니다. 다시 열어 주세요.');
+  writeStorage(storage,SEASON_WORKSPACE_STORAGE_KEY,text);
+  checkedWorkspaces.set(storage,{raw:text,issues});
 }
 
 function writeStorage(storage,key,text){
@@ -1035,19 +1086,22 @@ function writeStorage(storage,key,text){
 export function saveSeasonWorkspaces(storage, changes, { now = new Date() } = {}) {
   if (!changes.every(validDocument) || new Set(changes.map(document=>document.id)).size!==changes.length)
     throw new Error("SS14 편집 문서 형식을 확인할 수 없습니다.");
-  const loaded = loadSeasonWorkspaces(storage);
-  if (loaded.error) throw new Error(loaded.error);
-  const documents=new Map(loaded.documents.map(document=>[document.id,document]));
+  const loaded=listForWrite(storage);
+  const documents=loaded.value.documents.slice();
+  const protectedIds=new Set(loaded.issues.map(({index})=>documents[index]?.id));
   const updatedAt=now.toISOString();
   const saved=changes.map(document=>{
-    const existing=documents.get(document.id);
-    if((existing?.revision??0)!==document.revision || existing&&json(existing.sourceBuild)!==json(document.sourceBuild))
+    if(protectedIds.has(document.id))throw Error('확인이 필요한 저장본을 보호했습니다. 새 사본으로 저장하세요.');
+    const index=documents.findIndex(row=>row?.id===document.id);
+    const existing=documents[index];
+    if((existing?.revision??0)!==document.revision || existing&&!sameJson(existing.sourceBuild,document.sourceBuild))
       throw new Error("다른 탭에서 문서가 변경되었습니다. 저장 문서를 다시 열어 주세요.");
     const next={...structuredClone(document),revision:document.revision+1,updatedAt};
-    documents.set(next.id,next);
+    if(index<0)documents.push(next);
+    else documents[index]=next;
     return next;
   });
-  writeStorage(storage,SEASON_WORKSPACE_STORAGE_KEY, json({ schemaVersion: 1, documents:[...documents.values()] }));
+  storeList(storage,loaded,documents,loaded.issues);
   return saved;
 }
 
@@ -1056,13 +1110,13 @@ export function saveSeasonWorkspace(storage, document, options) {
 }
 
 export function deleteSeasonWorkspace(storage, { id, revision }) {
-  const loaded=loadSeasonWorkspaces(storage);
-  if(loaded.error)throw Error(loaded.error);
+  const loaded=listForWrite(storage);
   const current=loaded.documents.find(document=>document.id===id);
   if (!current || current.revision!==revision) throw Error('저장 목록이 바뀌었습니다. 불러오기를 다시 열어 확인하세요.');
-  const documents=loaded.documents.filter(document=>document.id!==id);
-  writeStorage(storage,SEASON_WORKSPACE_STORAGE_KEY,json({schemaVersion:1,documents}));
-  return documents;
+  const removed=loaded.value.documents.indexOf(current);
+  const issues=loaded.issues.map(row=>({...row,index:row.index>removed?row.index-1:row.index}));
+  storeList(storage,loaded,loaded.value.documents.filter(row=>row!==current),issues);
+  return loaded.documents.filter(row=>row!==current);
 }
 
 export function exportSeasonWorkspace(document) {
@@ -1080,6 +1134,7 @@ export function shareableSeasonBuild(document) {
     [id, captureSeasonConfiguration(target, id)]));
   const gear = inputs.configurations.gear.fields.gear;
   if (Array.isArray(gear?.inventory)) gear.inventory = [];
+  if(inputs.logReview)inputs.logReview=sharedLogReview(target);
   return { name: target.name, levels: [...target.skillLevels], inputs };
 }
 

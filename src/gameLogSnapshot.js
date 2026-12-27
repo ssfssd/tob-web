@@ -1,3 +1,5 @@
+export const LOCAL_LOG_MAX_BYTES = 128 * 1024 * 1024;
+
 // Unreal's pretty-printed Lua trees use column positions, not indentation depth.
 // Keep the source in memory only. Never print values from an unfiltered tree.
 export function parseTree(lines) {

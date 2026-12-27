@@ -1,4 +1,15 @@
 /* SS14 main editor. Keep board geometry, in-game item art and gear rarity colors intact. */
+.tob-start {display:grid;place-content:center;justify-items:center;min-height:85dvh;text-align:center;padding:20px;
+  color:#d0dce3;background:linear-gradient(#0c151dbf,#0c151df2),url('../assets/ingame-ui/game/common-background.png') center/cover}
+#app:not(:empty)+.tob-start {display:none}
+.tob-start strong {font-size:30px;letter-spacing:.05em;color:#ffd081}
+.season-native .login-reading progress {display:block;width:100%;max-width:440px;height:10px;margin:12px 0;accent-color:var(--ember)}
+.tob-start small {font-size:15px;color:#c1d3dc}
+.tob-start a {display:inline-block;color:#ffc172;padding:12px;text-underline-offset:4px}
+.season-native .ss14-recovery {border-left:3px solid var(--ember);background:#171f25;padding:10px 12px;margin:12px 0}
+.ss14-recovery summary {color:var(--scene-gold);cursor:pointer}
+.ss14-recovery > div {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.ss14-recovery > div+div {border-top:1px solid var(--scene-line);margin-top:8px;padding-top:8px}
 .season-native[data-role="ss14-main-editor"] {
   --scene-gold:#ffd081;
   --scene-muted:#aabdc7;
@@ -424,6 +435,8 @@
 .season-native .dummy-shift {display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;margin:7px 0 0;color:#b3c9d4;font-size:13px}
 .season-native .dummy-shift b {margin-left:auto;color:#f6efdf;font-weight:500}
 .season-native .native-result-summary .native-edit-comparison.is-compact {padding-bottom:0;margin:0;border:0}
+.season-native .edit-dps-range {color:#d8e5eb;font-size:13px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.season-native .edit-dps-inputs {display:block;color:#e0be83;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .season-native .native-result-summary .native-edit-comparison > button {
   background:none;
   padding:3px 0;

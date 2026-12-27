@@ -1,4 +1,4 @@
-import {normalizeBuild} from './engine.js';
+import {normalizeBuild} from './buildModel.js';
 import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {getSeasonPickerOptions, getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS, isTwoHandedWeapon} from './seasonSelections.js';
 import {seasonTalentNodes, selectedSeasonSpirit} from './seasonNativeSelections.js';

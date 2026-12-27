@@ -203,7 +203,7 @@ function renderPactReplacementLoss(slot,index,esc,label='교체 시 해제'){
 
 export function pactLevelLabel(spirit) {
   if(spirit.level==null)return '레벨 미확인';
-  const source=spirit.assumedMaxLevel?' (기본값)':spirit.earlierLogin?' (이전 로그인)':'';
+  const source=spirit.assumedMaxLevel?' (기본값)':spirit.earlierLogin?' (이전 로그인)':spirit.rememberedLevel?' (기억한 값)':'';
   return 'Lv.'+spirit.level+source;
 }
 
@@ -363,6 +363,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     `${o?occupiedActions?.(i,renderPactReplacementLoss(slot,i,esc,'함께 해제'))
       ??button('정령 교체','pact-roster',`data-index="${i}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
     ${slot?.spirit?.earlierLogin?'<p>이전 로그인에서 확인한 레벨입니다.</p>':''}
+    ${slot?.spirit?.rememberedLevel?'<p>로그에 레벨이 없어 이 캐릭터에 기억한 레벨을 적용했습니다. 아래에서 변경할 수 있습니다.</p>':''}
     ${slot?.spirit?.assumedMaxLevel?'<p>로그에 레벨이 없어 6레벨을 기본값으로 적용했습니다. 실제 레벨이 낮으면 아래에서 변경하세요.</p>':''}
     ${o?select('정령 레벨','scene-level','spirit-level',slot.spirit.level,o.levels.map(n=>({id:n,name:n+'레벨'})),`data-slot="${i}"`):''}
     ${o?`<h4>현재 레벨 효과</h4><p>${esc(levelText)}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;

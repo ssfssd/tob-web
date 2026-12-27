@@ -1,9 +1,9 @@
-import { parseTree, extractSnapshot, logGroupComplete } from "./gameLogSnapshot.js";
+import { parseTree, extractSnapshot, logGroupComplete, LOCAL_LOG_MAX_BYTES } from "./gameLogSnapshot.js";
 import { createGameLogReplay } from "./gameLogReplay.js";
 import { captureLogGear, inspectLogGear } from "./seasonLogGear.js";
 import { previewLogSlates } from "./seasonLogSlates.js";
 import { findItemById } from "./catalog.js";
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS } from "./seasonSelections.js";
 import { seasonSupportOptions } from "./seasonSupport.js";
 import { exportSeasonWorkspace, importSeasonWorkspace, editSeasonWorkspace } from "./seasonWorkspace.js";
@@ -11,7 +11,7 @@ import { assertLocalLogAccess } from "./runtimePolicy.js";
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {GRANTED_FLAME,IMMOLATING_AMULET} from './seasonCurrentDatabase.js';
 
-export const LOCAL_LOG_MAX_BYTES = 128 * 1024 * 1024;
+export { LOCAL_LOG_MAX_BYTES };
 const gearSlots = { 1: 2, 2: 0, 3: 1, 4: 3, 5: 4, 6: 7, 7: 8, 8: 6, 9: 5, 10: 9 };
 // ItemMgr copies Item.Level into SkillData.Level; SkillEquipMgr sends that
 // level to FSkillItemData. SkillItemLevel is not the equipped skill level.
@@ -103,14 +103,27 @@ export async function readLocalGameLog(file) {
   return records;
 }
 
-function match(options, nativeId, category) {
-  // Older catalogs are used only for stable identity. All selectable items and
-  // numeric authority come from the verified SS14 options above. The candidate
-  // is shown before application; ambiguous identifiers never auto-select.
-  const current=SS14_LOGIN_IDS[category]?.[nativeId];
-  const hits = options.filter(option => current===option.id || Object.values(findItemById(option.id)?.tlidbText ?? {})
-    .some(locale => locale.sourceDataIds?.some(id => String(id) === String(nativeId))));
-  return hits.length === 1 ? hits[0].id : "";
+// Index each published option list once. One native ID can occur in several
+// locales on the same item, but two matching items must still be rejected.
+const loginOptionIndex=new WeakMap();
+function match(options,nativeId,category) {
+  let index=loginOptionIndex.get(options);
+  if(!index){
+    index=new Map();
+    const idsByOption=new Map();
+    for(const [id,option] of Object.entries(SS14_LOGIN_IDS[category]??{})){
+      if(!idsByOption.has(option))idsByOption.set(option,new Set());
+      idsByOption.get(option).add(id);
+    }
+    for(const option of options){
+      const ids=idsByOption.get(option.id)??new Set();
+      for(const locale of Object.values(findItemById(option.id)?.tlidbText??{}))
+        for(const id of locale.sourceDataIds??[])ids.add(String(id));
+      for(const id of ids)index.set(id,index.has(id)?'':option.id);
+    }
+    loginOptionIndex.set(options,index);
+  }
+  return index.get(String(nativeId))??'';
 }
 
 export function previewLocalGameLog(record, { moment = "latest" } = {}) {

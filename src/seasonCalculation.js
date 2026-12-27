@@ -1,7 +1,7 @@
 import {flameFocusSource} from './seasonFlameFocus.js';
 import {resolveSeasonSkillLevel} from './seasonSkillLevels.js';
 import { findItemById } from "./catalog.js";
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { parseSeasonSkillMechanics } from "./seasonSkillMechanics.js";
 import { evaluateTlidbSkillDamage } from "./tlidbSkillDamageRuntime.js";
 import { SS14_DPS_RULES } from "./data/ss14DpsRules.generated.js";

@@ -3,7 +3,7 @@ import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { SS14_CARDS } from "./data/ss14Cards.generated.js";
 import { t } from "./i18n.js";
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { SS14_LOG_COMPLETION } from "./data/ss14LogCompletion.generated.js";
 import { SS14_CURRENT_IDENTITIES } from "./seasonCurrentDatabase.js";
 import { SS14_MODULE_CARDS } from "./data/ss14ModuleCards.generated.js";

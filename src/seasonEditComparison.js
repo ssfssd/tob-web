@@ -13,6 +13,7 @@ import { SEASON_BLESSINGS, blessingConditionValue, blessingLabel } from './seaso
 import { boundSeasonConditions, matchingNearbyEnemyCounts, nearbyEnemyCountInput, nearbyEnemyCountLabel, nearbyEnemyGroups } from './seasonEffectConditions.js';
 import { isAuraActivationControl } from './seasonNetherModifiers.js';
 import { SEASON_HERO_COMBAT_FIELDS } from './seasonMechanicInputs.js';
+import { SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 
 export function encounterInputChanges(before, after, metric) {
   const old=before.document.targetBuild, current=after.document.targetBuild;
@@ -145,6 +146,44 @@ export function encounterInputChanges(before, after, metric) {
   return changes;
 }
 
+// Describe inputs that changed, without attributing the entire DPS delta to a
+// single option. The comparison metric decides separately whether DPS is valid.
+export function seasonEditSummary(before,after){
+  const changes=[];
+  const different=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
+  const levels=(label,a,b)=>Number.isInteger(a)&&Number.isInteger(b)&&a!==b
+    ?label+' Lv.'+a+' → Lv.'+b:label;
+  if(before.heroLevel!==after.heroLevel)changes.push(levels('히어로',before.heroLevel,after.heroLevel));
+  if(different(before.hero,after.hero))changes.push('히어로 특성·추억');
+  for(const [i,label] of SEASON_GEAR_SLOT_LABELS.entries()){
+    const a=before.gear?.slots?.[i],b=after.gear?.slots?.[i];
+    if(a?.itemId!==b?.itemId)changes.push(label+(a?.itemId?b?.itemId?' 교체':' 해제':' 장착'));
+    else if(different(a,b)||different(before.ss14Inputs?.gear?.[i],after.ss14Inputs?.gear?.[i]))changes.push(label+' 옵션');
+  }
+  for(const kind of ['active','passive']){
+    const a=before.skills?.[kind]??[],b=after.skills?.[kind]??[];
+    for(let i=0;i<Math.max(a.length,b.length);i++){
+      if(!different(a[i],b[i]))continue;
+      const label=kind==='passive'?'패시브 '+(i+1):i?'액티브 '+(i+1):'주력 스킬';
+      if(a[i]?.skillId!==b[i]?.skillId)changes.push(label+' 변경');
+      else if(a[i]?.level!==b[i]?.level)changes.push(levels(label,a[i]?.level,b[i]?.level));
+      else changes.push(label+(different(a[i]?.supports,b[i]?.supports)?' 보조':' 설정'));
+    }
+  }
+  if(different(before.talents,after.talents))changes.push('재능');
+  for(let i=0;i<3;i++){
+    const from=before.pact?.slots?.[i],to=after.pact?.slots?.[i];
+    if(!different(from,to))continue;
+    const a=from?.spirit,b=to?.spirit,label='정령 '+(i+1)+'번';
+    if(a?.spiritId!==b?.spiritId)changes.push(label+' 변경');
+    else if(a?.level!==b?.level)changes.push(levels(label,a?.level,b?.level));
+    else changes.push(label+' 계약');
+  }
+  if(different(before.divinity,after.divinity))changes.push('신격 석판');
+  const summary=changes.slice(0,2).join(' · ');
+  return changes.length>2?summary+' 외 '+(changes.length-2)+'건':summary;
+}
+
 export function compactSeasonEditDelta(comparison) {
   const baseline = comparison?.baseline;
   const value = baseline?.supported ? baseline : comparison?.previous;
@@ -211,6 +250,8 @@ export function createSeasonEditComparison(document, report, describeLoadoutChan
       const hasLoadout=changed&&describeLoadoutChanges;
       let loadout;
       return {changed,...compare('fullDps'),assumed,
+        get summary(){return seasonEditSummary(from.document.targetBuild,to.document.targetBuild);},
+        get previousSummary(){return last?seasonEditSummary(last.document.targetBuild,to.document.targetBuild):null;},
         get loadoutChanges(){
           if(!hasLoadout)return null;
           if(!loadout){

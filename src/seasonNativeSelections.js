@@ -19,15 +19,19 @@ import {editInverse,inverseGeometry} from './seasonInverseImage.js';
 
 const ko = value => typeof value === "string" && /[가-힣]/u.test(value) && !/\p{Script=Han}/u.test(value) ? value : "한국어 원문 미제공";
 const verified = page => page?.season === "SS14" && page.sourceSeasonEvidence?.actualSeason === 14 && page.sourceSeasonEvidence.verificationComplete;
+const memoryOptions=new WeakMap();
 export function seasonMemoryOptions(index) {
   const type = SS14_MEMORIES.types[index];
   if (!type) return null;
+  if(memoryOptions.has(type))return memoryOptions.get(type);
   const row = ref => ref && SS14_MEMORIES.pages[`ko/${ref.slug}`]?.rows.find(r => r.id === ref.modifierId);
-  return { ...type, name: ko(SS14_MEMORIES.pages[`ko/${type.sourcePath}`]?.name),
+  const options={ ...type, name: ko(SS14_MEMORIES.pages[`ko/${type.sourcePath}`]?.name),
     bases: type.baseGroups.map(group => ({ id: group.id, name: ko(row(group.rows[0])?.text).replace(/\s*\+[\d,.]+\s*%?$/u, '').trim() })),
     affixes: type.affixGroups.flatMap(group => group.tiers.filter(t => t.ref && row(t.ref)).map(t => ({
       id: `${group.id}|${t.tierId}`, groupId: group.id, tierId: t.tierId, tier: row(t.ref).tier, kind: group.kind, name: ko(row(t.ref).text),
     }))) };
+  memoryOptions.set(type,options);
+  return options;
 }
 export function seasonTalentBoards() {
   return Object.values(SS14_COMPONENTS.pages).filter(p => p.locale === "en" && p.category === "talents" && verified(p))
@@ -86,8 +90,9 @@ export function setSeasonCoreTalent(board,node,value) {
 }
 const dropNames=new Set(ss14DropNames);
 export const seasonSpiritIcon=id=>ss14PactIcons[SS14_SPIRIT_NAMES[id]?.name];
+let spiritOptions;
 export function seasonSpiritOptions() {
-  return SS14_COMPONENTS.spiritIdentities.flatMap(identity => {
+  return spiritOptions??=SS14_COMPONENTS.spiritIdentities.flatMap(identity => {
     const page = SS14_COMPONENTS.pages[`https://tlidb.com/en/${identity.id}`];
     const korean = SS14_COMPONENTS.pages[`https://tlidb.com/ko/${identity.id}`];
     if (!verified(page) || !verified(korean)) return [];
@@ -375,6 +380,8 @@ export function editNativeSeasonSelection(target, edit) {
       delete slot.spirit.assumedMaxLevel;
       if(edit.earlierLogin===true)slot.spirit.earlierLogin=true;
       else delete slot.spirit.earlierLogin;
+      if(edit.rememberedLevel===true)slot.spirit.rememberedLevel=true;
+      else delete slot.spirit.rememberedLevel;
     }
     capture(target, "pact");
   } else return false;

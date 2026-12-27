@@ -1,7 +1,7 @@
 import { prismResources } from './seasonPrismEffects.js';
 import { findItemById } from "./catalog.js";
 import { SS14_CURRENT_IDENTITIES } from "./seasonCurrentDatabase.js";
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { calculateSeasonSkill } from "./seasonCalculation.js";
 import { projectTonicSupports } from "./seasonUtilitySkills.js";
 import { projectTriggeredDefense, calculateWithMediums } from './seasonMediumTriggers.js';

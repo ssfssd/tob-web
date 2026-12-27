@@ -13,7 +13,7 @@ import { SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
 import { UPGRADE_GROUPS, GEAR_UPGRADE_SOURCES, BLOCKED_CANDIDATE_PAGE_SIZE, RANKED_CANDIDATE_PAGE_SIZE, CRAFT_RANK_TIERS } from './seasonUpgradeRanking.js';
 import { SS14_CARDS } from './data/ss14Cards.generated.js';
 import { seasonSupportKoreanCard } from './seasonSupport.js';
-import { normalizeBuild } from './engine.js';
+import { normalizeBuild } from './buildModel.js';
 import { effectSourceLabel, excludedSeasonHitRoutes } from './seasonEffectSources.js';
 import { seasonSkillCalculationLevel, seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { seasonMinionProfile } from './seasonMinions.js';
@@ -120,7 +120,15 @@ export function renderEditDpsComparison(s, compact = false) {
     : value.encounterMatches === false ? '전투 조건 변경' : '비교 보류';
   if (compact) {
     const change = compactSeasonEditDelta(assumed || comparison);
-    if (change) return `<section class="native-edit-comparison is-compact" data-role="native-edit-comparison" aria-label="편집 전후 DPS 비교"><p>${change.previous?'직전 대비':'기준 대비'} <strong class="${change.value.delta>0?'is-increase':'is-decrease'}">${deltaText(change.value)}</strong></p></section>`;
+    if (change) {
+      const summary=change.previous?comparison.previousSummary??comparison.summary:comparison.summary;
+      const range=metricLabel+' '+number(change.value.baseValue)+' → '+number(change.value.value);
+      return `<section class="native-edit-comparison is-compact" data-role="native-edit-comparison" aria-label="편집 전후 DPS 비교">
+        <div class="edit-dps-range">${esc(range)}</div>
+        <p>${change.previous?'직전 대비':'기준 대비'} <strong class="${change.value.delta>0?'is-increase':'is-decrease'}">${deltaText(change.value)}</strong></p>
+        ${summary?`<span class="edit-dps-inputs" data-role="edit-dps-inputs">${esc(summary)}</span>`:''}
+      </section>`;
+    }
     if (baseline.supported) return '';
     const hasComparison = encounterChanges?.length || s.report.fullDps.supported || Number.isFinite(baseline.value) || Number.isFinite(baseline.baseValue) || Number.isFinite(previous?.baseValue)
       || baseline.encounterMatches===false && s.report.assumedDps?.supported;

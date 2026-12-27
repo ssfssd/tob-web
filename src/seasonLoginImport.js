@@ -1,5 +1,4 @@
-import {lastLogin} from './seasonLoginFile.js';
-import {loginPactHistory} from './seasonLoginPact.js';
+import {readLoginSnapshot} from './seasonLoginReader.js';
 import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
 import {previewLocalGameLog,skillSlot} from './localGameLogImport.js';
 import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './seasonReferenceCharacter.js';
@@ -110,10 +109,21 @@ function contracts(root,history) {
 
 // Only selections made through the editor and compact, curated messages may
 // leave this function. No account, instance, source line or raw record persists.
-export async function readLoginBuild(file,current,isCurrent) {
-  const past=loginPactHistory();
-  const snapshot=await lastLogin(file,isCurrent,past);
-  if(!snapshot)return null;
+export async function readLoginBuild(file,current,isCurrent,options={}) {
+  const active=()=>!options.signal?.aborted&&(!isCurrent||isCurrent());
+  const checkpoint=async percent=>{
+    options.progress?.(percent);
+    if(typeof window!=='undefined'){
+      if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+      else await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    return active();
+  };
+  const result=await readLoginSnapshot(file,isCurrent,{
+    signal:options.signal,progress:percent=>options.progress?.(Math.floor(percent*.7)),
+  });
+  if(!result||!active())return null;
+  const {snapshot,history}=result;
   const {root}=snapshot;
   if(root.player?.SeasonId!==1601)throw Error('SS14 로그인 기록을 확인할 수 없습니다. SS14 캐릭터에 다시 접속하세요.');
   const level=root.player.Level;
@@ -153,18 +163,28 @@ export async function readLoginBuild(file,current,isCurrent) {
     if(hero.extra?.id||hero.extra?.detail?.BaseId)warn('hero','추가 추억의 효과를 확인하세요.');
     collect('hero','추억','memories',(d,rows)=>applyLoginMemories(d,list(hero.memories),rows));
   }
+  const match=await options.spiritMemory?.read(root);
+  if(!await checkpoint(76))return null;
   const boards=careers(root,warn);
   if(!boards.length||omitted(snapshot,'geniusInfos'))warn('talents',boards.length?'재능 목록이 잘려 기록된 포인트만 반영했습니다.':'재능 보드 기록이 없습니다.');
   collect('talents','재능','talents',(d,rows)=>importReferenceTalents(d,boards,rows));
   doc=applyPrism(doc,root,warn);
-  const history=past.resolve(snapshot);
+  if(!await checkpoint(80))return null;
   if(root.ContractInfosV2?.ContractDatas===undefined)warn('pact','정령의 장착 기록이 없습니다.');
   else{
     if(omitted(snapshot,'ContractInfosV2'))warn('pact','정령의 계약 포인트 일부가 생략되었습니다.');
     collect('pact','전투 정령','pact',(d,rows)=>applyPetContracts(d,contracts(root,history),rows,{login:true}));
+    if(match)for(const [slotIndex,slot] of doc.targetBuild.pact.slots.entries()){
+      const spirit=slot?.spirit;
+      if(!spirit?.assumedMaxLevel)continue;
+      const value=match.levels?.[spirit.spiritId];
+      if(Number.isInteger(value)&&value>=1&&value<=6)
+        doc=edit(doc,{kind:'spirit-level',slotIndex,value,rememberedLevel:true});
+    }
     if(history.farming.pets.some(([id])=>id))doc=edit(doc,{kind:'farming',value:history.farming});
     if(history.unknownDrops.length)warnings.add('드롭 정령 '+history.unknownDrops.join('·')+'번의 장착 또는 승급 기록이 불완전합니다.');
   }
+  if(!await checkpoint(86))return null;
   const record=extractSnapshot(snapshot,{source:'local',sha256:'local-only'});
   const viewBoard=!!history.viewSlates&&!record.slatesObserved;
   if(viewBoard){
@@ -179,6 +199,7 @@ export async function readLoginBuild(file,current,isCurrent) {
     if(!record.groupCompleteness[key]||selected.length!==record[key].length)
       warn(key,label+' 기록이 일부 생략되었거나 장착 위치가 불분명합니다.');
     collect(key,label,key,(d,rows)=>applyCharacterEquipment(d,selected,rows));
+    if(!await checkpoint(key==='gear'?90:94))return null;
   }
   if(doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME)
     warn('skills','장비가 부여한 메인 스킬을 가져왔습니다. 스킬 자체 대미지 수치는 미확인입니다.');
@@ -200,7 +221,8 @@ export async function readLoginBuild(file,current,isCurrent) {
   if(defaultSlots.length)warnings.add('전투 정령 '+defaultSlots.join('·')+'번은 승급 기록이 없어 6레벨을 기본값으로 적용했습니다. 정령을 눌러 레벨을 바꿀 수 있습니다.');
   const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
   const details={
-    ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel).length,
+    ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel&&!s.spirit.rememberedLevel).length,
+    rememberedRanks:slots.filter(s=>s.spirit.rememberedLevel).length,
     defaultRanks:defaultSlots.length,
     viewRanks:counts.pact?history.viewRanks:0,
     viewPoints:counts.pact?history.viewPoints:0,
@@ -211,5 +233,6 @@ export async function readLoginBuild(file,current,isCurrent) {
     prerequisites:total(s=>s.loginPoints?.prerequisites?.length??0),
     earlierPoints:total(s=>s.loginPoints?.earlier?.length??0),
   };
-  return {document:doc,counts,details,warnings:[...warnings]};
+  if(!await checkpoint(97))return null;
+  return {document:doc,counts,details,warnings:[...warnings],...(match?{match:{salt:match.salt,key:match.key}}:{})};
 }

@@ -30,12 +30,20 @@ function completePoints(root,latest,prior,clipped){
   for(const {areaId,servantId} of latest?.pets??equipped(root)){
     if(!Number.isSafeInteger(areaId)||areaId<1||areaId>3||!Number.isSafeInteger(servantId)||servantId<=0)continue;
     const selected=new Map(points.filter(p=>inArea(p,areaId)).map(p=>[p.contractPointId,p]));
+    const path=order.map(n=>areaId*100+n);
     for(const record of prior){
       if(record.scheme!==latest.scheme&&(!record.fromView||record.scheme!=null)||
         !record.pets.some(p=>p.areaId===areaId&&p.servantId===servantId))break;
       const candidates=record.points.filter(p=>inArea(p,areaId));
+      // Check the whole area before borrowing any of its points. An older
+      // disabled prerequisite cannot explain a newer active descendant.
+      const end=path.findLastIndex(id=>selected.get(id)?.isActive);
+      const required=path.slice(0,Math.min(Math.max(end,0),11));
+      const disabled=path.slice(0,11).findIndex(id=>selected.get(id)?.isActive===false);
       if(candidates.some(p=>{
         const now=selected.get(p.contractPointId);
+        if(!now&&!p.isActive&&required.includes(p.contractPointId))return true;
+        if(!now&&p.isActive&&disabled>=0&&path.indexOf(p.contractPointId)>disabled)return true;
         return now&&(now.isActive!==p.isActive||now.slotType!==p.slotType||JSON.stringify(now.tattoInfo)!==JSON.stringify(p.tattoInfo));
       }))break;
       for(const p of candidates)if(!selected.has(p.contractPointId)){
@@ -46,7 +54,6 @@ function completePoints(root,latest,prior,clipped){
     }
     // An explicit inactive node invalidates the inference. Never invent a
     // tattoo, an extra socket size, or the effect of an unobserved item.
-    const path=order.map(n=>areaId*100+n);
     const end=path.findLastIndex(id=>selected.get(id)?.isActive);
     if(end<=0)continue;
     const prefix=path.slice(0,Math.min(end,11));
@@ -57,14 +64,14 @@ function completePoints(root,latest,prior,clipped){
   }
   return points;
 }
-function owner(root){
+export function loginOwner(root){
   const p=root.player;
   if(!known(p?.PlayerId)||p.SeasonId!==1601||!Number.isInteger(p.Level)||p.Level<1||p.Level>100||
      p.UserId!==undefined&&!known(p.UserId)||!known(p.HeroPurchaseId))return null;
   return JSON.stringify([p.SeasonId,p.PlayerId,p.UserId,p.HeroPurchaseId]);
 }
 function observed(root) {
-  const key=owner(root),pets=equipped(root),roster=rosterOf(root);
+  const key=loginOwner(root),pets=equipped(root),roster=rosterOf(root);
   if(!key||!pets.length||pets.length>6||roster.length>300||
      new Set(pets.map(p=>p.areaId)).size!==pets.length)return null;
   const points=pointsOf(root);
@@ -122,7 +129,7 @@ export function loginPactHistory() {
     },
     resolve({root,truncated}){
       const latest=observed(root);
-      const prior=latest?records.reverse().filter(r=>r.key===latest.key&&r.level<=latest.level):[];
+      const prior=latest?records.filter(r=>r.key===latest.key&&r.level<=latest.level).reverse():[];
       const candidate=views.get(latest?.key);
       const view=candidate&&candidate.level===latest.level&&latest.pets.filter(p=>p.areaId<=3&&p.servantId)
         .every(p=>candidate.pets.some(s=>s.areaId===p.areaId&&s.servantId===p.servantId))?candidate:null;

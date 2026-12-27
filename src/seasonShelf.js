@@ -1,4 +1,4 @@
-import {normalizeBuild} from './engine.js';
+import {normalizeBuild} from './buildModel.js';
 import {captureSeasonConfiguration} from './seasonConfiguration.js';
 import {getSeasonSelectionOptions} from './seasonSelections.js';
 import {seasonMemoryOptions,seasonTalentNodes} from './seasonNativeSelections.js';

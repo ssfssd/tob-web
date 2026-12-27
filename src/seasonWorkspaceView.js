@@ -5,7 +5,7 @@ import { SS14_CARDS } from "./data/ss14Cards.generated.js";
 import { SS14_GEAR_EN } from "./data/ss14Gear.en.generated.js";
 import { corrosionCard,corrosionOptions,corrosionBasePool } from './seasonCorrosion.js';
 import { parseTlidbGearTooltip } from "./tlidbGearTooltipCalculation.js";
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { findItemById } from "./catalog.js";
 import { getSeasonPickerOptions, getSeasonSelectionRecord, SEASON_GEAR_SLOT_LABELS } from "./seasonSelections.js";
 import { exportSeasonWorkspace } from "./seasonWorkspace.js";

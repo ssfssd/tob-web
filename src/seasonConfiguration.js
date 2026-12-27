@@ -42,6 +42,9 @@ export function validPactAllocations(pact) {
     if(slot?.fatePoint!==undefined&&slot.fatePoint!==true||
        slot?.spirit?.earlierLogin!==undefined&&slot.spirit.earlierLogin!==true)return false;
     const spirit=slot?.spirit;
+    if(spirit?.rememberedLevel!==undefined&&
+       (spirit.rememberedLevel!==true||spirit.assumedMaxLevel||spirit.earlierLogin||
+        !Number.isInteger(spirit.level)||spirit.level<1||spirit.level>6))return false;
     if(spirit?.assumedMaxLevel!==undefined&&
        (spirit.assumedMaxLevel!==true||spirit.level!==6||spirit.earlierLogin))return false;
     if(slot?.loginPoints!==undefined){

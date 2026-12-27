@@ -71,6 +71,7 @@ function allowed(label, entry) {
   if (label === "Medium Talent or Legendary Medium Talent") return ["Medium Talent", "Legendary Medium Talent"].includes(type);
   return label === type;
 }
+const slateChoices=new Map();
 export function seasonSlateOptions(label) {
   if (label?.startsWith('nether:')) return netherTalentOptions(label);
   if (copyOptions[label]) {
@@ -78,6 +79,7 @@ export function seasonSlateOptions(label) {
     const lines = page.body.split("\n").filter(line => !line.startsWith("(")).slice(0, copyOptions[label].length);
     return copyOptions[label].map((id, i) => ({ id, name: safeKo(page.title), detail: safeKo(lines[i]) }));
   }
+  if(slateChoices.has(label))return slateChoices.get(label);
   const result = items.flatMap(item => {
     const entry = seasonSlateEntry(item.id);
     const ko = netherTalent(entry?.id)?.ko ?? (entry && koreanByKey.get(entryKey(entry.section,entry.id)));
@@ -86,6 +88,7 @@ export function seasonSlateOptions(label) {
   if (label === 'Ultimate Nether King Talent Node') for (const option of netherTalentOptions(label)) {
     if (!result.some(r=>seasonSlateEntry(r.id)?.id===netherTalent(option.id)?.id)) result.push(option);
   }
+  if(result.length)slateChoices.set(label,result);
   return result;
 }
 export function season91SlateExportIssue(build){

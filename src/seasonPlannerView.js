@@ -1,4 +1,4 @@
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { SEASON_DAMAGE_TYPE_LABELS } from './seasonDps.js';
 import {renderDummyControl} from './seasonTrainingDummy.js';
 import {dpsStartPlan,renderDpsStart,renderCandidateDpsInputs} from './seasonDpsStart.js';
@@ -19,6 +19,7 @@ import { seasonMemoryOptions, seasonTalentBoards, seasonTalentNodes, seasonSpiri
 import { memoryQualities, memoryQuality, enhancedMemoryBase } from './seasonMemoryQuality.js';
 import { memoryTraitTier, seasonMemoryRows } from './seasonMemories.js';
 import { finishedWorkshopItem, workshopMemoryNeedsQuality } from './seasonItemWorkshop.js';
+import {seasonEditSummary} from './seasonEditComparison.js';
 import { getSeasonPickerOptions, getSeasonSelectionOptions, SEASON_GEAR_SLOT_LABELS, isTwoHandedWeapon } from "./seasonSelections.js";
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { getSkillEnergyUsage, SUPPORT_SLOT_ENERGY_COSTS, PASSIVE_SUPPORT_SLOT_ENERGY_COSTS } from "./skillRuntimeModel.js";
@@ -1499,7 +1500,7 @@ function boardApply(s){
   const unchanged=draft.document===s.document&&!draft.pending.size;
   const replacing=draft.rosterBase?.targetBuild.pact?.slots?.[index]?.spirit?.spiritId;
   const label=draft.rosterBase&&s.pactRoster?.id?(replacing?'정령 교체':'정령 장착'):'빌드에 적용';
-  return button(label,'board-apply',unchanged?'disabled':'');
+  return button(label,'board-apply',unchanged?'disabled':draft.rosterBase?'':'title="Ctrl+S로 적용하고 저장"');
 }
 export function renderDrawerBar(s,hasBoardChanges=false){
   if(s.overlay.type==='extensions'&&s.overlay.hostPreview){
@@ -1545,9 +1546,11 @@ export function renderBoardComparison(s){
     return other!==reason&&result.reasons.includes(other)?reason.slice(4):reason;
   }));
   const reasons=uniqueReasons.size?`<details data-role="board-dps-reasons"><summary>전체 DPS 보류 사유</summary><ul>${[...uniqueReasons].map(r=>'<li>'+esc(r)+'</li>').join('')}</ul></details>`:'';
-  return `${options}${levels}${dpsChanges}${renderResourceChanges({...resources,dpsBasis},esc,{board:true})}${reasons}`;
+  const summary=section==='pact'?seasonEditSummary(s.document.targetBuild,after.document.targetBuild):'';
+  const inputs=summary?`<p class="edit-dps-inputs" data-role="board-edit-inputs">${esc(summary)}</p>`:'';
+  return `${inputs}${options}${levels}${dpsChanges}${renderResourceChanges({...resources,dpsBasis},esc,{board:true})}${reasons}`;
 }
-function boardDrawer(s){
+export function boardDrawer(s){
   const draft=s.overlay,section=draft.section;
   const changes=renderBoardComparison(s);
   const history=button('↶','board-undo',`data-role="board-undo" aria-label="이 편집 되돌리기" title="이 편집 되돌리기 (Ctrl+Z)"${draft.rosterBase||!draft.history?.canUndo?' disabled':''}`)
@@ -1635,6 +1638,11 @@ function overlay(s) {
   let content, shelfFooter='';
   if (type === 'saves') {
     const deleting=s.overlay.deleteCandidate;
+    const recovery=s.storageIssues?.length?`<details class="ss14-recovery" data-role="recovery-list" open>
+      <summary>확인이 필요한 저장본 ${s.storageIssues.length}개</summary>
+      <p>원본을 보존했습니다. 정상 빌드는 계속 편집할 수 있습니다.</p>
+      ${s.storageIssues.map(({index,name,duplicate})=>`<div><span>${esc(name||'빌드 '+(index+1))} · ${duplicate?'중복된 빌드':'형식 확인 필요'}</span>
+      ${button('원본 내보내기','download-recovery',`data-index="${index}"`)}</div>`).join('')}</details>`:'';
     const query=plannerSearchKey(s.overlay.query);
     const rows=[...s.documents].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(d=>{
       const active=d.id===s.document.id, name=esc(d.targetBuild.name);
@@ -1654,7 +1662,7 @@ function overlay(s) {
         ${deleting.id===s.document.id?'<p>편집 내용은 이 화면에 남습니다. 다시 열려면 새로 저장하세요.</p>':''}
         <div class="native-slot-actions">${button('취소','cancel-delete-save')}${button('저장본 삭제','confirm-delete-save')}</div>`
       : `<div class="native-slot-actions">${button('새 빌드','new-build')}${button('현재 빌드 사본 저장','copy')}</div>${s.overlay.notice?`<p role="status">${esc(s.overlay.notice)}</p>`:''}
-        ${rows.length?`${search}${rows.map(row=>row.html).join('')}<p data-saved-build-empty role="status"${rows.some(row=>row.visible)?' hidden':''}>검색 결과 없음</p>`:'저장된 SS14 빌드가 없습니다.'}`;
+        ${recovery}${rows.length?`${search}${rows.map(row=>row.html).join('')}<p data-saved-build-empty role="status"${rows.some(row=>row.visible)?' hidden':''}>검색 결과 없음</p>`:recovery?'':'저장된 SS14 빌드가 없습니다.'}`;
   }
   else if(type==="shelf") {
     const {kind,all,counts,query=''}=s.overlay,wearable=['gear','memory'].includes(kind);
@@ -1753,7 +1761,7 @@ function overlay(s) {
     const help=board?'':`
       ${RUNTIME_POLICY.mode==='cloud'?'<details><summary>스크린샷 가져오기 안내</summary><p>웹판에서는 이미지 문자 인식을 사용할 수 없습니다. PC에서 실행한 TOB에서 사용하세요.</p></details>':''}`;
     content = pending?`<section aria-label="석판 변경 확인"><h3>미적용 석판 변경</h3><p>${esc(pending.targetBuild.name)} 빌드를 열기 전에 현재 변경을 선택하세요.</p><div class="board-import-actions">${button('석판 변경 보존 후 열기','board-import-apply')}${button('석판 변경 버리고 열기','board-import-discard')}${button('석판 편집으로','close')}</div></section>`
-    : s.overlay.readingLogin?`<section class="login-reading" role="status" aria-live="polite"><strong>마지막 로그인과 정령 기록을 대조하고 있습니다.</strong><p>게임 로그는 기기 안에서만 처리합니다.</p></section>`
+    : s.overlay.readingLogin?`<section class="login-reading" role="status" aria-live="polite"><strong>마지막 로그인과 정령 기록을 대조하고 있습니다.</strong><progress data-role="login-progress" aria-label="로그 읽기" max="100" value="0"></progress><p>게임 로그는 기기 안에서만 처리합니다.</p>${button('불러오기 취소','close')}</section>`
     : `<div class="build-file-tools">${loginPicker()}${filePicker}${otherImports}
       <h3>저장 · 내보내기</h3><div class="file-commands">${board?'':button('사본 저장','copy')}${button("TOB JSON으로 저장","download-build")}${export91}</div>
       <details><summary>JSON 텍스트로 옮기기</summary>
@@ -1984,7 +1992,7 @@ function loginSummary(s){
     </summary>
     <div class="login-counts">${details}</div>
     ${source?`<div class="login-pact-details" data-role="login-pact-details">
-      <span>전투 정령 레벨 <b>기록 ${source.ranks}명</b>${source.earlierRanks?' (이전 로그인 '+source.earlierRanks+'명)':''}${source.defaultRanks?' · 기본값 6레벨 '+source.defaultRanks+'명':''}</span>
+      <span>전투 정령 레벨 <b>기록 ${source.ranks}명</b>${source.earlierRanks?' (이전 로그인 '+source.earlierRanks+'명)':''}${source.rememberedRanks?' · 기억한 값 '+source.rememberedRanks+'명':''}${source.defaultRanks?' · 기본값 6레벨 '+source.defaultRanks+'명':''}</span>
       <span>드롭 정령 <b>${source.drops}명</b></span>
       ${source.viewRanks||source.viewPoints||source.viewBoard?`<span>내 캐릭터 조회로 복원 · ${[source.viewRanks?'레벨 '+source.viewRanks+'명':'',source.viewPoints?'계약 '+source.viewPoints+'칸':'',source.viewBoard?'석판 배치':''].filter(Boolean).join(' · ')}</span>`:''}
       <span>전투 계약 <b>${source.contracts}칸</b>${source.prerequisites?' · 선행 칸 '+source.prerequisites+'개':''}${source.earlierPoints?' · 이전 로그인 '+source.earlierPoints+'칸':''}</span>
@@ -1995,16 +2003,21 @@ function loginSummary(s){
 }
 
 export function nativeSaveStatus(s) {
+  if(s.storageIssues?.length&&!s.dirty&&!s.notice)return '불러오기에서 저장본 '+s.storageIssues.length+'개 확인';
   return (s.dirty?s.draftError:'')||s.notice||s.draftError||(s.dirty?(s.draftSaved?'임시 저장됨':'저장하지 않은 변경'):s.document.revision?'저장됨':'새 SS14 사본');
 }
+export function renderSeasonBody(s,scene=s) {
+  return scene.section === "overview" ? `<div class="build-overview">${heroPanel(scene)}<div class="overview-loadout">${equipmentPanel(scene,'skills')}${equipmentPanel(scene,'gear')}</div>${homeBoards(scene)}</div>` : s.section === "hero" ? heroPanel(s) : ["skills", "gear"].includes(s.section) ? equipmentPanel(s, s.section)
+    : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
+}
+
 export function renderSeasonPlanner(s) {
-  if (!s.document) return `<main class="season-native"><h1>TOB · SS14</h1><p role="alert">${esc(s.error)}</p><button data-action="open-preserved-build">이전 시즌 빌드 열기</button></main>`;
+  if (!s.document) return `<main class="season-native"><h1>TOB · SS14</h1><p role="alert">${esc(s.error)}</p>${s.storageError?button('저장 원본 내보내기','download-recovery'):''}<button data-action="open-preserved-build">이전 시즌 빌드 열기</button></main>`;
   // Keep the build overview behind slot editors; their internal section still
   // selects the correct controls and calculation paths.
   const scene=s.fromOverview&&s.overlay?{...s,section:'overview'}:s;
   const hasPanelHeading = !!boardTitles[scene.section] || ['overview', 'hero', 'skills', 'gear', 'farming'].includes(scene.section);
-  const body = scene.section === "overview" ? `<div class="build-overview">${heroPanel(scene)}<div class="overview-loadout">${equipmentPanel(scene,'skills')}${equipmentPanel(scene,'gear')}</div>${homeBoards(scene)}</div>` : s.section === "hero" ? heroPanel(s) : ["skills", "gear"].includes(s.section) ? equipmentPanel(s, s.section)
-    : scene.section==='farming'?renderFarmView(s,{esc,button,icon}) : boardTitles[s.section] ? boardOverview(s) : s.section==='support-matrix'?renderSeasonSupportMatrix(s):combatPanel(s);
+  const body=renderSeasonBody(s,scene);
   return `<div class="season-native" data-role="ss14-main-editor"><header class="planner-header"${s.overlay?' inert':''}><strong class="native-brand">TOB <small>SS14</small></strong><label class="build-chip"><input id="ss14BuildName" aria-label="빌드 이름" data-role="build-name" data-season-edit="name" value="${esc(s.document.targetBuild.name)}" maxlength="160" /></label>${renderEditHistory(s)}<div class="header-primary-actions">${button("저장", "save")}${button("불러오기", "saves", 'data-role="open-saves"')}${button("공유", "share", 'data-role="open-share"')}${button('코드','open-ingame-code','data-role="open-code" aria-label="빌드 코드"')}${button("빌드 파일", "files", 'data-role="open-files"')}${button('초기화','reset-build','data-role="reset-build" aria-label="빌드 초기화"')}</div><span role="status" data-role="native-save-status">${esc(nativeSaveStatus(s))}</span></header>
     <nav class="quick-category-menu${s.navCollapsed?' is-folded':''}"${s.overlay?' inert':''} aria-label="빌드 편집 메뉴">
       ${button(s.navCollapsed?'›':'‹','toggle-navigation',`class="nav-toggle" data-role="nav-toggle" aria-label="메뉴 ${s.navCollapsed?'펼치기':'접기'}" aria-expanded="${!s.navCollapsed}"`)}

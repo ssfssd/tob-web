@@ -5,12 +5,12 @@ import {dpsStartPlan,dpsStartEdits} from './seasonDpsStart.js';
 import { usesExtensionInput } from './seasonExtensions.js';
 import { downloadJson } from "./downloadJson.js";
 import { canRecognizeScreenshots, setPlannerHtml } from "./offlinePresentation.js";
-import { createSeasonWorkspace, resetSeasonWorkspace, editSeasonWorkspace, loadSeasonWorkspaces, saveSeasonWorkspace, saveSeasonWorkspaces, deleteSeasonWorkspace, exportSeasonWorkspace, importSeasonWorkspace } from "./seasonWorkspace.js";
+import { createSeasonWorkspace, resetSeasonWorkspace, editSeasonWorkspace, loadSeasonWorkspaces, saveSeasonWorkspace, saveSeasonWorkspaces, deleteSeasonWorkspace, exportSeasonWorkspace, importSeasonWorkspace, exportWorkspaceRecovery } from "./seasonWorkspace.js";
 import { prepareSeasonMigration } from "./seasonMigration.js";
 import { calculateEditorSeasonBuild } from "./seasonAssumedDps.js";
 import { seasonPartialDpsReview } from "./seasonCalculationIssues.js";
 import { talentSearchKey } from "./seasonBoardScenes.js";
-import { renderSeasonPlanner, tabs, renderHeroPath, renderNativeDps, renderEditHistory, renderEffectSources, renderBoardComparison, renderDrawerBar, renderSkillPickerFooter, renderSkillCandidateResult, renderEquippedSkillStats, renderSupportSearchSlots, skillSealSummary, nativeSaveStatus, compareBoardOptions } from "./seasonPlannerView.js";
+import { renderSeasonPlanner, renderSeasonBody, boardDrawer, tabs, renderHeroPath, renderNativeDps, renderEditHistory, renderEffectSources, renderBoardComparison, renderDrawerBar, renderSkillPickerFooter, renderSkillCandidateResult, renderEquippedSkillStats, renderSupportSearchSlots, skillSealSummary, nativeSaveStatus, compareBoardOptions } from "./seasonPlannerView.js";
 import { BOARD_TITLES, plannerSearchKey, pickerSearchMatcher } from './seasonEditorTools.js';
 import { SS14_CARDS_EN } from "./data/ss14Cards.en.generated.js";
 import { seasonExclusiveSupportSlots } from "./seasonSupport.js";
@@ -36,7 +36,7 @@ import { chargeHint, leapRateHint, observedManaInputState, renderSeasonDpsField 
 import {displayedCharge} from './seasonDemolisher.js';
 import { seasonSkillSlotCalculation } from './seasonSkillLevels.js';
 import { getSeasonSelectionOptions, isTwoHandedWeapon, SEASON_GEAR_SLOT_LABELS } from './seasonSelections.js';
-import { createDefaultBuild, normalizeBuild } from './engine.js';
+import { createDefaultBuild, normalizeBuild } from './buildModel.js';
 import { seasonTalentNodes, selectedSeasonSpirit } from './seasonNativeSelections.js';
 import { buildTraitSlots, hasMissingFixedHeroTrait, seasonHeroTraitOptions, traitSlotCount, EMPTY_TRAIT_MEMORY } from './seasonHeroSelection.js';
 import { pactDestinyPath } from './seasonDestiny.js';
@@ -54,6 +54,7 @@ import { validGameNumber } from './seasonFarming.js';
 import { prepareReferenceCharacter } from './seasonReferenceCharacter.js';
 import { prepareIngameBuildImport } from './seasonIngameBuildImport.js';
 import {readLoginBuild} from './seasonLoginImport.js';
+import {createSpiritMemory} from './seasonSpiritMemory.js';
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { filterSpiritPicker, SPIRIT_PICKER_GROUPS } from './seasonSpiritPicker.js';
 import { newSeasonTalentAllocationIssue } from './seasonAllocation.js';
@@ -129,6 +130,7 @@ const shelfFits = (entry,kind,index) => entry.kind === kind && (kind === 'gear'
 // The current editor has one SS14 document and one calculation. Historical
 // build keys are never written here, including when no SS14 copy exists yet.
 export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = false, recoverDraft = false } = {}) {
+  const spiritMemory=createSpiritMemory(storage);
   const readPartialDpsConfirmation = id => {
     if (!id) return null;
     try { return storage.getItem(partialDpsKey(id)) || null; }
@@ -150,6 +152,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
   if(draft?.recovered)document=draft.recovered;
   let savedDocument=loaded.documents.find(d=>d.id===document?.id)??null;
   const state = { document, documents: loaded.documents, section: "overview", overlay: null, dirty: !!draft?.recovered, pending: new Map(), error, notice: draft?.recovered?(draft.copied?'미저장 변경을 복구 사본으로 열었습니다.':'미저장 변경을 복구했습니다.'):'', draftError:draft?.error??'', report: null,
+    storageIssues:loaded.issues,storageError:loaded.error,
     partialDpsConfirmation: readPartialDpsConfirmation(document?.id),
     history: createSeasonEditHistory(), gearIndex: 0, skillIndex: 0, supportIndex: null, picker: null, logImport: null, slateEditor:createSlateEditorState(), resultTab:'stats', analysisMetric:null, analysis:null };
   function defaultSavedDpsMetric() {
@@ -193,17 +196,22 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const trial={...state,document,report:calculateEditorSeasonBuild(document.targetBuild,{sourceBuild:document.sourceBuild}),
         pending:new Map(),overlay:null,picker:null,farmUi:null};
       trial.editComparison=startComparison(trial).result();
-      for(const section of sections)renderSeasonPlanner({...trial,section});
+      // Exercise every imported section, but validate the common header and
+      // calculation dock only once for this document.
+      for(const [i,section] of sections.entries()){
+        const render=i===0?renderSeasonPlanner:renderSeasonBody;
+        render({...trial,section});
+      }
       return trial.report;
     } catch(cause) { throw new Error('빌드에 잘못된 값이 있습니다.',{cause}); }
   }
   function openIncomingCopy(document,notice) {
-    tryBuild(document,tabs.map(([section])=>section));
+    const report=tryBuild(document,tabs.map(([section])=>section));
     api.flush();
     const backup=state.dirty?currentBuildCopy(' · 편집 사본'):null;
     saveSeasonWorkspaces(storage,backup?[backup,document]:[document]);
-    api.open(document.id,{preserveCurrent:true});
-    state.notice=notice+(backup?' 이전 편집은 사본으로 저장했습니다.':'');
+    api.open(document.id,{preserveCurrent:true,prepared:{document,report},notice});
+    if(backup)state.notice+=' 이전 편집은 사본으로 저장했습니다.';
   }
   function captureAnalysisOrigin() {
     if(!state.dirty&&savedDocument?.id===state.document.id)return null;
@@ -293,6 +301,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
   // Removing a focused number input can dispatch change/blur synchronously.
   // Its value was already collected by input and committed by the action.
   let replacingEditor=false;
+  let renderedBoard=null;
   let customOptionTimer;
   let skillCandidateTimer;
   let mobileEditReturn;
@@ -612,7 +621,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const next=state.overlay.document;
       if(next!==state.document && JSON.stringify(next.targetBuild)!==JSON.stringify(state.document.targetBuild)) {
         state.history.record(state.document.targetBuild,next.targetBuild);
-        state.document=next;state.dirty=true;state.notice='';recalculate();
+        if(state.overlay.section==='pact')spiritMemory.edited(state.document,next);
+        state.document=next;state.dirty=true;state.notice='';recalculate({report:state.overlay.report});
         if(state.overlay.section==='divinity'&&next.targetBuild.divinity?.boards?.find(b=>b.boardId===next.targetBuild.divinity.activeBoardId)?.slateInventory.length)keepConfirmed('divinity',0);
       }
       api.closeOverlay();
@@ -627,6 +637,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       // One shelf write must succeed before changing the current draft.
       if(entries.length)storeEntries(entries);
       state.history.record(build,next.targetBuild);
+      spiritMemory.detach(state.document.id);
+      state.loginReport=null;
       state.document=next;state.dirty=true;state.overlay=null;state.section='overview';
       state.picker=null;state.slateEditor=createSlateEditorState();state.pactRoster=null;state.fromOverview=false;state.farmUi=null;
       state.focusRole='reset-build';state.notice='빌드를 초기화했습니다. 되돌리기로 복구할 수 있습니다.';
@@ -639,6 +651,31 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         : {kind:'memory-selection',slotIndex:draft.index,value:''});
       if(entry)keepConfirmed(draft.kind,draft.index,entry);
       api.closeOverlay(true);
+    },
+    saveFromEditor(){
+      const panel=state.overlay;
+      if(panel?.type==='board'){
+        if(panel.rosterBase&&state.pactRoster?.id)
+          throw Error('미리 보는 정령을 장착하거나 계약판으로 돌아온 뒤 저장하세요.');
+        if(panel.section==='divinity'&&(state.slateEditor.draft||state.slateEditor.moving))
+          throw Error('석판 편집이나 이동을 마친 뒤 저장하세요.');
+        api.applyBoard();
+      }else if(workshop()){
+        const draft=workshop();
+        api.flushWorkshop();
+        // Never equip a highlighted replacement just because the user saved.
+        if(draft.kind==='gear'){
+          const worn=state.document.targetBuild.gear?.slots?.[draft.index]?.itemId;
+          const selected=draft.document.targetBuild.gear?.slots?.[draft.index]?.itemId;
+          if(!worn||worn!==selected||panel.type!=='gear')
+            throw Error('미리 보는 장비는 먼저 장착하거나 보관함에 넣어 주세요.');
+          if(draft.document!==draft.initialDocument)api.equipWorkshop(draft);
+          else api.closeOverlay(true);
+        }else if(!draft.slotDraft)throw Error('제작 중인 추억은 먼저 장착하거나 보관함에 넣어 주세요.');
+        else if(draft.document!==state.document)api.equipWorkshop(draft);
+        else api.closeOverlay(true);
+      }
+      api.save();
     },
     flushWorkshop() {
       const draft = workshop();
@@ -719,9 +756,19 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const candidatePane=root.querySelector?.('.gear-comparison-body[data-candidate]');
       const candidateScroll=candidatePane?.dataset.candidate===state.picker?.candidate?candidatePane?.scrollTop:0;
       const open = [...(globalThis.document.querySelectorAll?.(".season-native details[open][data-role], .season-native-backdrop details[open][data-role]") ?? [])].map(el => el.dataset.role);
-      const html=renderSeasonPlanner(state);
+      const board=state.overlay?.type==='board'?state.overlay:null;
+      const oldBoard=board&&sameSection&&renderedBoard?.panel===board&&renderedBoard?.document===state.document
+        ?root.querySelector?.('.board-drawer')?.closest?.('.season-native-backdrop'):null;
+      const html=oldBoard?boardDrawer(state):renderSeasonPlanner(state);
       replacingEditor=true;
-      try {setPlannerHtml(root,html);}
+      try {
+        if(oldBoard){
+          const host=root.ownerDocument.createElement('div');
+          setPlannerHtml(host,html);
+          oldBoard.replaceWith(host.firstElementChild);
+        }else setPlannerHtml(root,html);
+        renderedBoard=board?{panel:board,document:state.document}:null;
+      }
       finally {replacingEditor=false;}
       if(state.overlay?.type==='effects')api.filterEffects();
       if(state.numericOptionQuery)api.filterNumericOptions();
@@ -877,6 +924,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.focusRole='memory-drawer-heading';
     },
     closeOverlay(equipped=false) {
+      state.overlay?.loginReader?.abort();
       if(state.overlay?.type==='share'&&state.overlay.savedList){
         state.focusRole=state.overlay.returnRole;
         state.overlay=state.overlay.savedList;
@@ -986,6 +1034,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     edit(edit) {
       const next = editSeasonWorkspace(api.workingDocument(), edit);
       if(state.overlay?.type==='board'){api.stageBoard(next);return;}
+      if(edit.kind==='spirit-level')spiritMemory.edited(state.document,next);
       state.history.record(state.document.targetBuild, next.targetBuild,
         ['skill-swap','support-swap'].includes(edit.kind)?{...edit}:undefined);
       state.document = next; state.dirty = true; state.error = ""; state.notice = "";
@@ -1041,7 +1090,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       // A fresh workspace can be clean but still have no saved version.
       if(ifChanged&&!state.dirty&&savedDocument&&savedDocument.id===state.document?.id)return;
       state.document = saveSeasonWorkspace(storage, state.document);
-      state.documents = loadSeasonWorkspaces(storage).documents;
+      const list=loadSeasonWorkspaces(storage);
+      state.documents=list.documents;state.storageIssues=list.issues;
       state.dirty = false;
       savedTarget = JSON.stringify(state.document.targetBuild);
       savedDocument=state.document;
@@ -1206,12 +1256,14 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       state.editComparison = editComparison.reset(state.document, state.report);
       state.notice = '현재 빌드를 자동 비교 기준으로 정했습니다.';
     },
-    open(id,{preserveCurrent=false}={}) {
+    open(id,{preserveCurrent=false,prepared,notice}={}) {
       const loaded = loadSeasonWorkspaces(storage);
       if (loaded.error) throw new Error(loaded.error);
       const next = loaded.documents.find(d => d.id === id);
       if (!next) throw new Error("저장한 빌드를 찾을 수 없습니다.");
       let backup=null, report;
+      if(prepared&&JSON.stringify(prepared.document.targetBuild)===JSON.stringify(next.targetBuild)
+        &&JSON.stringify(prepared.document.sourceBuild)===JSON.stringify(next.sourceBuild))report=prepared.report;
       if(!preserveCurrent){
         api.flush();
         if(state.dirty&&state.document.id===id&&next.revision===state.document.revision){
@@ -1225,6 +1277,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(state.dirty)backup=saveSeasonWorkspace(storage,currentBuildCopy(' · 편집 사본'));
       }
       const documents=backup?[...loaded.documents,backup]:loaded.documents;
+      state.storageIssues=loaded.issues;
+      if(state.loginReport?.id!==next.id)state.loginReport=null;
       state.document = next; state.documents = documents; state.pending.clear(); state.dirty = false; state.overlay = null; state.fromOverview=false; state.error = "";
       state.farmUi=null;
       state.partialDpsConfirmation=readPartialDpsConfirmation(next.id);
@@ -1237,8 +1291,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       savedDocument=next;
       state.slateEditor=createSlateEditorState();
       recalculate({newWorkspace:true,report});
-      state.notice=next.targetBuild.name+" 빌드를 열었습니다.";
-      try { storage.setItem(ACTIVE_SEASON_WORKSPACE_KEY, id); } catch { state.notice = "빌드를 열었지만 다음 시작 선택은 저장하지 못했습니다."; }
+      state.notice=notice??next.targetBuild.name+" 빌드를 열었습니다.";
+      try { storage.setItem(ACTIVE_SEASON_WORKSPACE_KEY, id); } catch { state.notice += " 다음 시작 선택은 저장하지 못했습니다."; }
       if(backup)state.notice+=' 이전 편집은 사본으로 저장했습니다.';
     },
     openRequirement({section,tab,index=0,supportIndex,ring,type,role,edit,key}) {
@@ -1291,23 +1345,28 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(!file||state.overlay&&state.overlay.type!=='files')return;
       const panel=state.overlay??={type:'files'};
       if(panel.pendingImport)return;
+      panel.loginReader?.abort();
+      const reader=panel.loginReader=new AbortController();
       const request=panel.fileRequest=(panel.fileRequest??0)+1;
-      const current=()=>state.overlay===panel&&request===panel.fileRequest;
+      const current=()=>!reader.signal.aborted&&state.overlay===panel&&request===panel.fileRequest;
       panel.readingLogin=true;
       state.error='';
       try{
-        const incoming=readLoginBuild(file,state.document,current);
+        const incoming=readLoginBuild(file,state.document,current,{spiritMemory,signal:reader.signal,progress:percent=>{
+          const meter=current()&&root?.querySelector?.('[data-role=login-progress]');
+          if(meter)meter.value=percent;
+        }});
         api.render();
         const result=await incoming;
         if(!current()||!result)return;
-        const {document:next,counts,details,warnings}=result;
-        api.stageImportedCopy(next,false,{counts,details,warnings});
+        const {document:next,counts,details,warnings,match}=result;
+        api.stageImportedCopy(next,false,{counts,details,warnings,match});
       }catch(error){
         if(!current())return;
         state.error=error instanceof Error&&/^[가-힣]|^SS14|^128MB/u.test(error.message)
           ?error.message:'게임 로그를 읽지 못했습니다. 게임 접속을 마친 뒤 파일을 다시 선택하세요.';
       }finally{
-        if(current())delete panel.readingLogin;
+        if(panel.loginReader===reader){delete panel.readingLogin;delete panel.loginReader;}
       }
       api.render();
     },
@@ -1315,6 +1374,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const panel = state.overlay;
       if (!file || panel?.type !== 'files') return;
       if(/\.log$/iu.test(file.name))return api.readLoginFile(file);
+      panel.loginReader?.abort();
       delete panel.readingLogin;
       const request = panel.fileRequest = (panel.fileRequest ?? 0) + 1;
       try {
@@ -1497,7 +1557,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         openIncomingCopy(next,'마지막 로그인 시점의 빌드를 새 사본으로 열었습니다.');
         state.section='overview';
         state.fromOverview=false;
-        state.loginReport={id:next.id,...login};
+        const {match,...report}=login;
+        spiritMemory.bind(next,match);
+        state.loginReport={id:next.id,...report};
         state.focusRole='login-result';
         return;
       }
@@ -2441,6 +2503,13 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       const d = target?.dataset ?? legacy.dataset;
       const action = d.ss14Action ?? d.action;
       if (action === "open-preserved-build") return false;
+      if(action==='download-recovery'){
+        try{
+          const index=d.index===undefined?undefined:Number(d.index);
+          downloadJson('TOB-SS14-복구-'+(index===undefined?'전체':index+1)+'.json',exportWorkspaceRecovery(storage,index));
+        }catch{state.error='복구 파일을 내보내지 못했습니다. 저장 목록을 다시 확인하세요.';api.render();}
+        return true;
+      }
       if(action==='return-mobile-edit'||target?.classList?.contains('mobile-dps-bar')){
         const content=root?.querySelector('.native-content');
         const results=content?.querySelector('.native-dps-dock');
@@ -3507,7 +3576,11 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           else state.overlay.numericOptionReturn=section;
         }
         else if (action === "save") api.save();
-        else if (action === "saves") { const loaded = loadSeasonWorkspaces(storage); if (loaded.error) throw new Error(loaded.error); state.documents = loaded.documents; state.overlay = { type: "saves" }; }
+        else if (action === "saves") {
+          const loaded=loadSeasonWorkspaces(storage);
+          if(loaded.error)throw new Error(loaded.error);
+          state.documents=loaded.documents;state.storageIssues=loaded.issues;state.overlay={type:"saves"};
+        }
         else if (action === 'new-build' && state.overlay?.type==='saves' && !state.overlay.deleteCandidate) {
           const blank=createSeasonWorkspace(prepareSeasonMigration(createDefaultBuild()));
           const backup=state.dirty?currentBuildCopy(' · 편집 사본'):null;
@@ -3534,6 +3607,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
           const active=state.document.id===target.id;
           const draft=active?importSeasonWorkspace(exportSeasonWorkspace(state.document)):null;
           state.documents=deleteSeasonWorkspace(storage,target);
+          spiritMemory.detach(target.id);
+          state.storageIssues=loadSeasonWorkspaces(storage).issues;
           state.analysis=null;
           for(const job of [state.upgrades,state.rankTrialReturn?.job]){
             for(const row of [...(job?.rankedRows??job?.rows??[]),job?.assembled])
@@ -4058,11 +4133,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(state.overlay?.type==='board'||workshop()){
         if(event.key==='Escape'){event.preventDefault();api.run(()=>api.closeOverlay());return;}
         if((event.ctrlKey||event.metaKey)&&['s','z','y'].includes(event.key.toLowerCase())){
+          if(event.key.toLowerCase()==='s'){
+            event.preventDefault();
+            if(!event.altKey&&!event.isComposing&&!event.repeat)api.run(()=>api.saveFromEditor());
+            return;
+          }
           if(state.overlay?.type==='board'&&!event.altKey&&['z','y'].includes(event.key.toLowerCase())
             &&!event.target?.closest?.('input,textarea,select,[contenteditable=true]')){
             event.preventDefault();api.run(()=>api.restoreBoard(event.shiftKey||event.key.toLowerCase()==='y'));return;
           }
-          if(event.key.toLowerCase()==='s'||!event.target?.closest?.('input,textarea'))event.preventDefault();
+          if(!event.target?.closest?.('input,textarea'))event.preventDefault();
           return;
         }
       }

@@ -1,5 +1,5 @@
-import {parseTree} from './gameLogSnapshot.js';
-import {LOCAL_LOG_MAX_BYTES} from './localGameLogImport.js';
+import {parseTree,LOCAL_LOG_MAX_BYTES} from './gameLogSnapshot.js';
+import {loginPactHistory} from './seasonLoginPact.js';
 
 const changedLog=()=>Error('파일을 읽는 중 로그가 바뀌었거나 열 수 없습니다. 게임을 종료한 뒤 같은 로그를 다시 선택하세요.');
 
@@ -31,7 +31,7 @@ async function* chunks(file) {
 
 // The last login owns the build. Only project earlier, complete responses from
 // this same file, and discard their raw trees before reading the next login.
-export async function lastLogin(file,current=()=>true,history) {
+export async function lastLogin(file,current=()=>true,history,progress) {
   if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>LOCAL_LOG_MAX_BYTES)
     throw Error('비어 있지 않은 128MB 이하의 게임 로그를 선택하세요.');
   if(!/\.log$/iu.test(file.name)||typeof file.stream!=='function'&&typeof file.arrayBuffer!=='function')
@@ -55,7 +55,7 @@ export async function lastLogin(file,current=()=>true,history) {
     if(s.length>1_000_000)throw tooLarge();
     if(/^\[\d{4}\.\d{2}\.\d{2}-/u.test(s)){
       finishSection();
-      if(s.includes('Socket RecvMessage STT----'))viewReply=s.includes('Socket RecvMessage STT----ViewPlayer----');
+      viewReply=s.includes('Socket RecvMessage STT----ViewPlayer----');
       if(s.includes('Socket RecvMessage STT----GetPlayerData----')){
         if(history&&last?.complete&&last.lines.length){
           let prior;
@@ -91,6 +91,7 @@ export async function lastLogin(file,current=()=>true,history) {
     if(branch.length>2048||branch.split('+').length>64)throw tooLarge();
     last.lines.push({text,line});
   }
+  let lastProgress=-1,lastYield=0;
   for await(const part of chunks(file)){
     if(!current())return null;
     bytes+=part.byteLength;
@@ -99,6 +100,12 @@ export async function lastLogin(file,current=()=>true,history) {
     tail=lines.pop();
     if(tail.length>1_000_000)throw tooLarge();
     for(const text of lines)readLine(text);
+    const percent=Math.floor(100*bytes/file.size);
+    if(percent!==lastProgress){progress?.(percent);lastProgress=percent;}
+    if(typeof window!=='undefined'&&bytes-lastYield>=1024*1024){
+      lastYield=bytes;
+      await new Promise(resolve=>setTimeout(resolve,0));
+    }
   }
   if(!current())return null;
   if(bytes!==file.size)throw changedLog();
@@ -110,4 +117,11 @@ export async function lastLogin(file,current=()=>true,history) {
   try{parsed=parseTree(last.lines);}catch{throw Error('로그인 기록의 형식을 확인할 수 없습니다.');}
   if(parsed.malformed.length)throw Error('마지막 로그인 기록에 중복되거나 잘못된 항목이 있습니다. 다시 접속한 뒤 새 로그를 선택하세요.');
   return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length};
+}
+
+export async function scanLogin(file,current,progress){
+  const past=loginPactHistory();
+  const snapshot=await lastLogin(file,current,past,progress);
+  if(!snapshot)return null;
+  return {snapshot,history:past.resolve(snapshot)};
 }

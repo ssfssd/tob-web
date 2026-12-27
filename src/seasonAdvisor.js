@@ -1,6 +1,6 @@
 import { calculateSeasonBuild } from "./seasonBuild.js";
 import { ASSUMED_DPS_IGNORED_DEFENSE_FIELDS, SEASON_UPTIME_INPUTS, calculateEditorSeasonBuild } from './seasonAssumedDps.js';
-import { normalizeBuild } from "./engine.js";
+import { normalizeBuild } from "./buildModel.js";
 import { exportSeasonWorkspace } from "./seasonWorkspace.js";
 import { seasonWeaponProfile } from './seasonWeaponProfile.js';
 import { ADDED_FIELDS, WEAPON_FIELDS } from './seasonWeaponInputs.js';
