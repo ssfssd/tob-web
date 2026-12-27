@@ -201,6 +201,12 @@ function renderPactReplacementLoss(slot,index,esc,label='교체 시 해제'){
   return `<details><summary>${label} · ${esc(summary)}</summary>${removed.length?`<ul>${removed.map(line=>`<li>${esc(line)}</li>`).join('')}</ul>`:''}</details>`;
 }
 
+export function pactLevelLabel(spirit) {
+  if(spirit.level==null)return '레벨 미확인';
+  const source=spirit.assumedMaxLevel?' (기본값)':spirit.earlierLogin?' (이전 로그인)':'';
+  return 'Lv.'+spirit.level+source;
+}
+
 export function renderPactRosterSelection(s,{button,esc,icon}) {
   const i=s.pactRoster?.index, candidate=selectedSeasonSpirit(s.pactRoster?.id);
   if(!Number.isInteger(i))return '';
@@ -281,7 +287,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     const combat=[0,1,2].map(j=>{
       const opt=option(j);
       const detail=opt?`<small>${summary(j)}</small>`:'';
-      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?slots[j].spirit.level==null?' · 레벨 미확인':' · Lv.'+esc(slots[j].spirit.level)+(slots[j].spirit.earlierLogin?' (이전 로그인)':''):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
+      return button(`<b aria-hidden="true">${opt?icon(opt.id):'＋'}</b><span><small>${opt?.drop?'기존 정령':'전투 정령'} ${j+1}${opt?' · '+esc(pactLevelLabel(slots[j].spirit)):''}</small><strong>${esc(opt?.name??'미장착')}</strong>${detail}</span>`,
         opt?'pact-inspect':'pact-roster',`data-index="${j}" aria-haspopup="dialog"`);
     }).join('');
     const drops=[0,1,2].map(j=>{
@@ -357,6 +363,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     `${o?occupiedActions?.(i,renderPactReplacementLoss(slot,i,esc,'함께 해제'))
       ??button('정령 교체','pact-roster',`data-index="${i}"`)+button('정령 해제','pact-clear',`data-index="${i}"`):'계약판에서 빈 정령 슬롯을 선택하세요.'}
     ${slot?.spirit?.earlierLogin?'<p>이전 로그인에서 확인한 레벨입니다.</p>':''}
+    ${slot?.spirit?.assumedMaxLevel?'<p>로그에 레벨이 없어 6레벨을 기본값으로 적용했습니다. 실제 레벨이 낮으면 아래에서 변경하세요.</p>':''}
     ${o?select('정령 레벨','scene-level','spirit-level',slot.spirit.level,o.levels.map(n=>({id:n,name:n+'레벨'})),`data-slot="${i}"`):''}
     ${o?`<h4>현재 레벨 효과</h4><p>${esc(levelText)}</p>${o.drop?'':button('미정 숙명 편집','pact-inspect',`data-index="${i}" data-key="undetermined"`)}`:''}`;
   const remaining=pactAllocationKeys(slot).filter(key=>!pactNodeActive(slot,key));
@@ -368,7 +375,7 @@ export function renderPactScene(s,{button,esc,select,icon,occupiedActions},{insp
     ${s.pactInspectorSeparated?'':inspector}
     ${o?`<div class="pact-board-actions"><details data-role="pact-overview"><summary>장착 현황</summary>${[0,1,2].map(j=>{
       const spirit=option(j);if(!spirit)return '';
-      return `<p>${esc(spirit.name)} · ${slots[j].spirit.level==null?'레벨 미확인':esc(slots[j].spirit.level)+'레벨'} · ${summary(j)}</p>`;
+      return `<p>${esc(spirit.name)} · ${esc(pactLevelLabel(slots[j].spirit))} · ${summary(j)}</p>`;
     }).join('')}</details>${o.drop?'':`<details data-role="pact-bulk-allocation"><summary>일괄 배분</summary>${sequence+turn('전체 활성','all',1)+turn('포인트 초기화','all',0)}</details>`}
     ${ringList?`<details data-role="pact-ring-selector"><summary>${o.drop?'드롭 효과 목록':'숙명 슬롯 목록'}</summary><div class="pact-ring-list" role="group" aria-label="${o.drop?'드롭 효과':'링과 장착 숙명'}">${ringList}${button('외환 효과 · '+esc(o.korean.parsed.mainAffix.name),'pact-inspect',`data-index="${i}" data-key="outer" aria-pressed="${!!outer}"`)}</div></details>`:''}</div>`:''}</div>`;
 }

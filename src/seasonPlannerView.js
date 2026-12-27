@@ -5,7 +5,7 @@ import {dpsStartPlan,renderDpsStart,renderCandidateDpsInputs} from './seasonDpsS
 import { findItemById } from "./catalog.js";
 import { getIngameHeroArt } from "./ingameHeroArt.js";
 import { talentTreeIcon, seasonGearCardIcon, armoryMark, emptyGearMark } from "./ingameUiAssets.js";
-import { renderTalentScene, renderPactScene, pactRingImage, boardTalentNodes } from "./seasonBoardScenes.js";
+import { renderTalentScene, renderPactScene, pactLevelLabel, pactRingImage, boardTalentNodes } from "./seasonBoardScenes.js";
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { spriteKeys, columns, rows as spriteRows } from "./data/heroTraitArtwork.generated.js";
 import { ss14HeroTraitIcons } from "./data/ss14HeroTraitIcons.generated.js";
@@ -1348,7 +1348,8 @@ function homeBoards(s) {
   const pactRows=Array.from({length:3},(_,i)=>{
     const slot=build.pact?.slots?.[i],o=selectedSeasonSpirit(slot?.spirit?.spiritId,spirits);
     const name=o?.name??(slot?.spirit?'한국어 이름 미제공':'미장착');
-    const spirit=button(`<b>${o?icon(o.id):'＋'}</b><span>${esc(name)}</span>${o?`<small>${slot.spirit.level==null?'레벨 미확인':'Lv.'+esc(slot.spirit.level)}</small>`:''}`,slot?.spirit?'pact-inspect':'pact-roster',`data-index="${i}" data-role="home-spirit-${i}" aria-label="정령 ${i+1} · ${esc(name)}"`);
+    const level=o?esc(pactLevelLabel(slot.spirit)):'';
+    const spirit=button(`<b>${o?icon(o.id):'＋'}</b><span>${esc(name)}</span>${level?`<small>${level}</small>`:''}`,slot?.spirit?'pact-inspect':'pact-roster',`data-index="${i}" data-role="home-spirit-${i}" aria-label="정령 ${i+1} · ${esc(name)}${level?' · '+level:''}"`);
     const rings=(o?.korean.parsed.rings??[]).map(r=>{
       const installed=slot.rings?.[r.slotId]?.installedDestiny;
       const name=pactRingDisplayName(r,installed);
@@ -1964,7 +1965,7 @@ function loginPicker(){
       <p>Steam에서 게임 설치 폴더를 열고 아래 경로의 파일을 선택하세요.</p>
       <code>UE_game\\TorchLight\\Saved\\Logs\\UE_game.log</code>
       <p>장비·스킬·석판은 마지막 로그인 기준입니다. 변경 후에는 캐릭터에 다시 접속하세요.</p>
-      <p>정령 레벨이나 계약 칸이 빠졌다면 게임을 종료하지 않고 같은 캐릭터에 몇 번 더 접속한 뒤 같은 파일을 다시 여세요. 파일 안의 이전 로그인과 대조해 보완한 값은 따로 표시합니다.</p>
+      <p>전투 정령 레벨과 계약 칸은 같은 파일의 이전 기록도 확인합니다. 끝까지 레벨을 찾지 못한 전투 정령은 6레벨로 설정합니다. 정령을 눌러 개별 레벨을 변경할 수 있습니다.</p>
       <p>드롭 정령은 내 캐릭터가 연 맵의 입장 기록도 확인합니다. 게임이 계속 생략한 값은 미확인으로 남습니다.</p>
     </details>
   </div>`;
@@ -1983,11 +1984,11 @@ function loginSummary(s){
     </summary>
     <div class="login-counts">${details}</div>
     ${source?`<div class="login-pact-details" data-role="login-pact-details">
-      <span>전투 정령 레벨 <b>${source.ranks}/${counts.pact}</b>${source.earlierRanks?' · 이전 로그인 '+source.earlierRanks+'명':''}</span>
+      <span>전투 정령 레벨 <b>기록 ${source.ranks}명</b>${source.earlierRanks?' (이전 로그인 '+source.earlierRanks+'명)':''}${source.defaultRanks?' · 기본값 6레벨 '+source.defaultRanks+'명':''}</span>
       <span>드롭 정령 <b>${source.drops}명</b></span>
       ${source.viewRanks||source.viewPoints||source.viewBoard?`<span>내 캐릭터 조회로 복원 · ${[source.viewRanks?'레벨 '+source.viewRanks+'명':'',source.viewPoints?'계약 '+source.viewPoints+'칸':'',source.viewBoard?'석판 배치':''].filter(Boolean).join(' · ')}</span>`:''}
       <span>전투 계약 <b>${source.contracts}칸</b>${source.prerequisites?' · 선행 칸 '+source.prerequisites+'개':''}${source.earlierPoints?' · 이전 로그인 '+source.earlierPoints+'칸':''}</span>
-    </div>${source.ranks<counts.pact?'<p>정령 레벨이 빠졌다면 게임을 종료하지 않고 같은 캐릭터에 다시 접속한 뒤 같은 로그를 열어 보세요.</p>':''}`:''}
+    </div>`:''}
     ${warnings.length?`<p>불러올 때 확인하지 못한 항목입니다. 기록이 잘린 경우 전체 DPS를 확정할 수 없습니다.</p>
       <ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
   </details>`;

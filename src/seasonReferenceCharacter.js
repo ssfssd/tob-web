@@ -220,7 +220,7 @@ export function applyPetContracts(copy,build,rows,{login=false}={}) {
   if (contracts==null) return copy;
   const roster=list(build.servantInfo?.viewServants,300,'정령');
   const pets=seasonSpiritOptions(),seen=new Set(),ids=new Set();
-  const missingRanks=[],priorRanks=[],priorPoints=[],inferred=[];
+  const priorRanks=[],priorPoints=[],inferred=[];
   const points=new Map();
   for (const p of list(contracts.pointDatas,128,'계약 포인트')) {
     const key=p?.contractPointId;
@@ -290,8 +290,7 @@ export function applyPetContracts(copy,build,rows,{login=false}={}) {
     if(evidence.prerequisites.length||evidence.earlier.length){
       copy=editSeasonWorkspace(copy,{kind:'pact-allocation',slotIndex,key:'provenance',value:evidence});
     }
-    rows.push({label,name:pet.name+' · '+(missing?'레벨 미확인':level+'단계')+' · 활성 '+active.length+'칸'});
-    if(missing)missingRanks.push(area);
+    rows.push({label,name:pet.name+' · '+(missing?'최대 레벨(기본값)':level+'단계')+' · 활성 '+active.length+'칸'});
     if(earlierLogin)priorRanks.push(area);
     if(evidence.earlier.length)priorPoints.push(area);
     if(evidence.prerequisites.length)inferred.push(area);
@@ -301,7 +300,6 @@ export function applyPetContracts(copy,build,rows,{login=false}={}) {
   const report=(areas,reason)=>{
     if(areas.length)rows.push({label:'전투 정령 '+areas.sort().join('·')+'번',reason});
   };
-  report(missingRanks,'승급 기록이 없어 레벨을 비워 두었습니다.');
   report(priorRanks,'이전 로그인에서 가져온 레벨입니다. 현재 승급 단계를 확인하세요.');
   report(priorPoints,'이전 로그인에서 가져온 계약 칸을 확인하세요.');
   report(inferred,'선행 조건으로 복원한 칸의 장착 효과는 확인이 필요합니다.');

@@ -362,11 +362,17 @@ export function editNativeSeasonSelection(target, edit) {
       const currentId=target.pact.slots[index]?.spirit?.spiritId;
       if((currentId??'')===edit.value || option && option.aliases.includes(currentId))return true;
       for(const key of Object.keys(target.ss14Inputs.destinyRolls??{}))if(key.startsWith(`pact.slots.${index}.`))delete target.ss14Inputs.destinyRolls[key];
-      target.pact.slots[index] = { spirit: option ? { spiritId: option.id, level: edit.missingRank===true?null:option.levels[0] } : null, rings: {} };
+      const spirit = option ? { spiritId: option.id, level: option.levels[0] } : null;
+      if (option && !option.drop && edit.missingRank === true) {
+        spirit.level = Math.max(...option.levels);
+        spirit.assumedMaxLevel = true;
+      }
+      target.pact.slots[index] = { spirit, rings: {} };
     } else {
       const slot = target.pact.slots[index];
       if (!selectedSeasonSpirit(slot?.spirit?.spiritId)?.levels.includes(edit.value)) throw new Error("정령 레벨을 확인하세요.");
       slot.spirit.level = edit.value;
+      delete slot.spirit.assumedMaxLevel;
       if(edit.earlierLogin===true)slot.spirit.earlierLogin=true;
       else delete slot.spirit.earlierLogin;
     }

@@ -193,10 +193,15 @@ export async function readLoginBuild(file,current,isCurrent) {
   if(!Object.values(counts).some(Boolean))throw Error('SS14에서 불러올 수 있는 항목이 없습니다. 기존 빌드는 유지됩니다.');
   if(gaps.size)doc=edit(doc,{kind:'login-gaps',value:[...gaps]});
   doc=edit(doc,{kind:'name',value:`${title} · Lv.${level} · 로그인${gaps.size?' (일부 반영)':''}`});
-  const slots=doc.targetBuild.pact.slots.filter(slot=>slot?.spirit);
+  const pactSlots=doc.targetBuild.pact.slots;
+  const slots=pactSlots.filter(slot=>slot?.spirit);
+  // A chosen default can be calculated, but is never evidence from the log.
+  const defaultSlots=pactSlots.flatMap((slot,i)=>slot?.spirit?.assumedMaxLevel?[i+1]:[]);
+  if(defaultSlots.length)warnings.add('전투 정령 '+defaultSlots.join('·')+'번은 승급 기록이 없어 6레벨을 기본값으로 적용했습니다. 정령을 눌러 레벨을 바꿀 수 있습니다.');
   const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
   const details={
-    ranks:slots.filter(s=>s.spirit.level!=null).length,
+    ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel).length,
+    defaultRanks:defaultSlots.length,
     viewRanks:counts.pact?history.viewRanks:0,
     viewPoints:counts.pact?history.viewPoints:0,
     viewBoard:viewBoard&&counts.slates>0,

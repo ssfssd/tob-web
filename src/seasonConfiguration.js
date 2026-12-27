@@ -41,6 +41,9 @@ export function validPactAllocations(pact) {
   return Array.isArray(pact.slots) && pact.slots.every(slot => {
     if(slot?.fatePoint!==undefined&&slot.fatePoint!==true||
        slot?.spirit?.earlierLogin!==undefined&&slot.spirit.earlierLogin!==true)return false;
+    const spirit=slot?.spirit;
+    if(spirit?.assumedMaxLevel!==undefined&&
+       (spirit.assumedMaxLevel!==true||spirit.level!==6||spirit.earlierLogin))return false;
     if(slot?.loginPoints!==undefined){
       const info=slot.loginPoints;
       if(!object(info)||Object.keys(info).length!==2||![info.earlier,info.prerequisites].every(a=>Array.isArray(a)&&a.length<=16))return false;
