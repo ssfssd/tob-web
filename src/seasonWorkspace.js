@@ -16,6 +16,7 @@ import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
 import {eternityLimits,validEternityStacks} from './seasonNativeSpellOptions.js';
 import {validActivation} from './seasonActivationMedium.js';
 import {validFlameFollower} from './seasonFlameFollower.js';
+import {flameEstimates,validFlameEstimates} from './seasonFlameEstimates.js';
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
 import { applyLogSlates } from "./seasonLogSlates.js";
 import { applySeasonConfigurations, captureSeasonConfiguration, compareSeasonConfigurations, SEASON_CONFIGURATION_GROUPS, validSeasonConfigurations, validPactAllocations } from "./seasonConfiguration.js";
@@ -361,6 +362,7 @@ function validDocument(document) {
   }
   if(!validEternityStacks(target))return false;
   if(target.ss14Inputs.flameFollower!==undefined&&!validFlameFollower(target.ss14Inputs.flameFollower))return false;
+  if(!validFlameEstimates(target))return false;
   return sameJson(target,targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
 
@@ -847,6 +849,10 @@ export function editSeasonWorkspace(document, edit) {
         ...(retained ? { gameDataReceipt: retained } : {}) };
     }
     target.ss14Inputs.offenseRuleReceipts = seasonOffenseRulePins();
+  } else if (edit.kind === 'flame-estimate') {
+    if(![0,1].includes(edit.value)||!Object.hasOwn(flameEstimates(target),edit.key))
+      throw Error('현재 장착 기록에 있는 추정 항목을 선택하세요.');
+    target.ss14Inputs.flameEstimates[edit.key]=edit.value===1;
   } else if (edit.kind === 'eternity-stack') {
     const limits=eternityLimits(target);
     if(!Object.hasOwn(limits,edit.key)||edit.value!==''&&(!Number.isInteger(edit.value)||edit.value<0||edit.value>limits[edit.key]))
@@ -964,6 +970,11 @@ export function editSeasonWorkspace(document, edit) {
   next.targetBuild = targetFor(next.sourceBuild, next.id, target.name, target.skillLevels, target.ss14Inputs);
   if((edit.kind==='gear-selection'||edit.kind==='gear-log-options')&&edit.slotIndex===6
     ||!validEternityStacks(next.targetBuild))delete next.targetBuild.ss14Inputs.eternityStacks;
+  if(next.targetBuild.ss14Inputs.flameEstimates){
+    const estimates=flameEstimates(next.targetBuild);
+    if(Object.keys(estimates).length)next.targetBuild.ss14Inputs.flameEstimates=estimates;
+    else delete next.targetBuild.ss14Inputs.flameEstimates;
+  }
   if (remeasure) pinManaObservation(next.targetBuild,next.targetBuild.ss14Inputs);
   if (gearId) inheritGearResourceStates(document.targetBuild, next.targetBuild, edit.slotIndex);
   if(edit.kind==='shelf-apply'&&!validDocument(next))throw Error('보관 항목의 SS14 수치 연결을 확인할 수 없습니다.');
@@ -1005,6 +1016,7 @@ export function prepareSeasonConfigurationTransfer(document, currentBuild, group
   // Require explicit confirmation instead of carrying a combat snapshot over.
   delete inputs.blessings;
   delete inputs.eternityStacks;
+  if(groups.includes('talents')||groups.includes('skills'))delete inputs.flameEstimates;
   delete inputs.blessingRuleReceipts;
   if (inputs.componentConditions) for (const key of Object.keys(inputs.componentConditions)) {
     if (groups.includes("combat") || groups.some((group) => key.startsWith(`${group}.`))) delete inputs.componentConditions[key];

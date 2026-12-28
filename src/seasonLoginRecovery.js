@@ -9,7 +9,7 @@ const eq=(snapshot,index,id)=>snapshot.pages?.['-1']?.[index]===id;
 
 export async function readLoginPair(input,current,options){
   const files=Array.isArray(input)?input:[input];
-  if(files.length<1||files.length>2)throw Error('게임 로그 한 개 또는 같은 캐릭터의 로그 두 개를 선택하세요.');
+  if(files.length<1||files.length>3)throw Error('같은 캐릭터의 게임 로그를 1~3개 선택하세요.');
   const replies=[];
   for(const file of files){
     const reply=await readLoginSnapshot(file,current,{signal:options.signal,
@@ -18,15 +18,17 @@ export async function readLoginPair(input,current,options){
     replies.push(reply);
   }
   if(replies.length===1)return replies[0];
-  const [latest,previous]=replies.sort((a,b)=>b.snapshot.time-a.snapshot.time);
-  const {root}=latest.snapshot,old=previous.snapshot.root,owner=loginOwner(root);
-  if(!owner||root.player.UserId==null||owner!==loginOwner(old)||old.player.Level>root.player.Level||
-     !(latest.snapshot.time>previous.snapshot.time))
+  const [latest,previous,oldest]=replies.sort((a,b)=>b.snapshot.time-a.snapshot.time);
+  const {root}=latest.snapshot,owner=loginOwner(root);
+  if(!owner||root.player.UserId==null||replies.slice(1).some(({snapshot:s},i)=>
+    owner!==loginOwner(s.root)||s.root.player.Level>replies[i].snapshot.root.player.Level||
+    !(replies[i].snapshot.time>s.time)))
     throw Error('같은 캐릭터의 서로 다른 로그인 시점을 확인할 수 없습니다. 최신 로그 한 개를 선택하세요.');
-  const bag=old.bag;
+  // Only the immediately preceding file may supply item rolls or skill levels.
+  const bag=previous.snapshot.root.bag;
   if(list(bag?.wearItems).length>128||list(bag?.dressSkillItems).length>128||
      list(bag?.dressingTalentBlocks).length>48)throw Error('백업 로그의 장착 기록이 허용 범위를 초과했습니다.');
-  const olderSockets=recoverPactSockets(latest,previous.snapshot);
+  const olderSockets=recoverPactSockets(latest,previous.snapshot,oldest?.snapshot);
   return {...latest,previous:previous.snapshot,olderSockets};
 }
 

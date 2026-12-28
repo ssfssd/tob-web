@@ -1,28 +1,35 @@
 import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
 import {emptyFarming,farmPetByGameId} from './seasonFarming.js';
 // A prerequisite proves the node was allocated, not what was installed.
-// In two-file mode use only an explicit older installation for this exact
+// In multi-file mode use only an explicit older installation for this exact
 // pet and scheme. Never overwrite an observed empty, disabled or changed slot.
-export function recoverPactSockets(latest,previous){
+export function recoverPactSockets(latest,previous,oldest){
   const now=observed(latest.snapshot.root),old=observed(previous.root);
   if(!now||!old||now.key!==old.key||!known(now.scheme)||now.scheme!==old.scheme)return 0;
   const points=latest.history.points;
   if(!validPoints(points))return 0;
+  const extra=oldest&&observed(oldest.root);
   let count=0;
   for(const {areaId:area,servantId} of now.pets){
     if(!Number.isInteger(area)||area<1||area>3||!Number.isSafeInteger(servantId)||servantId<=0||
        !old.pets.some(o=>o.areaId===area&&o.servantId===servantId))continue;
-    const prior=old.points.filter(p=>inArea(p,area));
     const current=points.filter(p=>inArea(p,area));
-    const same=p=>prior.find(q=>q.contractPointId===p.contractPointId);
-    if(!current.some(p=>!p.prerequisite&&p.isActive&&same(p)?.isActive))continue;
-    if(current.some(p=>{
-      const q=same(p);
-      return q&&(q.isActive!==p.isActive||!p.prerequisite&&(q.slotType!==p.slotType||
-        JSON.stringify(q.tattoInfo)!==JSON.stringify(p.tattoInfo)));
-    }))continue;
+    const prior=new Map();
+    for(const record of [old,extra]){
+      if(!record||record.key!==now.key||record.scheme!==now.scheme||
+        !record.pets.some(p=>p.areaId===area&&p.servantId===servantId))break;
+      const candidates=record.points.filter(p=>inArea(p,area));
+      // Require overlap and continuity through every intervening login. Even
+      // an explicitly empty slot prevents borrowing a still older tattoo.
+      const newer=[...current,...prior.values()];
+      if(!candidates.some(p=>p.isActive&&newer.some(q=>!q.prerequisite&&q.isActive&&q.contractPointId===p.contractPointId))
+        ||candidates.some(p=>newer.some(q=>q.contractPointId===p.contractPointId&&
+          (q.isActive!==p.isActive||!q.prerequisite&&(q.slotType!==p.slotType||
+            JSON.stringify(q.tattoInfo)!==JSON.stringify(p.tattoInfo))))))break;
+      for(const entry of candidates)if(!prior.has(entry.contractPointId))prior.set(entry.contractPointId,entry);
+    }
     for(const point of current){
-      const earlier=same(point);
+      const earlier=prior.get(point.contractPointId);
       if(!point.prerequisite||!point.isActive||point.tattoInfo||!earlier?.isActive||
          !earlier.tattoInfo?.BaseId||point.contractPointId%100>9)continue;
       Object.assign(point,earlier,{earlierLogin:true});

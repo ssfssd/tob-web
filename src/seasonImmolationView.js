@@ -1,6 +1,7 @@
 import {compareImmolationMeasurement,forecastImmolation} from './seasonImmolation.js';
 import {flamePanelStats} from './seasonFlamePanel.js';
 import {CIRCLE_PERIOD} from './seasonFlameFollower.js';
+import {CHANT_MORE} from './seasonFlameEstimates.js';
 
 const fmt=(n,places=2)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:places}):'미확인';
 const percent=x=>fmt(100*x)+'%';
@@ -15,6 +16,35 @@ export function immolationHeadline(model){
     return {label:model.timed?'화염의 정수 · 60초 평균 추정 DPS':'화염의 정수 · 영약 제외 추정 DPS',value:damage(model.dps)};
   if(Number.isFinite(model.preDps))return {label:'화염의 정수 · 방어 전 추정 DPS',value:damage(model.preDps)};
   return {label:'화염의 정수 · 확인된 중첩의 기본 대미지',value:damage(model.pools.base)};
+}
+
+function automaticStats(m){
+  const {buffs:b,pools:x,estimates:e={}}=m;
+  const choice=(key,label)=>`<div><dt><label for="flame-${key}">${label}</label></dt><dd>
+    <select id="flame-${key}" data-season-edit="flame-estimate" data-key="${key}">
+      <option value="1"${e[key]?' selected':''}>추정 적용</option><option value="0"${!e[key]?' selected':''}>제외</option>
+    </select></dd></div>`;
+  const cast=elixir=>pct(x.rateBonus+elixir)+' · '+fmt((1+(x.rateBonus+elixir)/100)*x.rateMore)+'회/초';
+  const origin=b.fireScale||b.thunderScale;
+  return `<details data-role="flame-auto"><summary>자동 계산${origin?' · 근원 '+percent(b.originScale-1):''} · 크리티컬 ${percent(x.critChance)} · 시전 별도 ${percent(x.rateMore-1)}</summary>
+    <dl>
+      ${e.prism!==undefined?choice('prism','기록이 잘린 재능 2칸'):''}
+      ${e.chant!==undefined?choice('chant','정복의 노래 · 주술 과격'):''}
+    </dl>
+    ${e.prism!==undefined?'<p>마법사 보드 끝의 두 칸은 로그에서 잘렸습니다. 추정 적용 시 프리즘 범위 안의 두 칸을 활성화해 근원과 연약을 계산합니다. 실제 보드에 포인트를 추가하지 않으며 두 칸 중 하나를 직접 찍으면 추정을 해제합니다.</p>':''}
+    ${e.chant!==undefined?'<p>추종자 스킬 두 개로 추정한 효과입니다. 추종자 이름은 확인되지 않았습니다. 정복의 노래를 적용하면 주술 과격으로 시전 속도와 주술 대미지가 각각 별도 +'+pct(CHANT_MORE)+' 증가합니다.</p>':''}
+    <dl>
+      ${b.prismExtra?line('프리즘 추가 추정','+'+pct(b.prismExtra)):''}
+      ${origin?line('공통 근원 증가 · 추가 배율',pct(b.originIncrease)+' · ×'+fmt(b.originMore)):''}
+      ${b.fireScale?line('화염의 영혼 · 크리티컬','×'+fmt(b.fireScale,4)+' · +'+fmt(b.crit)):''}
+      ${b.thunderScale?line('번개의 영혼 · 시전 속도','×'+fmt(b.thunderScale,4)+' · +'+pct(b.cast)):''}
+      ${line('주술 크리티컬 수치 · 확률',fmt(x.critRating)+' · '+percent(x.critChance))}
+      ${line('시전 속도 추가 보너스',percent(x.rateMore-1))}
+      ${line('영약 전 시전 속도',cast(0))}
+      ${m.on?.elixir.cast?line('영약 최대 구간 시전 속도',cast(m.on.elixir.cast)):''}
+    </dl>
+    <p>시전 횟수는 기본 1초 기준입니다. 목걸이는 초당 30프레임 기준으로 간격을 올림합니다. ${m.on?.elixir.cast?'영약 최대 구간':'영약 전'}에는 ${(m.on??m.off).frames}프레임마다 한 번, 초당 ${fmt(30/(m.on??m.off).frames)}회 발동합니다.</p>
+  </details>`;
 }
 
 function benchmark(model){
@@ -181,6 +211,8 @@ export function renderImmolation(s,esc){
       ${m.prepare?'기본 약병이 활성화된 동안 준비되는 작열을 포함합니다.':'자동 작열은 제외했습니다.'}</p>
     ${k.canSustain&&m.repeated?`<p>작열 반복은 첫 시전부터 ${fmt(m.buffs.cycle)}초마다 직접 시전하고 대상이 범위 안에 머무는 조건입니다. 준비 효과는 제외합니다.</p>`:''}
     ${evidence?`<p data-role="flame-panel">로그의 장비 교체 전 표시 ${damage(evidence)} DPS<br>장비 미리보기 값이라 허수아비 오차율에서 제외했습니다.</p>`:''}
+    ${Object.values(m.estimates??{}).some(Boolean)?'<p class="flame-warning">로그 미기록 효과 추정 중 · 자동 계산에서 개별 해제할 수 있습니다.</p>':''}
+    ${automaticStats(m)}
     ${benchmark(m)}
     ${m.follower?`<details data-role="flame-follower"><summary>추종자 효과 · ${m.follower.previous?'이전 접속 기준':'현재 접속 기준'} 추정</summary>
       ${m.follower.beam?'<p>타르타로스: 천둥 광선3이 시전마다 한 번 적중한다고 가정합니다. 최근 4초간 최대 2회까지 대상이 받는 주술 대미지에 회당 ×1.05를 적용합니다.</p>':''}
@@ -210,6 +242,7 @@ export function renderImmolation(s,esc){
         ${line('이중 대미지 확률',percent(x.doubleChance))}
         ${line('크리티컬과 이중 기대 배율','영약 전 ×'+fmt(x.critical,3))}
         ${line('적 아머 · 화염 저항',fmt(t.enemyArmor)+' · '+pct(t.fire))}
+        ${t.frail?line('연약 · 첫 적중 이후','받는 주술 대미지 +'+pct(t.frail)):''}
         ${line(t.manual?'직접 지정한 심화':'초기 심화',fmt(t.affliction))}
         ${Number.isFinite(t.affliction)?line('심화 효과 배율','×'+fmt(t.effect,4)):''}
         ${!t.manual&&t.loss?line('적중 유지 시 초당 심화',fmt(t.gain)+' 증가 · '+fmt(-t.loss)+' 감소'):''}

@@ -6,6 +6,7 @@ import {importReferenceTalents} from './seasonIngameTalents.js';
 import {applyLoginMemories} from './seasonLoginMemories.js';
 import {applyLoginIngredients} from './seasonLoginIngredients.js';
 import {bindActivationMedia} from './seasonActivationMedium.js';
+import {clippedOriginPrism} from './seasonFlameEstimates.js';
 import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
@@ -168,7 +169,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   const match=await options.spiritMemory?.read(root);
   if(!await checkpoint(76))return null;
   const boards=careers(root,warn);
-  if(!boards.length||omitted(snapshot,'geniusInfos'))warn('talents',boards.length?'재능 목록이 잘려 기록된 포인트만 반영했습니다.':'재능 보드 기록이 없습니다.');
+  if(!boards.length||omitted(snapshot,'geniusInfos'))warn('talents',boards.length?'재능 목록이 잘려 보드에는 기록된 포인트만 반영했습니다.':'재능 보드 기록이 없습니다.');
   collect('talents','재능','talents',(d,rows)=>importReferenceTalents(d,boards,rows));
   doc=applyPrism(doc,root,warn);
   if(!await checkpoint(80))return null;
@@ -209,6 +210,18 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(snapshot.flameFollower&&doc.targetBuild.skills.active?.[0]?.skillId===GRANTED_FLAME){
     doc.targetBuild.ss14Inputs.flameFollower=snapshot.flameFollower;
     if(snapshot.flameFollower.previous)warn('skills','추종자 스킬은 장착 스킬 전체가 일치하는 이전 접속 기록입니다. 허수아비 비교에서 제외할 수 있습니다.');
+  }
+  if(doc.targetBuild.skills.active?.[0]?.skillId===GRANTED_FLAME){
+    const estimates={};
+    if(clippedOriginPrism(snapshot,doc.targetBuild)){
+      estimates.prism=true;
+      warn('talents','프리즘 범위의 마지막 두 재능이 잘렸습니다. 화염의 정수 계산에서만 두 칸을 활성화한 것으로 추정합니다.');
+    }
+    if(snapshot.flameFollower?.circle&&snapshot.flameFollower.beam){
+      estimates.chant=true;
+      warn('skills','추종자의 두 주술 스킬을 확인했습니다. 추종자 신원은 없어 정복의 노래를 가정했습니다. 화염의 정수에서 끌 수 있습니다.');
+    }
+    if(Object.keys(estimates).length)doc.targetBuild.ss14Inputs.flameEstimates=estimates;
   }
   doc=applyLoginIngredients(doc,snapshot,warn);
   const ingredients=(doc.targetBuild.skills.elixirs??[]).reduce((n,b)=>n+(b?.ingredientIds?.length??0),0);

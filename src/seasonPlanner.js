@@ -730,10 +730,10 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         highlight(false);
         if(!dropAllowed())return;
         const files=event.dataTransfer.files;
-        if(files.length===2&&Array.from(files).every(f=>/\.log$/iu.test(f.name)))
+        if(files.length>=2&&files.length<=3&&Array.from(files).every(f=>/\.log$/iu.test(f.name)))
           return api.readLoginFile(Array.from(files));
         if(files.length!==1||!/\.(?:log|json)$/iu.test(files[0].name)){
-          state.error='게임 로그(.log) 또는 빌드 JSON 파일 하나를 놓으세요.';
+          state.error='게임 로그(.log) 1~3개 또는 빌드 JSON 파일 하나를 놓으세요.';
           api.render();return;
         }
         state.overlay??={type:'files'};

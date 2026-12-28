@@ -28,13 +28,18 @@ export function linkedImmolation(p){
     infiltration:weakness?.[1],critical:critical?.[0],overload,cataclysm:cataclysm?.[0],links};
 }
 
-export function immolationBuffs(p){
+export function immolationBuffs(p,estimates={}){
   const skills=p.slots.slice(1).map((_,i)=>p.skill(i+1)).filter(Boolean);
   const find=key=>skills.find(z=>z.key===key);
   const magi=new Set(skills.filter(z=>z.card.tags.includes('Spirit Magus')).map(z=>z.key));
   const auras=skills.filter(z=>z.card.tags.includes('Aura')).length;
   const read=(slot,key,re)=>values(p,p.support(slot.index,key),re,'부가 스킬의 보조 레벨');
-  const originIncrease=p.sum('spirit_magus_origin_effect')+p.stat('origin');
+  // The estimate requires the projected SS14 affix as well as its placement.
+  // It supplements the three active nodes once, before the shared multiplier.
+  const prism=p.rows.find(r=>r.path==='talents.placedPrism')?.effects?.find(e=>
+    e.prismModifier==='1214300551'&&e.stat==='spirit_magus_origin_effect'&&e.operation==='add_percent');
+  const prismExtra=estimates.prism&&prism?.value===63?prism.value/3*2:0;
+  const originIncrease=p.sum('spirit_magus_origin_effect')+p.stat('origin')+prismExtra;
   const originMore=p.options('source').length||p.talent(63001100)?1.3:1;
   const originScale=pct(originIncrease)*originMore;
   function origin(slot){
@@ -65,7 +70,7 @@ export function immolationBuffs(p){
   const speed=p.sum('cooldown_recovery_speed')+p.stat('recovery');
   const cycle=charge?.text?.includes('CD of the supported skill is changed to 8s')?8/pct(speed):null;
   const fireScale=f?origin(flame):null,thunderScale=t?origin(thunder):null;
-  return {magi:magi.size,originScale,fireScale,thunderScale,crit:f&&f[0]*fireScale,
+  return {magi:magi.size,originScale,originIncrease,originMore,prismExtra,fireScale,thunderScale,crit:f&&f[0]*fireScale,
     cast:t&&t[0]*thunderScale,damage:t&&t[1]*thunderScale,
     originFire:f&&p.stat('originFire')*fireScale,
     spell:a&&a[0]*pct((auraEffect?.[0]??0)+(concentrated&&auras<=concentrated[1]?concentrated[0]:0)+p.sum('aura_effect')),

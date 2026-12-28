@@ -1969,7 +1969,7 @@ function loginPicker(){
     <label class="build-json-picker login-file-picker">
       <strong>게임 로그로 빌드 열기</strong><small>UE_game.log를 놓으면 마지막 로그인 시점의 새 사본이 열립니다.</small>
       <span>로그 선택</span><input type="file" accept=".log" aria-label="게임 로그로 빌드 열기" data-login-file multiple>
-      <small>기록이 잘렸다면 백업 로그를 하나 더 선택하세요. 같은 캐릭터·장착 칸·아이템이 일치하는 부분만 이전 수치로 보완합니다.</small>
+      <small>기록이 잘렸다면 같은 캐릭터의 백업 로그를 최대 2개 함께 선택하세요. 가까운 백업으로 장착 정보를 보완하고, 더 오래된 백업에서는 생략된 계약 칸만 확인합니다.</small>
       <small>이 기기에서만 읽습니다. 원본 로그는 저장하거나 전송하지 않습니다.</small>
     </label>
     <details><summary>게임 로그 위치와 기록 방법</summary>
