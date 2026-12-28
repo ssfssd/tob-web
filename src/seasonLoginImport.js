@@ -5,6 +5,7 @@ import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './se
 import {importReferenceTalents} from './seasonIngameTalents.js';
 import {applyLoginMemories} from './seasonLoginMemories.js';
 import {applyLoginIngredients} from './seasonLoginIngredients.js';
+import {bindActivationMedia} from './seasonActivationMedium.js';
 import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
@@ -203,6 +204,11 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
       warn(key,label+' 기록이 일부 생략되었거나 장착 위치가 불분명합니다.');
     collect(key,label,key,(d,rows)=>applyCharacterEquipment(d,selected,rows));
     if(!await checkpoint(key==='gear'?90:94))return null;
+  }
+  bindActivationMedia(doc.targetBuild,snapshot);
+  if(snapshot.flameFollower&&doc.targetBuild.skills.active?.[0]?.skillId===GRANTED_FLAME){
+    doc.targetBuild.ss14Inputs.flameFollower=snapshot.flameFollower;
+    if(snapshot.flameFollower.previous)warn('skills','추종자 스킬은 장착 스킬 전체가 일치하는 이전 접속 기록입니다. 허수아비 비교에서 제외할 수 있습니다.');
   }
   doc=applyLoginIngredients(doc,snapshot,warn);
   const ingredients=(doc.targetBuild.skills.elixirs??[]).reduce((n,b)=>n+(b?.ingredientIds?.length??0),0);

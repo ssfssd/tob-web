@@ -23,7 +23,8 @@ export function linkedImmolation(p){
   }
   const overload=embedded('overload',/([\d.]+) % additional damage for the supported skill for each stack of Focus Blessing\s*, stacking up to (\d+) time/u);
   const cataclysm=embedded('cataclysm',/Affliction grants an additional ([\d.]+) % effect to the supported skill/u);
-  return {cooldown:cooldown?.[0],fire:fire?.[0],perSecond:fire?.[1],added,weakness:weakness?.[0],
+  return {cooldown:cooldown?.[0],fire:fire?.[0],fireLevel:fire&&p.support(0,'Fire_Explosion').level,
+    perSecond:fire?.[1],added,weakness:weakness?.[0],
     infiltration:weakness?.[1],critical:critical?.[0],overload,cataclysm:cataclysm?.[0],links};
 }
 
@@ -33,6 +34,9 @@ export function immolationBuffs(p){
   const magi=new Set(skills.filter(z=>z.card.tags.includes('Spirit Magus')).map(z=>z.key));
   const auras=skills.filter(z=>z.card.tags.includes('Aura')).length;
   const read=(slot,key,re)=>values(p,p.support(slot.index,key),re,'부가 스킬의 보조 레벨');
+  const originIncrease=p.sum('spirit_magus_origin_effect')+p.stat('origin');
+  const originMore=p.options('source').length||p.talent(63001100)?1.3:1;
+  const originScale=pct(originIncrease)*originMore;
   function origin(slot){
     const precise=read(slot,'Precise_Superpower',/([\d.]+) % Origin of Spirit Magus effect for the supported skill/u);
     let extra=0;
@@ -40,8 +44,7 @@ export function immolationBuffs(p){
       const friend=read(slot,key,/at least (\d+) type\(s\) of Spirit Magus .*supported skill \+?([\d.]+) % Effect/u);
       if(friend&&magi.size>=friend[0])extra+=friend[1];
     }
-    return pct(p.sum('spirit_magus_origin_effect')+p.stat('origin')+extra+(precise?.[0]??0))
-      *(p.options('source').length||p.talent(63001100)?1.3:1);
+    return pct(originIncrease+extra+(precise?.[0]??0))*originMore;
   }
   const thunder=find('Summon_Thunder_Magus');
   const t=values(p,thunder,/Gains Origin of Thunder: \+?([\d.]+) % additional Attack and Cast Speed and \+?([\d.]+) % additional damage to the summoner/u,'천둥의 근원');
@@ -62,7 +65,7 @@ export function immolationBuffs(p){
   const speed=p.sum('cooldown_recovery_speed')+p.stat('recovery');
   const cycle=charge?.text?.includes('CD of the supported skill is changed to 8s')?8/pct(speed):null;
   const fireScale=f?origin(flame):null,thunderScale=t?origin(thunder):null;
-  return {magi:magi.size,fireScale,thunderScale,crit:f&&f[0]*fireScale,
+  return {magi:magi.size,originScale,fireScale,thunderScale,crit:f&&f[0]*fireScale,
     cast:t&&t[0]*thunderScale,damage:t&&t[1]*thunderScale,
     originFire:f&&p.stat('originFire')*fireScale,
     spell:a&&a[0]*pct((auraEffect?.[0]??0)+(concentrated&&auras<=concentrated[1]?concentrated[0]:0)+p.sum('aura_effect')),

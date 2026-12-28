@@ -14,6 +14,8 @@ import { GRANTED_FLAME, IMMOLATING_AMULET } from './seasonCurrentDatabase.js';
 import { parseTlidbGearTooltip } from "./tlidbGearTooltipCalculation.js";
 import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
 import {eternityLimits,validEternityStacks} from './seasonNativeSpellOptions.js';
+import {validActivation} from './seasonActivationMedium.js';
+import {validFlameFollower} from './seasonFlameFollower.js';
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
 import { applyLogSlates } from "./seasonLogSlates.js";
 import { applySeasonConfigurations, captureSeasonConfiguration, compareSeasonConfigurations, SEASON_CONFIGURATION_GROUPS, validSeasonConfigurations, validPactAllocations } from "./seasonConfiguration.js";
@@ -336,7 +338,7 @@ function validDocument(document) {
     for (const [key, binding] of Object.entries(target.ss14Inputs.supports)) {
       const [row, column] = key.split(":").map(Number);
       const slot = row < 5 ? normalized.skills.active[row] : normalized.skills.passive[row - 5];
-      if (!/^[0-8]:[0-4]$/u.test(key) || !object(binding) || binding.itemId !== slot?.supports?.[column]?.supportId
+      if (!/^[0-8]:[0-4]$/u.test(key) || !object(binding) || !validActivation(binding) || binding.itemId !== slot?.supports?.[column]?.supportId
         || !/^[a-f0-9]{64}$/u.test(binding.sourcePageSha256)) return false;
       if (binding.rolls !== undefined && (!object(binding.rolls)
         || Object.entries(binding.rolls).some(([k,v]) => !/^range-\d+$/u.test(k) || !Number.isFinite(v)))) return false;
@@ -358,6 +360,7 @@ function validDocument(document) {
     if(Object.entries(target.ss14Inputs.blessings).some(([key,value])=>value>caps[key]))return false;
   }
   if(!validEternityStacks(target))return false;
+  if(target.ss14Inputs.flameFollower!==undefined&&!validFlameFollower(target.ss14Inputs.flameFollower))return false;
   return sameJson(target,targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
 

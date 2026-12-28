@@ -114,7 +114,10 @@ export function seasonEffectLevelBonus(effects, record, support = false, rowInde
   const matches = stat => {
     if(stat==='all_skill_levels')return true;
     if(stat==='support_skill_levels')return support;
-    if(support)return false;
+    // Typed skill levels match the socketed stone's own tags. An elemental
+    // support does not inherit its host's spell, active or main-skill tags.
+    if(support&&(!tags.has('support')||!['fire_skill_levels','cold_skill_levels','lightning_skill_levels',
+      'erosion_skill_levels','physical_skill_levels'].includes(stat)))return false;
     if(stat==='main_skill_levels')return rowIndex===0;
     if(stat==='active_skill_levels')return rowIndex<5;
     if(stat==='passive_skill_levels')return rowIndex>=5;

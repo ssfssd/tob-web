@@ -40,6 +40,51 @@ function observeRefresh(session,line){
   slots[index]=id;
 }
 
+// These two adjacent debug blocks have no owner field. Accept a trace only
+// if its entire player roster equals this login's refreshed equipped page.
+// Keep at most one bounded candidate, and invalidate it on a later partial one.
+function observeSkills(session,s,line){
+  const match=/\[(Player|Mercenary)SkillDebug\] ([^\r\n]{1,240})\s*$/u.exec(s);
+  if(!match){session.trace=null;return;}
+  const player=match[1]==='Player',t=session.trace;
+  if(!t||t.last+1!==line||player&&t.mercenary.length)
+    session.trace={players:[],mercenary:[],last:line,invalid:!player};
+  const current=session.trace;
+  current.last=line;
+  const rows=player?current.players:current.mercenary;
+  if(rows.length>=64)current.invalid=true;
+  if(!current.invalid)rows.push(match[2].trim());
+}
+
+function matchedFollower(session){
+  const t=session.trace,page=session.pages[-6];
+  if(!t||t.invalid||!page||!page[1]||!Object.keys(page).length)return;
+  const equipped=new Set(Object.values(page));
+  if(equipped.size!==t.players.length||equipped.size!==Object.keys(page).length)return;
+  for(const row of t.players){
+    const m=/^ItemId=(\d{1,9}_[a-f\d-]{20,80}) BaseId=(\d{1,9}) PrefixCount=\d{1,2} ModifierCount=\d{1,2}$/iu.exec(row);
+    if(!m||parseInt(m[1],10)!==+m[2]||!equipped.delete(m[1]))return;
+  }
+  const rows=t.mercenary;
+  const n=/^SkillItemCount=([12])$/u.exec(rows[0])?.[1];
+  if(!n||rows.length!==1+4*n)return;
+  const positions=new Set(),instances=new Set(),indices=new Set();
+  const flags={beam:false,circle:false};
+  for(let i=1;i<rows.length;i+=4){
+    const item=/^Index=([01]) SkillPos=(1000[23]) ItemId=(\d{1,9}_[a-f\d-]{20,80}) BaseId=(\d{1,9}) Level=20 PrefixCount=2$/iu.exec(rows[i]);
+    if(!item||positions.has(item[2])||instances.has(item[3])||indices.has(item[1])||
+      parseInt(item[3],10)!==+item[4]||rows[i+3]!=='ModifierCount=2')return;
+    indices.add(item[1]);positions.add(item[2]);instances.add(item[3]);
+    const a=/^Prefix\[1\] Id=(\d{1,9})$/u.exec(rows[i+1]),b=/^Prefix\[2\] Id=(\d{1,9})$/u.exec(rows[i+2]);
+    if(!a||!b||a[1]===b[1])return;
+    const mods=[+a[1],+b[1]];
+    if(+item[4]===3970652&&mods.includes(773000011)&&mods.includes(773000044)&&!flags.beam)flags.beam=true;
+    else if(+item[4]===3980152&&mods.includes(775000029)&&mods.includes(775000012)&&!flags.circle)flags.circle=true;
+    else return;
+  }
+  return flags;
+}
+
 const changedLog=()=>Error('파일을 읽는 중 로그가 바뀌었거나 열 수 없습니다. 게임을 종료한 뒤 같은 로그를 다시 선택하세요.');
 
 // A running game appends to the log. Finish the bounded file read before
@@ -111,7 +156,9 @@ export async function lastLogin(file,current=()=>true,history,progress) {
                 if(hits.length===1&&Number.isInteger(hits[0].Level)&&parseInt(id,10)===hits[0].BaseId)
                   skills.push({index:Number(index),Id:id,Level:hits[0].Level,BaseId:hits[0].BaseId});
               }
-              previousSkills={owner,level:prior.root.player.Level,time:last.time,skills};
+              const follower=matchedFollower(last);
+              previousSkills={owner,level:prior.root.player.Level,time:last.time,skills,
+                ...(follower?{follower,page:last.pages[-6]}:{})};
             }
           }
         }
@@ -122,6 +169,7 @@ export async function lastLogin(file,current=()=>true,history,progress) {
       }
       if(last?.complete&&s.includes('ItemChange@'))observeRefresh(last,s);
       if(last?.complete&&s.includes('AttributeMgr:'))observePreview(last,s);
+      if(last?.complete&&s.includes('SkillDebug]'))observeSkills(last,s,line);
       return;
     }
     if(!last||!/^[ |]*\+/u.test(s))return;
@@ -171,9 +219,16 @@ export async function lastLogin(file,current=()=>true,history,progress) {
   let parsed;
   try{parsed=parseTree(last.lines);}catch{throw Error('로그인 기록의 형식을 확인할 수 없습니다.');}
   if(parsed.malformed.length)throw Error('마지막 로그인 기록에 중복되거나 잘못된 항목이 있습니다. 다시 접속한 뒤 새 로그를 선택하세요.');
-  const earlier=previousSkills&&previousSkills.owner===loginOwner(parsed.root)&&previousSkills.time<last.time
-    &&previousSkills.level<=parsed.root.player.Level?previousSkills.skills:[];
-  return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length,time:last.time,pages:last.pages,earlier,panelDps:last.panelDps};
+  const same=previousSkills&&previousSkills.owner===loginOwner(parsed.root)&&previousSkills.time<last.time
+    &&previousSkills.level<=parsed.root.player.Level;
+  const earlier=same?previousSkills.skills:[];
+  const currentFollower=loginOwner(parsed.root)&&matchedFollower(last);
+  const prior=same&&previousSkills.follower&&!Object.hasOwn(last,'trace')&&last.pages[-6]&&
+    Object.keys(last.pages[-6]).length===Object.keys(previousSkills.page).length&&
+    Object.entries(previousSkills.page).every(([key,id])=>last.pages[-6][key]===id);
+  const flameFollower=currentFollower?{...currentFollower,previous:false}:prior?{...previousSkills.follower,previous:true}:undefined;
+  return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length,time:last.time,pages:last.pages,
+    earlier,flameFollower,panelDps:last.panelDps};
 }
 
 export async function scanLogin(file,current,progress){

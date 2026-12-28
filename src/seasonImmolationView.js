@@ -1,4 +1,6 @@
-import {compareImmolationMeasurement} from './seasonImmolation.js';
+import {compareImmolationMeasurement,forecastImmolation} from './seasonImmolation.js';
+import {flamePanelStats} from './seasonFlamePanel.js';
+import {CIRCLE_PERIOD} from './seasonFlameFollower.js';
 
 const fmt=(n,places=2)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:places}):'미확인';
 const percent=x=>fmt(100*x)+'%';
@@ -17,11 +19,15 @@ export function immolationHeadline(model){
 
 function benchmark(model){
   if(!Number.isFinite(model.dps))return '';
+  const labels={damage:'대미지 보너스',origin:'마령의 근원 효과',crit:'주술 크리티컬 확률',castMore:'시전 속도 추가 보너스',affliction:'심화 1포인트당 효과'};
+  const stats=Object.entries(flamePanelStats(model)).map(([key,n])=>
+    `<label>${labels[key]} (%)<input type="text" inputmode="decimal" maxlength="12" data-flame-stat="${key}" placeholder="자동 ${fmt(n,3)}"></label>`).join('');
   const timing=(label,key)=>`<label>${label}<input type="text" data-flame-events="${key}" maxlength="100000" placeholder="0.1, 1.3, 2.6"></label>`;
   return `<details class="flame-benchmark" data-role="flame-comparison"><summary>허수아비 실측값과 비교</summary>
     <label>비교 조건<select data-flame-scenario>
       <option value="normal">${model.prepare?'영약과 자동 작열':model.timed?'영약 평균':'영약 미적용'}</option>
       ${model.noCurse?'<option value="noCurse">자동 작열 제외</option>':''}
+      ${model.follower?'<option value="noFollower">추종자 효과 제외</option>':''}
       ${model.repeated?'<option value="scorch">작열 직접 반복</option>':''}
       ${model.unignited?'<option value="unignited">점화 제외</option>':''}
       ${model.timed?'<option value="off">영약 미적용</option>':''}
@@ -29,11 +35,17 @@ function benchmark(model){
     <label>측정 시간(초)<input type="number" min="1" max="300" step="any" value="60" data-flame-seconds></label>
     <label>게임 표시 기준<select data-flame-kind><option value="dps">평균 DPS</option><option value="total">총 대미지</option></select></label>
     <label>게임 수치<input type="text" maxlength="36" inputmode="decimal" placeholder="숫자 또는 억·조" data-flame-measured></label>
+    <details data-role="flame-panel-stats"><summary>정보창 수치로 다시 계산 (선택)</summary>
+      <p>화염의 정수 정보창에서 ${model.timed?'영약과 축복이 유지될 때':'축복이 유지될 때'}의 수치를 입력하세요. 입력한 항목만 바꾸며 비우면 자동값으로 돌아갑니다. 비교에만 사용하고 저장하지 않습니다.</p>
+      ${stats}
+    </details>
     <details data-role="flame-timing"><summary>영상의 발동 시각 반영 (선택)</summary>
-      <p>전투 시작을 0초로 두고 시각을 쉼표로 구분하세요. 비워 둔 항목은 자동 추정합니다.</p>
+      <p>시각을 초 단위로 쉼표로 구분하세요. 측정 전에 사용한 약병과 작열은 −30초까지 음수로 입력할 수 있습니다. 빈 항목은 자동 추정합니다.</p>
       ${timing('주 스킬 적중(초)','hits')}
       ${model.timed?model.profile.bottles.map(b=>timing(b.index===1?'기본 약병(초)':'특수 약병(초)',b.index)).join(''):''}
       ${model.prepare||model.repeated?timing('작열(초)','curses'):''}
+      ${model.follower?.beam?timing('천둥 광선 적중(초)','beam'):''}
+      ${model.follower?.circle?timing('비밀의 기원 확산 획득(초)','spread'):''}
     </details>
     <output data-role="flame-benchmark" aria-live="polite">같은 대상의 실측값을 입력하세요. 이 비교값은 저장되지 않습니다.</output>
   </details>`;
@@ -43,14 +55,17 @@ function readTiming(panel,model,scenario,seconds){
   const events={bottles:{}};
   for(const field of panel.querySelectorAll?.('[data-flame-events]')??[]){
     const key=field.dataset.flameEvents;
-    field.disabled=key==='curses'?!(scenario==='scorch'||model.prepare&&['normal','unignited'].includes(scenario)):
+    const companion=key==='beam'||key==='spread';
+    field.disabled=companion?scenario==='noFollower':key==='curses'?!(scenario==='scorch'||model.prepare&&['normal','unignited','noFollower'].includes(scenario)):
       key!=='hits'&&scenario==='off';
     if(field.disabled||!field.value.trim())continue;
     const tokens=field.value.trim().split(/\s*,\s*|\s+/u);
     const times=tokens.map(Number);
-    if(tokens.length>Math.min(9000,seconds*30)||tokens.some((v,i)=>!/^\d+(?:\.\d+)?$/u.test(v)
-      ||!(times[i]<seconds)||i&&times[i]<=times[i-1]))return null;
-    if(key==='hits'||key==='curses')events[key]=times;
+    const earliest=['1','2','curses'].includes(key)?-30:0;
+    if(tokens.length>Math.min(earliest?6000:9000,(seconds-earliest)*30)||tokens.some((v,i)=>!/^-?\d+(?:\.\d+)?$/u.test(v)
+      ||times[i]<earliest||!(times[i]<seconds)||i&&(companion?times[i]<times[i-1]:times[i]<=times[i-1])))return null;
+    if(times[0]<0)events.warmup=true;
+    if(key==='hits'||key==='curses'||companion)events[key]=times;
     else if(key==='1'||key==='2')events.bottles[key]=times;
   }
   return events;
@@ -68,13 +83,27 @@ export function refreshImmolationComparison(input,model){
   const measured=m&&Number(m[1].replaceAll(',',''))*units[m[2]]/(total?seconds:1);
   const events=readTiming(panel,model,scenario,seconds);
   if(!events){
-    panel.querySelector('output').textContent='0초부터 측정 시간 미만까지 발동 시각을 중복 없이 오름차순으로 입력하세요.';
+    panel.querySelector('output').textContent='측정 종료 전의 발동 시각을 오름차순으로 입력하세요. 약병과 작열만 측정 전 30초까지 허용합니다.';
     return;
   }
+  const stats={};
+  for(const field of panel.querySelectorAll?.('[data-flame-stat]')??[]){
+    const key=field.dataset.flameStat;
+    if(!key||!field.value.trim())continue;
+    const raw=field.value.trim().replace(/%$/u,'').trim();
+    stats[key]=/^\d+(?:\.\d+)?$/u.test(raw)?Number(raw):NaN;
+  }
+  const hasStats=Object.keys(stats).length>0;
+  const automatic=hasStats?forecastImmolation(model,seconds,scenario,events):null;
+  if(hasStats)events.panel=stats;
   const result=compareImmolationMeasurement(model,measured,seconds,scenario,events);
+  const prefix=automatic?`자동 ${damage(automatic.dps)} DPS · 정보창 적용 `:'';
+  const estimate=hasStats&&!raw?forecastImmolation(model,seconds,scenario,events):null;
   panel.querySelector('output').textContent=result
-    ?`${fmt(seconds)}초 추정 ${damage(result.estimate)} · 실측 ${damage(result.measured)} DPS · 실측 대비 ${result.difference>0?'+':''}${damage(result.difference)} (${pct(result.percent)})`
+    ?prefix+`${fmt(seconds)}초 추정 ${damage(result.estimate)} · 실측 ${damage(result.measured)} DPS · 실측 대비 ${result.difference>0?'+':''}${damage(result.difference)} (${pct(result.percent)})`
       +` · 주 스킬 초당 ${fmt(result.rate)}회 · 적중당 ${damage(result.hit)}`
+    :estimate?prefix+damage(estimate.dps)+' DPS'
+    :hasStats&&automatic&&(!raw||measured>0)?'정보창 수치의 범위와 형식을 확인하세요. 크리티컬 확률은 0~100%입니다.'
     :'1~300초와 양수 대미지 수치를 입력하세요. 예시 125.5억';
 }
 
@@ -82,7 +111,8 @@ function elixirs(m,esc){
   const {profile:p,timed:t}=m;
   if(!p)return '';
   const bottle=b=>`<li>${b.index===1?'기본':'특수'} 약병 · Lv.${b.level} · ${b.kind==='cast'?'시전 속도':'저항 관통'} ${pct(b.value)}
-    <br>초당 충전 ${fmt(b.charge)} · ${b.period?fmt(b.period,3)+'초마다 ':''}${fmt(b.duration)}초 지속
+    <br>초당 충전 ${fmt(b.charge)} · ${b.period?fmt(b.period,3)+'초마다 ':''}${fmt(b.duration,3)}초 지속
+    ${b.threshold?'<br>HP '+b.threshold+'% 미만에서 발동 시도'+(b.extraDuration?' · 지속 시간 별도 +'+b.extraDuration+'%':''):''}
     ${b.ingredients.length?'<br>'+b.ingredients.map(i=>esc(i.name)+' '+i.tier+'단계').join(' · '):''}
     ${b.procs?'<br>크리티컬로 초당 '+fmt(b.procs)+'회 충전 발동 추정':''}</li>`;
   return `<details data-role="flame-bottles"><summary>리코리스 노트${t?' · 영약 유지 '+percent(t.uptime):''}</summary>
@@ -137,6 +167,7 @@ export function renderImmolation(s,esc){
   const top=k.canSustain
     ?`<dl>${timed?line('60초 평균',amount(timed)):''}${line('영약 미적용',amount(off))}
       ${m.noCurse?line('자동 작열 제외',amount(m.noCurse)):''}
+      ${m.withoutFollower?line('추종자 효과 제외 · 60초',amount(m.withoutFollower)):''}
       ${on?line('영약 활성 · 작열 제외 순간값',amount(on)):''}
       ${m.repeated?line('작열 직접 반복 · 60초',amount(m.repeated)):''}
       ${cursed?line(m.profile?.transfer?'작열 2초 이상 · 준비 효과 포함':'작열 2초 이상 · 활성 구간',amount(cursed)):''}
@@ -151,6 +182,11 @@ export function renderImmolation(s,esc){
     ${k.canSustain&&m.repeated?`<p>작열 반복은 첫 시전부터 ${fmt(m.buffs.cycle)}초마다 직접 시전하고 대상이 범위 안에 머무는 조건입니다. 준비 효과는 제외합니다.</p>`:''}
     ${evidence?`<p data-role="flame-panel">로그의 장비 교체 전 표시 ${damage(evidence)} DPS<br>장비 미리보기 값이라 허수아비 오차율에서 제외했습니다.</p>`:''}
     ${benchmark(m)}
+    ${m.follower?`<details data-role="flame-follower"><summary>추종자 효과 · ${m.follower.previous?'이전 접속 기준':'현재 접속 기준'} 추정</summary>
+      ${m.follower.beam?'<p>타르타로스: 천둥 광선3이 시전마다 한 번 적중한다고 가정합니다. 최근 4초간 최대 2회까지 대상이 받는 주술 대미지에 회당 ×1.05를 적용합니다.</p>':''}
+      ${m.follower.circle?'<p>오리진 타르타로스: 시크릿 서클3은 첫 1초 뒤부터 '+fmt(CIRCLE_PERIOD,3)+'초마다 비밀의 기원 확산 1회를 부여한다고 가정합니다. 중첩당 주술 대미지 별도 +14%, 최대 4회이며 각각 8초간 유지됩니다.</p>':''}
+      <p>추종자 자체 공격과 매직 버스트의 추가 중첩은 자동 추정에서 제외합니다. 허수아비 비교에서 실제 적중·획득 시각을 입력하거나 효과를 제외할 수 있습니다. 순간값은 추종자 효과를 제외한 수치입니다.</p>
+    </details>`:''}
     ${k.canSustain?damageSources(m):''}
     <details data-role="flame-blessings"><summary>축복과 발동 · ${k.applied.Focus} + ${k.applied.Tenacity}중첩</summary>
     <dl>${line('최대치 합계',k.total+' / 필요 '+k.threshold)}
@@ -163,7 +199,10 @@ export function renderImmolation(s,esc){
     ${elixirs(m,esc)}
     <details data-role="flame-math"><summary>적중 계산과 제외 항목</summary>
       <dl>${line('연결 보조 반영',m.links.links+'개')}${line('냉기 → 화염 전환','100%')}
-        ${line('추가 냉기 · 화염 평균',[x.addedCold,x.addedFire].map(n=>n?damage(n):'미반영').join(' · '))}
+        ${m.links.fireLevel?line('화염 폭발 · Lv.'+m.links.fireLevel,'화염 대미지 별도 '+pct(m.links.fire)):''}
+        ${line('중첩당 추가 냉기 · 화염',[x.addedCold,x.addedFire].map(n=>n?damage(n):'미반영').join(' · '))}
+        ${line('냉기 범위 · '+k.consumed+'중첩',x.coldRange.map(damage).join(' ~ '))}
+        ${x.addedFire?line('화염 범위 · '+k.consumed+'중첩',x.fireRange.map(damage).join(' ~ ')):''}
         ${line('전환 전 냉기 · 순수 화염',damage(x.fromCold)+' · '+damage(x.fromFire))}
         ${line('냉기 원천에만 적용','×'+fmt(x.coldMore,3))}
         ${line('초과 레벨 대미지','×'+fmt(x.overlevel,3))}${line('주 속성 확인분',pct(x.attributeBonus))}
@@ -181,7 +220,7 @@ export function renderImmolation(s,esc){
         ${m.gearAudit.incomplete?line('일부 생략 또는 이전 장착 기록',m.gearAudit.incomplete+'개 장비'):''}
         ${m.gearAudit.fixed?line('수치표에서 복원한 고정값',m.gearAudit.fixed+'개'):''}
         ${Object.entries(m.eternal).map(([key,n])=>line(beltNames[key],n+' / '+m.limits[key])).join('')}</dl>
-      <p>공통 대미지 증가는 전환 전후 한 번만 적용합니다. 크리티컬 전용 효과는 크리티컬에만 반영하고 적중 대미지에 이중 대미지 확률을 적용합니다.</p>
+      <p>추가 대미지 효율 100%를 소모한 축복마다 적용하는 추정입니다. 냉기는 화염으로 전환하며, 공통 증가는 한 번만 적용합니다. 중첩 수와 관계없이 적중·크리티컬·이중 대미지는 발동 1회 단위로 계산합니다.</p>
       ${Object.keys(m.limits).length?'<p>벨트 중첩은 조건 → 추가 전투 조건 → 벨트 처치 효과에서 변경할 수 있습니다.</p>':''}
       ${m.gaps.length?`<p>미지원·확인 필요</p><ul>${m.gaps.map(t=>'<li>'+esc(t)+'</li>').join('')}</ul>`:''}
       ${m.groups.length?`<p>로그 확인 필요 · ${esc(m.groups.join(' · '))}</p>`:''}

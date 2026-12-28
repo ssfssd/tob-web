@@ -8,6 +8,8 @@ import {immolationSources} from './seasonImmolationSources.js';
 import {linkedImmolation,immolationBuffs} from './seasonImmolationBuffs.js';
 import {licoriceProfile,licoriceWindows,bottleBonuses,criticalRecharge} from './seasonLicoriceCycle.js';
 import {basicMagi,magusRates,flameIgnite,burningRate,ignitionClock} from './seasonFlameSecondary.js';
+import {validFlameFollower,followerClock} from './seasonFlameFollower.js';
+import {observedFlame} from './seasonFlamePanel.js';
 
 const pct=n=>1+n/100;
 const sum=xs=>xs.reduce((acc,x)=>acc+x,0);
@@ -51,16 +53,24 @@ function hitPools(p,marks,links,buffs,level){
   const {Focus:focus,Tenacity:tenacity,Agility:agility}=marks.applied;
   const base=FLAME.perStack*marks.consumed;
   const conditional=p.options('intCold').filter(([min])=>p.int.contribution>=min);
-  const addedCold=sum(conditional.map(([,lo,hi])=>average([lo,hi])))+(links.added?average(links.added):0);
-  const addedFire=sum(p.options('addedFire').map(average));
+  const coldAdds=conditional.map(([,lo,hi])=>[lo,hi]);
+  if(links.added)coldAdds.push(links.added);
+  const fireAdds=p.options('addedFire');
   const efficiency=FLAME.addedEffectiveness/100;
-  const fromCold=base+efficiency*addedCold,fromFire=efficiency*addedFire;
+  // 403007 consumes one damage packet (row 1191, 100% effectiveness)
+  // per blessing, then resolves one hit. Stacks never create extra crit,
+  // recharge or ailment attempts. Keep both endpoints for roll inspection.
+  const range=(flat,adds)=>[0,1].map(i=>(flat+efficiency*sum(adds.map(r=>r[i])))*marks.consumed);
+  const coldRange=range(FLAME.perStack,coldAdds),fireRange=range(0,fireAdds);
+  const addedCold=sum(coldAdds.map(average)),addedFire=sum(fireAdds.map(average));
+  const fromCold=average(coldRange),fromFire=average(fireRange);
   const perTenacity=kind=>sum(p.options(kind).map(([amount,limit])=>amount*Math.min(limit,tenacity)));
   const coldMore=pct(p.stat('focusCold')*focus)*pct(perTenacity('tenacityCold'))*p.mult('cold_damage');
   const increase=p.sum('damage','spell_damage','elemental_damage','fire_damage','area_damage','hit_damage')
     +p.stat('spell')+perTenacity('tenacityFire')+(focus?10*p.talent(30060400):0)+4*morale;
+  const genericIncrease=increase-p.sum('elemental_damage','fire_damage')-perTenacity('tenacityFire');
   const coldIncrease=p.sum('cold_damage');
-  const attributeBonus=sum([p.str,p.int].filter(a=>a.rate).map(a=>Number(a.rate)*a.contribution));
+  const attributeBonus=sum([p.str,p.int].filter(a=>a.rate).map(a=>Number(a.rate)*Math.floor(a.contribution+1e-8)));
   const overlevel=seasonOverlevelDamageMultiplier(level);
   const overload=links.overload?links.overload[0]*Math.min(links.overload[1],focus):0;
   const commonBlessing=pct(5*focus)*pct(2*(agility??0))*pct(p.slate(12001300)||p.talent(12001300)?8*tenacity:0)
@@ -70,8 +80,8 @@ function hitPools(p,marks,links,buffs,level){
   const genericMore=commonBlessing*equipment*1.1**reign;
   const skillMore=overlevel*pct(attributeBonus)*p.mult('damage','spell_damage','fire_damage','elemental_damage','area_damage','hit_damage')
     *pct(links.fire??0)*pct(links.weakness??0)*blessing*equipment*1.1**reign;
-  const critRating=(FLAME.criticalRating+(buffs.crit??0)+p.add('critical_strike_rating')+p.add('spell_critical_strike_rating'))
-    *pct(p.sum('critical_strike_rating','spell_critical_strike_rating','fire_skill_critical_strike_rating')+p.stat('critPct')+2*nightmare);
+  const critBonus=p.sum('critical_strike_rating','spell_critical_strike_rating','fire_skill_critical_strike_rating')+p.stat('critPct')+2*nightmare;
+  const critRating=(FLAME.criticalRating+(buffs.crit??0)+p.add('critical_strike_rating')+p.add('spell_critical_strike_rating'))*pct(critBonus);
   const critChance=clamp(critRating/10000);
   const critDamage=150+p.stat('critDmg')+p.sum('critical_strike_damage','spell_critical_strike_damage','fire_skill_critical_strike_damage')
     +focus*(p.stat('focusCrit')+5*(p.talent(31070200)+p.slate(31070200)))+nightmare;
@@ -81,8 +91,8 @@ function hitPools(p,marks,links,buffs,level){
   const rateBonus=p.stat('cast')+p.sum('cast_speed','attack_and_cast_speed')+4*(agility??0)+(focus?4*p.talent(31060200):0)+morale;
   const rateMore=p.mult('cast_speed','attack_and_cast_speed')*pct(buffs.cast??0);
   const aura=pct(buffs.spell??0)*pct(buffs.damage??0)*pct(buffs.originFire??0);
-  return {base,addedCold,addedFire,fromCold,fromFire,coldMore,increase,coldIncrease,attributeBonus,overlevel,
-    skillMore,critRating,critChance,critDamage,doubleChance,critical,criticalPart,rateBonus,rateMore,aura,blessing,genericMore};
+  return {base,addedCold,addedFire,coldRange,fireRange,fromCold,fromFire,coldMore,increase,coldIncrease,attributeBonus,overlevel,
+    skillMore,genericIncrease,critBonus,critRating,critChance,critDamage,doubleChance,critical,criticalPart,rateBonus,rateMore,aura,blessing,genericMore};
 }
 
 function targetFactors(build,p,links){
@@ -100,7 +110,9 @@ function targetFactors(build,p,links){
   if(!manual&&magma&&(gain+loss<0||affliction<100))p.missing('심화가 초기값에서 변하는 구간의 실측 중첩');
   const effect=pct(effectBonus)*pct(links.cataclysm??0);
   const fraction=finite(affliction)?affliction/100*effect:null;
-  const taken=magma&&finite(fraction)?Math.min(magma[2],magma[1]*fraction):null;
+  // Affix 16021013 checks the affliction status, then scales by effect.
+  // Only True Flame (863429) reads the number of affliction points.
+  const taken=magma&&finite(fraction)?(affliction>0?Math.min(magma[2],magma[1]*effect):0):null;
   const conversion=p.talent(13001400)&&finite(fraction)?65*fraction:null;
   const resShift=affliction===100?8*p.slate(52050200):0;
   const resPen=p.sum('fire_penetration','elemental_resistance_penetration','spell_elemental_penetration','spell_elemental_resistance_penetration');
@@ -108,7 +120,7 @@ function targetFactors(build,p,links){
   if(!defense)p.missing('적 아머 또는 화염 저항');
   if(!finite(affliction)&&p.talent(13001400))p.missing('대상의 심화 수치');
   return {defense,armor,armorReduction,armorPen,affliction,manual,gain,loss,effect,taken,conversion,resShift,resPen,life,
-    fire:enemy?.fire,enemyArmor:enemy?.armor,extra:magma&&affliction===100?p.options('cataclysm')[0]?.[1]:undefined};
+    magma:magma?.slice(1,3),fire:enemy?.fire,enemyArmor:enemy?.armor,extra:magma&&affliction===100?p.options('cataclysm')[0]?.[1]:undefined};
 }
 
 function phaseHit(model,phase,{ignite=!!model.ignite,curse=false}={}){
@@ -134,7 +146,7 @@ function chargeFromHits(model){
   if(!profile)return;
   const affected=profile.bottles.filter(b=>b.ingredients.some(r=>r.husk));
   if(!affected.length)return;
-  const passive=new Map(affected.map(b=>[b,b.charge]));
+  const passive=new Map(affected.map(b=>[b,b.passiveCharge??=b.charge]));
   let rate=phaseHit(model).rate;
   for(let i=0;i<5;i++){
     for(const b of affected){
@@ -161,10 +173,13 @@ function snapshot(model,phase,flags){
 
 // Only the direct hit consumes a trigger. Ailment and minion rates integrate
 // over wall time, including short intervals with no player hits.
-function weighted(model,windows,{ignite=true,hits}={}){
+function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}={}){
   if(!windows)return null;
   const seconds=sum(windows.map(w=>w.seconds));
   const clock=ignite&&model.ignite?ignitionClock(model.ignite):null;
+  const useFollower=model.follower&&!excludeFollower;
+  const follower=useFollower?followerClock(model.follower,seconds,events):null;
+  if(useFollower&&!follower)return null;
   const perMagus=model.magi.map(()=>0);
   let end=0,count=0,credit=0,pre=0,damage=0,dot=0,burning=0,boosted=0;
   for(const w of windows){
@@ -172,7 +187,7 @@ function weighted(model,windows,{ignite=true,hits}={}){
     end+=w.seconds;
     const h=phaseHit(model,w,{ignite:false});
     magusRates(model,h).forEach((rate,index)=>{perMagus[index]+=rate*w.seconds/seconds;});
-    if(!hits&&!clock){
+    if(!hits&&!clock&&!follower){
       count+=h.rate*w.seconds;
       pre+=h.preDps*w.seconds;
       damage+=h.dps*w.seconds;
@@ -186,8 +201,10 @@ function weighted(model,windows,{ignite=true,hits}={}){
       if(clock)area+=clock.advance(at);
       const prior=clock?clock.strike():0;
       boosted+=prior;
-      damage+=h.hit*pct(prior*(model.target.conversion??0));
-      pre+=h.before;
+      const effect=follower?.(at);
+      const spell=effect?.spell??1;
+      damage+=h.hit*pct(prior*(model.target.conversion??0))*spell*(effect?.beam??1);
+      pre+=h.before*spell;
       count++;
       at=hits?hits[count]:at+1/h.rate;
     }
@@ -215,16 +232,22 @@ const bare=seconds=>[{start:0,seconds,active:[],recent:0,aroma:false,infiltrated
 
 export function forecastImmolation(model,seconds=60,scenario='normal',events){
   if(!finite(model?.dps)||!finite(seconds)||seconds<1||seconds>300)return null;
+  if(events?.panel!==undefined){
+    const observed=observedFlame(model,events.panel);
+    if(!observed)return null;
+    if(observed!==model)chargeFromHits(observed);
+    model=observed;
+  }
   const timeline=model.timed?model.profile:null;
   if(scenario==='scorch'&&!model.repeated||scenario==='unignited'&&!model.unignited||
-     !['normal','unignited','scorch','noCurse','off'].includes(scenario))return null;
+     scenario==='noFollower'&&!model.follower||!['normal','unignited','scorch','noCurse','off','noFollower'].includes(scenario))return null;
   const repeat=scenario==='scorch'?model.buffs:scenario==='noCurse'||scenario==='off'?null:model.prepare;
   // Observed timing is a diagnostic. No measured damage enters the forecast.
   const hits=events?.hits;
   if(hits!==undefined&&(!Array.isArray(hits)||!hits.length||hits.length>seconds*30
     ||hits.some((t,i)=>!finite(t)||t<0||t>=seconds||i>0&&t<=hits[i-1])))return null;
   const windows=scenario!=='off'&&(timeline||repeat)?licoriceWindows(timeline,seconds,repeat,{...events,ordered:true}):bare(seconds);
-  return weighted(model,windows,{ignite:scenario!=='unignited',hits});
+  return weighted(model,windows,{ignite:scenario!=='unignited',hits,events,excludeFollower:scenario==='noFollower'});
 }
 
 export function compareImmolationMeasurement(model,measured,seconds=60,scenario='normal',events){
@@ -253,6 +276,7 @@ export function calculateImmolation(build,report){
   const target=targetFactors(build,p,links);
   const profile=licoriceProfile(build,p);
   const model={...head,buffs,pools,target,profile,gearAudit:p.audit,limits:p.limits,eternal:p.eternal};
+  if(validFlameFollower(input.flameFollower))model.follower=input.flameFollower;
   model.magi=basicMagi(build,p,model);
   model.ignite=flameIgnite(p,model);
   const off={...phaseHit(model),...weighted(model,bare(60))};
@@ -262,6 +286,7 @@ export function calculateImmolation(build,report){
   const options={ordered:true};
   const windows=profile&&licoriceWindows(profile,60,prepare,options);
   const timed=weighted(model,windows);
+  const withoutFollower=model.follower?weighted(model,windows??bare(60),{excludeFollower:true}):null;
   const noCurse=prepare&&timed?weighted(model,licoriceWindows(profile,60,null,options)):null;
   const repeated=buffs.cycle&&buffs.duration&&buffs.curse?
     weighted(model,licoriceWindows(timed?profile:null,60,buffs,options)):null;
@@ -272,7 +297,7 @@ export function calculateImmolation(build,report){
   const unignited=model.ignite?weighted(model,windows??bare(60),{ignite:false}):null;
   const result=timed??off;
   const groups=logReviewRows(build).filter(g=>!g.confirmed).map(g=>g.label);
-  return {...model,off,on,cursed,repeated,timed,noCurse,prepare:timed?prepare:null,unignited,groups,gaps:[...p.gaps],
+  return {...model,off,on,cursed,repeated,timed,noCurse,withoutFollower,prepare:timed?prepare:null,unignited,groups,gaps:[...p.gaps],
     effectCount:p.effectCount,optionCount:p.gear.length,
     dps:marks.canSustain&&finite(result.dps)&&result.dps>0?result.dps:null,
     preDps:marks.canSustain&&finite(result.preDps)&&result.preDps>0?result.preDps:null,

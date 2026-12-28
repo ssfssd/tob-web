@@ -75,7 +75,6 @@ export function immolationSources(build,report){
     return group==='Divinity_Slate'&&max?Math.min(count,+max[1]):count;
   };
   const talent=id=>chosen('Talent',id),slate=id=>chosen('Divinity_Slate',id);
-  const supportLevel=add('all_skill_levels')+add('support_skill_levels');
   const skillLevel=(card,index)=>seasonEffectLevelBonus(effects,card,false,index)
     +(card.tags.includes('Spell')?stat('spellLevel'):0)+(index<5?stat('activeLevel'):0);
   const slots=[...build.skills.active,...build.skills.passive];
@@ -84,7 +83,7 @@ export function immolationSources(build,report){
     const card=(support?SS14_SUPPORTS_EN:SS14_CARDS_EN).records[itemId];
     const binding=support?inputs.supports?.[index+':'+supportIndex]:inputs.skills?.[index];
     if(!matched(binding,card,itemId)){missing('저장된 스킬과 SS14 원문 연결');return;}
-    const actual=level+(support?supportLevel:skillLevel(card,index));
+    const actual=level+(support?seasonEffectLevelBonus(effects,card,true,index):skillLevel(card,index));
     const key=card.sourceRecordKey;
     const text=levelRow(card,itemId,actual);
     return {key,level:actual,text,card,index};

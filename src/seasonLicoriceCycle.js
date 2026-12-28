@@ -1,5 +1,6 @@
 import {SS14_EXTENSION_NATIVE} from './data/ss14ExtensionNative.generated.js';
 import {SS14_COMPONENTS} from './data/ss14Components.generated.js';
+import {validActivation} from './seasonActivationMedium.js';
 
 const pct=n=>1+n/100;
 const number=(s,re)=>{const m=s?.match(re);return m?Number(m[1]):undefined;};
@@ -81,8 +82,13 @@ export function licoriceProfile(build,p){
     const netCost=cost*(1-(refund??0)/100);
     const period=charge>0?Math.max(.5,netCost/charge):null;
     const automatic=!!p.support(index,'Activation_Medium_Life');
+    const binding=build.ss14Inputs.supports?.[index+':0'];
+    const activation=automatic&&validActivation(binding)?binding?.activation:null;
+    const extraDuration=activation?.kind==='duration'?activation.value:0;
+    if(automatic&&!activation)p.missing('발동 매개체의 HP 조건과 지속 시간 또는 쿨타임 옵션');
     bottles.push({index,level:source.level,kind:scorpion?'cast':'penetration',value,charge,netCost,ingredients,refund,period,automatic,
-      duration:duration*pct(shorter??0),infiltration:butterfly&&source.text.includes('Inflicts all Infiltration Effects')});
+      threshold:activation?.threshold,extraDuration,duration:duration*pct(shorter??0)*pct(extraDuration),
+      infiltration:butterfly&&source.text.includes('Inflicts all Infiltration Effects')});
   }
   if(!bottles.length)return null;
   if(!bottles.every(z=>z.period>0&&z.automatic))p.missing('영약의 수동 사용 시점 또는 추가 충전 수단');
@@ -103,10 +109,11 @@ export function licoriceWindows(profile,seconds=60,repeat,events){
       ||Number.isFinite(z.period)&&z.period>=.05&&z.automatic))
      ||!Number.isFinite(seconds)||seconds<=0||seconds>300)return null;
   if(repeat&&(!Number.isFinite(repeat.cycle)||repeat.cycle<.05||!Number.isFinite(repeat.duration)||repeat.duration<=0))return null;
-  const changes=new Set([0,seconds]),uses=[],end=t=>{if(t>0&&t<seconds)changes.add(t);};
+  const earliest=events?.warmup===true?-30:0;
+  const changes=new Set([0,seconds]),uses=[],end=t=>{if(t>=earliest&&t<seconds)changes.add(t);};
   const fire=SS14_EXTENSION_NATIVE.infiltration.fire;
   const times=(observed,period)=>observed??Array.from({length:Math.ceil(seconds/period)},(_,n)=>n*period);
-  const valid=arr=>Array.isArray(arr)&&arr.length<=6000&&arr.every((t,i)=>Number.isFinite(t)&&t>=0&&t<seconds&&(!i||t>arr[i-1]));
+  const valid=arr=>Array.isArray(arr)&&arr.length<=6000&&arr.every((t,i)=>Number.isFinite(t)&&t>=earliest&&t<seconds&&(!i||t>arr[i-1]));
   for(const z of bottles){
     const casts=times(events?.bottles?.[z.index],z.period);
     if(!valid(casts))return null;
@@ -121,11 +128,24 @@ export function licoriceWindows(profile,seconds=60,repeat,events){
   // A hit while Butterfly is active can refresh the target's ten-second
   // debuff once per second. It does not end with the caster's elixir.
   const refresh=[];
-  for(const {t,finish,bottle} of uses){
-    if(!bottle.infiltration)continue;
-    const first=Math.max(t,(refresh.at(-1)??-1)+1);
-    for(let at=first;at<Math.min(finish,seconds)-1e-8;at++){
-      refresh.push(at);end(at);end(at+fire.duration);
+  const mark=at=>{refresh.push(at);end(at);end(at+fire.duration);};
+  if(events?.hits!==undefined){
+    if(!Array.isArray(events.hits)||events.hits.length>seconds*30||events.hits.some((t,i)=>
+      !Number.isFinite(t)||t<0||t>=seconds||i>0&&t<=events.hits[i-1]))return null;
+    let cursor=0,activeUntil=0;
+    for(const at of events.hits){
+      while(cursor<uses.length&&uses[cursor].t<=at){
+        const use=uses[cursor++];
+        if(use.bottle.infiltration)activeUntil=Math.max(activeUntil,use.finish);
+      }
+      // The hit that inflicted the debuff does not benefit from it.
+      if(at<activeUntil&&at+1e-7>=(refresh.at(-1)??-1)+1)mark(at+1e-7);
+    }
+  }else{
+    for(const {t,finish,bottle} of uses){
+      if(!bottle.infiltration)continue;
+      const first=Math.max(t,(refresh.at(-1)??-1)+1);
+      for(let at=first;at<Math.min(finish,seconds)-1e-8;at++)mark(at);
     }
   }
   if(profile?.aroma)uses.forEach(({t},i)=>{
@@ -138,7 +158,7 @@ export function licoriceWindows(profile,seconds=60,repeat,events){
   }
   const boundaries=[...changes].sort((a,b)=>a-b);
   const phases=new Map(),until=new Map();
-  let next=0,old=0,procEnd=0,hit=0,cast=0,curseEnd=0,deepStart=0,transfer=0;
+  let next=0,old=0,procEnd=-Infinity,hit=0,cast=0,curseEnd=-Infinity,deepStart=0,transfer=0;
   let spores=[];
   for(let i=1;i<boundaries.length;i++){
     const start=boundaries[i-1],stop=boundaries[i],t=(start+stop)/2;
@@ -171,6 +191,7 @@ export function licoriceWindows(profile,seconds=60,repeat,events){
       // The bonus belongs to the prepared cast, even after the elixir expires.
       transfer=repeat.prepared?bottleBonuses(profile,{active,recent,aroma},0).curse:0;
     }
+    if(start<0)continue;
     const curse=t<curseEnd?(t>=deepStart?2:1):0;
     const current={active,recent,aroma,infiltrated,curse,transfer:curse?transfer:0,spore};
     if(events?.ordered){

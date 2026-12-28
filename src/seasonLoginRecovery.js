@@ -57,15 +57,24 @@ export function recoverLoginEquipment(record,snapshot,previous,warn){
   if(!missing('skills','dressSkillItems'))return;
   // A clipped list can still have fully specified individual skill rows.
   const previousSkills=old&&list(old.dressSkillItems).length<=128?matches(old.dressSkillItems,-6):[];
-  let borrowed=0;
+  const stock=list(previous?.root.skills?.skills);
+  let borrowed=0,fromStock=0;
   for(const [key,id] of Object.entries(pages?.[-6]??{})){
     const index=Number(key);
     if(!skillSlot(index)||record.skills.some(x=>x.Index===index)||list(pages[-6]).filter(v=>v===id).length!==1)continue;
     if(layout.some(row=>row.key===index&&row.value?.skillId!==id||row.key!==index&&row.value?.skillId===id))continue;
     const hits=items.filter(x=>x.Id===id);
     const earlier=snapshot.earlier?.find(x=>x.index===index&&x.Id===id);
-    const row=hits.length?hits.length===1&&hits[0]:earlier??previousSkills.find(x=>x.Index===index)?.Item;
-    if(!row||row.BaseId!==parseInt(id,10)||!Number.isInteger(row.Level))continue;
+    let row=hits.length?hits.length===1&&hits[0]:earlier??previousSkills.find(x=>x.Index===index)?.Item;
+    // Only the new session can establish the equipped slot. An old inventory
+    // may supply the level of that exact instance, never an equip decision.
+    if(!row&&!hits.length&&stock.length<=2048&&skillSlot(index).supportIndex!==null
+      &&layout.filter(x=>x.key===index&&x.value?.skillId===id).length===1
+      &&!list(old?.dressSkillItems).some(x=>x.Item?.Id===id)){
+      const candidates=stock.filter(x=>x.Id===id);
+      if(candidates.length===1)row=candidates[0];
+    }
+    if(!row||row.BaseId!==parseInt(id,10)||!Number.isInteger(row.Level)||row.Level<1||row.Level>100)continue;
     if(row.BaseId===7352){
       if(index!==1||!hits.length||row.Level!==20||row.ServerAffixSourceId!==1||
         !row.EquipID?.startsWith?.('4537_')||!eq(snapshot,5,row.EquipID)||
@@ -78,8 +87,10 @@ export function recoverLoginEquipment(record,snapshot,previous,warn){
         warn('gear','화염의 정수와 장착 기록으로 타오르는 세계를 확인했습니다. 생략된 장비 옵션은 미확인입니다.');
       }
     }
-    if(!hits.length)borrowed++;
+    if(stock.includes(row))fromStock++;
+    else if(!hits.length)borrowed++;
     record.skills.push({PageId:-6,Index:index,BaseId:row.BaseId,Level:row.Level});
   }
   if(borrowed)warn('skills','스킬·보조 '+borrowed+'개는 같은 칸의 동일한 스킬에 기록된 이전 로그인 레벨입니다.');
+  if(fromStock)warn('skills','장착이 확인된 보조 '+fromStock+'개의 레벨은 백업의 동일한 보조 기록을 사용했습니다.');
 }
