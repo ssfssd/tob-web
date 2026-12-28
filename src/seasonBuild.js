@@ -26,6 +26,7 @@ import { calculateSeasonCharacter } from "./seasonCharacter.js";
 import { calculateElixirAverage, applyObservedElixirUptime } from "./seasonElixirAverage.js";
 
 import { projectSeasonBlessings } from "./seasonBlessings.js";
+import {calculateImmolation} from './seasonImmolation.js';
 import { calculateSeasonDps, manualResourceBalance } from "./seasonDps.js";
 import { observedManaRecoveryBasis } from "./seasonSurvival.js";
 import { calculateTheaAverage } from "./seasonTheaCycle.js";
@@ -205,6 +206,7 @@ export function seasonGearSlotRollEntry(build, slotIndex) {
 // component values are never summed and presented as full build performance.
 export function calculateSeasonBuild(build, options) {
   const report = projectSeasonBuild(build, options);
+
   const inputs = build.ss14Inputs;
   const recordedBasis=inputs?.observedManaRecoveryBasis;
   if (Number.isFinite(inputs?.character?.observedManaRecovery) && recordedBasis) {
@@ -403,7 +405,11 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
   }
   projectTriggeredDefense(components);
   projectTonicSupports(components);
-  const blessings = projectSeasonBlessings(build, componentProjection, components);
+  // The cap editor and combat projection must use the same verified
+  // equipment and slate limits, including the amulet's shared cap.
+  const flame=beforeDefense?null:calculateImmolation(build,{components,componentProjection});
+  const blessings = projectSeasonBlessings(build, componentProjection, components, undefined,
+    flame?.marks.verifiedTrigger ? flame.marks.caps : undefined);
   componentProjection.effects.push(...blessings.effects);
   componentProjection.globalBlockers = [...blessings.blockers];
   const energy = getSkillEnergyUsage(inputs.normalized.skills);
@@ -435,6 +441,7 @@ function projectSeasonBuild(build, { skills = SS14_CARDS_EN, gear = SS14_GEAR_EN
     componentProjection, coupledSkills, character, blessings, beforeDefense, energy,
     offense: calculateSeasonOffense(build, components, skills, componentProjection, character, coupledSkills),
     limitation: "개별 카드 해석 성공은 전체 빌드 계산 지원이 아닙니다. 구성과 설정은 모두 보존하며, 연결되지 않은 효과를 0으로 합산하지 않습니다." };
+  if(flame)report.immolation=flame;
   const calculateState=input=>projectSeasonBuild(input,{skills,gear,supports,sourceBuild,
     includeAverage:false,includeElixirUptime:false,beforeDefense});
   if (includeAverage) report.elixirAverage = calculateElixirAverage(original, componentProjection, calculateState);

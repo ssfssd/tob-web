@@ -1,3 +1,4 @@
+import {refreshImmolationComparison} from './seasonImmolationView.js';
 import {selectedTalentItem} from './seasonTalentLayout.js';
 import { matchingTrainingDummy, trainingDummySelection, trainingDummyLevels, renderDummyRows } from "./seasonTrainingDummy.js";
 import { calculateSeasonBuild } from "./seasonBuild.js";
@@ -729,6 +730,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         highlight(false);
         if(!dropAllowed())return;
         const files=event.dataTransfer.files;
+        if(files.length===2&&Array.from(files).every(f=>/\.log$/iu.test(f.name)))
+          return api.readLoginFile(Array.from(files));
         if(files.length!==1||!/\.(?:log|json)$/iu.test(files[0].name)){
           state.error='게임 로그(.log) 또는 빌드 JSON 파일 하나를 놓으세요.';
           api.render();return;
@@ -1213,8 +1216,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       if(state.overlay||state.pending.size||!state.document)return;
       const {document,report}=state;
       const current=matchingTrainingDummy(document.targetBuild.ss14Inputs.dps?.enemy);
-      const score=result=>result.supported&&Number.isFinite(result.dps)?result.dps:null;
-      const preview={busy:true,base:score(report.fullDps),rows:[]};
+      const flame=!report.fullDps.supported&&Number.isFinite(report.immolation?.dps);
+      const score=result=>result?.supported&&Number.isFinite(result.dps)?result.dps:null;
+      const preview={busy:true,flame,base:score(flame?report.immolation:report.fullDps),rows:[]};
       state.dummyPreview=preview;
       for(const dummy of trainingDummyLevels){
         // Yield between targets so a new edit or a closed comparison can cancel the remaining work.
@@ -1227,7 +1231,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         try {
           const trial=editSeasonWorkspace(document,{kind:'dummy-level',value:dummy.level});
           const result=calculateSeasonBuild(trial.targetBuild,{sourceBuild:trial.sourceBuild,includeAverage:false});
-          preview.rows.push({...dummy,dps:score(result.fullDps)});
+          preview.rows.push({...dummy,dps:score(flame?result.immolation:result.fullDps)});
         } catch {
           preview.rows.push({...dummy,error:true,dps:null});
         }
@@ -1239,15 +1243,16 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     applyDummy(focusRole) {
       const isolated=state.pending.size===1;
       const before=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
-      const beforeDps=state.report.fullDps;
+      const flame=!state.report.fullDps.supported&&Number.isFinite(state.report.immolation?.dps);
+      const beforeDps=flame?state.report.immolation:state.report.fullDps;
       const draft=state.dpsStartValues;
       api.flush();
       const after=matchingTrainingDummy(state.document.targetBuild.ss14Inputs.dps?.enemy);
-      const afterDps=state.report.fullDps;
+      const afterDps=flame?state.report.immolation:state.report.fullDps;
       if(isolated&&before&&after&&before.level!==after.level){
         state.dpsStartValues=draft;
-        if(beforeDps.supported&&afterDps.supported)
-          state.dummyComparison={from:before.level,to:after.level,before:beforeDps.dps,after:afterDps.dps};
+        if(beforeDps.supported&&afterDps?.supported&&Number.isFinite(afterDps.dps))
+          state.dummyComparison={from:before.level,to:after.level,before:beforeDps.dps,after:afterDps.dps,...(flame?{flame}: {})};
       }
       state.focusRole=focusRole;
     },
@@ -1589,6 +1594,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
+      if(event.target.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind]'))
+        return refreshImmolationComparison(event.target,state.report.immolation);
             const inputKey=event.target.dataset?.candidateDps;
       if(inputKey){
         const field=event.target,draft=state.picker?.dpsCandidate;
@@ -1964,6 +1971,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       }
       const estimate = root?.querySelector?.('.native-result-summary .native-assumed-line');
       if (estimate) estimate.hidden = true;
+      for(const el of root?.querySelectorAll?.('[data-role="flame-info"],.flame-scope')??[])el.hidden=true;
       const mobile=root?.querySelector?.('[data-mobile-dps]');
       if(mobile){mobile.textContent="입력 적용 대기";root.querySelector('[data-mobile-delta]').textContent='';}
       const detail = globalThis.document.querySelector?.('[data-role="native-calculation-detail"]');
@@ -1980,6 +1988,8 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     change(event) {
       if(replacingEditor)return;
       const input = event.target;
+      if(input.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind]'))
+        return refreshImmolationComparison(input,state.report.immolation);
       if(input.dataset?.farmSelect){
         handleFarmAction(state,api,'farm-'+input.dataset.farmSelect,{id:input.value,value:input.value});
         return;
@@ -2059,9 +2069,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         api.render();return;
       }
       if(input.hasAttribute?.('data-login-file')){
-        const file=input.files?.[0];
+        const files=Array.from(input.files??[]);
         input.value='';
-        if(file)void api.readLoginFile(file);
+        if(files.length)void api.readLoginFile(files.length===1?files[0]:files);
         return;
       }
       if (input.hasAttribute?.('data-reference-file')) {

@@ -1,4 +1,4 @@
-import {readLoginSnapshot} from './seasonLoginReader.js';
+import {readLoginPair,recoverLoginEquipment} from './seasonLoginRecovery.js';
 import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
 import {previewLocalGameLog,skillSlot} from './localGameLogImport.js';
 import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './seasonReferenceCharacter.js';
@@ -119,7 +119,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     }
     return active();
   };
-  const result=await readLoginSnapshot(file,isCurrent,{
+  const result=await readLoginPair(file,isCurrent,{
     signal:options.signal,progress:percent=>options.progress?.(Math.floor(percent*.7)),
   });
   if(!result||!active())return null;
@@ -173,6 +173,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(root.ContractInfosV2?.ContractDatas===undefined)warn('pact','정령의 장착 기록이 없습니다.');
   else{
     if(omitted(snapshot,'ContractInfosV2'))warn('pact','정령의 계약 포인트 일부가 생략되었습니다.');
+    if(result.olderSockets)warn('pact','계약 칸 '+result.olderSockets+'개의 운명은 같은 정령·계약 설정의 이전 로그 기준입니다. 장착 상태를 확인하세요.');
     collect('pact','전투 정령','pact',(d,rows)=>applyPetContracts(d,contracts(root,history),rows,{login:true}));
     if(match)for(const [slotIndex,slot] of doc.targetBuild.pact.slots.entries()){
       const spirit=slot?.spirit;
@@ -192,6 +193,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     record.slatesObserved=true;
     record.groupCompleteness.slates=true;
   }
+  recoverLoginEquipment(record,snapshot,result.previous,warn);
   supplementSkills(record,root);
   const preview=previewLocalGameLog(record);
   for(const [key,label] of [['gear','장비'],['skills','스킬·보조']]){
@@ -202,7 +204,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     if(!await checkpoint(key==='gear'?90:94))return null;
   }
   if(doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME)
-    warn('skills','장비가 부여한 메인 스킬을 가져왔습니다. 스킬 자체 대미지 수치는 미확인입니다.');
+    warnings.add('타오르는 세계가 부여한 화염의 정수는 축복 소모량과 시전 속도로 계산합니다.');
   const slates=preview.slates;
   if(slates?.selected&&!slates.blocked){
     doc=edit(doc,{kind:'slate-log',value:slates});
@@ -221,6 +223,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(defaultSlots.length)warnings.add('전투 정령 '+defaultSlots.join('·')+'번은 승급 기록이 없어 6레벨을 기본값으로 적용했습니다. 정령을 눌러 레벨을 바꿀 수 있습니다.');
   const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
   const details={
+    ...(Number.isFinite(snapshot.panelDps)?{panelDps:snapshot.panelDps}:{}),
     ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel&&!s.spirit.rememberedLevel).length,
     rememberedRanks:slots.filter(s=>s.spirit.rememberedLevel).length,
     defaultRanks:defaultSlots.length,

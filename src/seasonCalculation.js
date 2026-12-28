@@ -1,3 +1,4 @@
+import {calculateGrantedFlame} from './seasonImmolationSkill.js';
 import {flameFocusSource} from './seasonFlameFocus.js';
 import {resolveSeasonSkillLevel} from './seasonSkillLevels.js';
 import { findItemById } from "./catalog.js";
@@ -35,7 +36,7 @@ export function calculateSeasonSkill(itemId, level, season, { preview = SS14_CAR
       sourceUrl: locale.sourceUrl, sourceRecordKey: locale.sourceRecordKey,
       sourcePageVersion: locale.sourcePageVersion, sourcePageSha256: locale.sourcePageSha256,
     } : null };
-  if (locale?.grantedBy) return {...result,scope:'gear-granted',levelUnavailable:true,blockers:['장비가 부여한 스킬의 SS14 대미지 수치를 확인할 수 없습니다.']};
+  if (locale?.grantedBy) return calculateGrantedFlame(result,locale,damageContext);
   if (season !== "SS14" && level !== 20) return { ...result, blockers: ["해당 시즌의 레벨별 수치 표 미확보: 현재 20레벨 카드만 계산합니다."] };
   if (!locale || locale.sourceRecordKey !== item?.tlidbText?.en?.sourceRecordKey) {
     return { ...result, blockers: ["동일 항목의 해당 시즌 계산 원문을 확보하지 못했습니다."] };

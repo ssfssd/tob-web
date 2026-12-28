@@ -29,7 +29,7 @@ export function blessingConditionValue(control, stacks) {
 
 // Explicit instantaneous stacks, not automatic generation, uptime or a cap
 // solver. The source says Tenacity multiplies; never substitute -4*n percent.
-export function projectSeasonBlessings(build, projection, components, data = SS14_BLESSING_RULES) {
+export function projectSeasonBlessings(build, projection, components, data = SS14_BLESSING_RULES, resolvedCaps) {
   const enabled = build?.ss14Inputs?.blessings !== undefined || Boolean(theaState(build));
   const rows = SEASON_BLESSINGS.map((key) => ({ key, name: blessingLabel(key), count: build?.ss14Inputs?.blessings?.[key] ?? "",
     source: pageFor(key, "en", data), detail: pageFor(key, "ko", data)?.body.split("\n")[0] ?? "한국어 원문 미제공" }));
@@ -42,6 +42,7 @@ export function projectSeasonBlessings(build, projection, components, data = SS1
       blockers.push('축복 최대 중첩 변경의 조건·수치를 확인하세요.');
     else caps[SEASON_BLESSINGS.find(key=>`max_${key.toLowerCase()}_blessing_stacks`===effect.stat)]+=effect.value;
   }
+  if(resolvedCaps&&SEASON_BLESSINGS.every(k=>validBlessingCount(resolvedCaps[k])))Object.assign(caps,resolvedCaps);
   for(const row of rows){row.max=caps[row.key];if(row.max<0||row.max>100)blockers.push('축복 최대 중첩이 계산 범위를 벗어났습니다.');}
   if (enabled && !stacks) blockers.push("축복 3종의 실제 중첩 수와 SS14 원문 연결을 모두 확인하세요. 미입력은 0이 아닙니다.");
   if(enabled&&stacks&&!theaState(build)&&SEASON_BLESSINGS.some(key=>stacks[key]>caps[key]))blockers.push('입력한 축복 중첩이 선택 장비·재능으로 가능한 상한을 초과합니다.');

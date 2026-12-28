@@ -363,6 +363,26 @@
 }
 .season-native .native-result-summary .native-edit-comparison p {margin:6px 0 0;font-size:13px}
 .season-native .native-result-summary button {border-radius:0}
+.season-native .flame-scope {display:block;color:#efcea0;font-size:13px;margin-bottom:6px}
+.season-native .flame-report {
+  margin:10px 0 14px;padding:10px 0 6px;
+  border-block:1px solid #8f6846;color:#d6e1e6;font-size:13px;line-height:1.55;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.season-native .flame-report h3 {margin:0 0 6px;color:#ffc278;font-size:17px}
+.season-native .flame-report h3 small {font-weight:500;color:#e0c399}
+.season-native .flame-report dl {margin:6px 0}
+.season-native .flame-report dl > div {display:flex;flex-wrap:wrap;gap:2px 10px;justify-content:space-between}
+.season-native .flame-report dd {margin:0 0 0 auto;color:#f4e2bd;text-align:right}
+.season-native .flame-report p {margin:7px 0;color:#b3c4ce}
+.season-native .flame-report .flame-warning {color:#ffc278}
+.season-native .flame-report details {border-top:1px solid #354652;margin:0}
+.season-native .flame-report summary {padding:8px 0;cursor:pointer;color:#eec989}
+.season-native .flame-report ul {margin:5px 0 10px;padding-left:19px}
+.season-native .flame-benchmark label {display:grid;grid-template-columns:1fr minmax(6em,48%);align-items:center;margin:5px 0}
+.season-native .flame-benchmark input,.season-native .flame-benchmark select {width:100%;min-width:0;text-align:right}
+.season-native .flame-benchmark output {display:block;margin:6px 0;color:#f1d7a5}
+
 .season-native .native-result-summary [data-role="damage-types-shortcut"] {
   width:100%;
   padding:4px 0;

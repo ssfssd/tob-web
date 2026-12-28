@@ -30,9 +30,8 @@ for (const [id, locales] of Object.entries(SS14_CURRENT_DATABASE.records)) {
   if (!verified(en.records[id]) || locales.en.supersedesHash === en.records[id]?.sourcePageSha256) en.records[id] = locales.en;
   if (locales.ko && (!verified(ko.records[id]) || locales.ko.supersedesHash === ko.records[id]?.sourcePageSha256)) ko.records[id] = locales.ko;
 }
-// This is a link to the granting amulet, not a separately collected skill.
-// The SS14 item verifies the name and level only. Its receipt and icon stay
-// attached so no damage, tags or standalone skill source can be inferred.
+// The amulet grants the skill. SS14 stone 403007 supplies its combat tags.
+// Keep the original amulet receipt and exclude it from standalone skill lists.
 export const IMMOLATING_AMULET='gear-ss14-current-immolating-world';
 export const GRANTED_FLAME='skills-ss14-granted-true-flame-immolation';
 function grantLink(card,pattern) {
@@ -46,6 +45,8 @@ function grantLink(card,pattern) {
 const grantedEn=grantLink(SS14_GEAR_EN.records[IMMOLATING_AMULET],/^Replaces the Main Skill with Lv\. 20 (True Flame Immolation)$/mu);
 const grantedKo=grantLink(SS14_CARDS.records[IMMOLATING_AMULET],/^메인 스킬을 20레벨 (화염의 정수) 로 바꾼다\.$/mu);
 if(grantedEn&&grantedKo?.koreanTextVerified) {
+  grantedEn.tags=['Active','Spell','Cold','Fire','Area','Elemental','Hit','Triggerable'];
+  grantedEn.attributes=['Strength','Intelligence'];
   SS14_CARDS_EN.records[GRANTED_FLAME]=grantedEn;
   SS14_CARDS.records[GRANTED_FLAME]=grantedKo;
   SS14_CURRENT_DATABASE.identities.push({id:GRANTED_FLAME,categoryId:'skills',type:'active',

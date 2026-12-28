@@ -42,6 +42,7 @@ export function renderDummyRows(preview) {
   }).join('');
   const heading=preview.rows.every(r=>r.dps===null&&!r.error)
     ? '전체 DPS 계산 전에도 대상을 선택할 수 있습니다.'
+    : preview.flame?'화염의 정수 추정 DPS · 현재 대상 대비'
     : preview.base>0 ? '전체 DPS · 현재 대상 대비' : '전체 DPS';
   return `<p>${heading}</p>${rows}
     <small>선택하면 적 아머와 저항 4종만 바뀝니다.</small>`;
@@ -53,7 +54,7 @@ export function renderDummyControl(s,button) {
   const label=selection==='custom'?'직접 설정한 방어':selection?selection+'레벨 허수아비':'대상 방어 미입력';
   const preview=s.dummyPreview;
   const change=s.dummyComparison;
-  const shift=change && !preview && String(change.to)===selection && change.after===s.report.fullDps.dps
+  const shift=change && !preview && String(change.to)===selection && change.after===(change.flame?s.report.immolation?.dps:s.report.fullDps.dps)
     ? `<p class="dummy-shift" data-role="dummy-shift" role="status"><span>${change.from}레벨 대비</span>
        <b>${change.after>change.before?'+':''}${formatDps(change.after-change.before)} DPS</b>${dummyChange(change.after,change.before)}</p>` : '';
   return `<div class="dummy-control" data-role="dummy-control">

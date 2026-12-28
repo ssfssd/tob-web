@@ -1,5 +1,38 @@
 import {extractSnapshot,itemFields} from './gameLogSnapshot.js';
 import {emptyFarming,farmPetByGameId} from './seasonFarming.js';
+// A prerequisite proves the node was allocated, not what was installed.
+// In two-file mode use only an explicit older installation for this exact
+// pet and scheme. Never overwrite an observed empty, disabled or changed slot.
+export function recoverPactSockets(latest,previous){
+  const now=observed(latest.snapshot.root),old=observed(previous.root);
+  if(!now||!old||now.key!==old.key||!known(now.scheme)||now.scheme!==old.scheme)return 0;
+  const points=latest.history.points;
+  if(!validPoints(points))return 0;
+  let count=0;
+  for(const {areaId:area,servantId} of now.pets){
+    if(!Number.isInteger(area)||area<1||area>3||!Number.isSafeInteger(servantId)||servantId<=0||
+       !old.pets.some(o=>o.areaId===area&&o.servantId===servantId))continue;
+    const prior=old.points.filter(p=>inArea(p,area));
+    const current=points.filter(p=>inArea(p,area));
+    const same=p=>prior.find(q=>q.contractPointId===p.contractPointId);
+    if(!current.some(p=>!p.prerequisite&&p.isActive&&same(p)?.isActive))continue;
+    if(current.some(p=>{
+      const q=same(p);
+      return q&&(q.isActive!==p.isActive||!p.prerequisite&&(q.slotType!==p.slotType||
+        JSON.stringify(q.tattoInfo)!==JSON.stringify(p.tattoInfo)));
+    }))continue;
+    for(const point of current){
+      const earlier=same(point);
+      if(!point.prerequisite||!point.isActive||point.tattoInfo||!earlier?.isActive||
+         !earlier.tattoInfo?.BaseId||point.contractPointId%100>9)continue;
+      Object.assign(point,earlier,{earlierLogin:true});
+      delete point.prerequisite;
+      count++;
+    }
+  }
+  return count;
+}
+
 
 // This collection belongs to a single file read. No identity, source text, or
 // raw game record is included in the result or written to browser storage.

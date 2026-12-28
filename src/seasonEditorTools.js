@@ -1,3 +1,4 @@
+import {immolationHeadline} from './seasonImmolationView.js';
 import { describeSeasonOptionChange, formatSeasonManaBalance } from './seasonNumericStatsView.js';
 import { SEASON_ADVISOR_METRICS } from './seasonAdvisor.js';
 import { compactSeasonEditDelta } from './seasonEditComparison.js';
@@ -234,6 +235,9 @@ export function mobileDpsBar(s,blockedStatus='확인 필요',{partial,review,sta
   const assumed=s.report.assumedDps;
   const d=s.report.fullDps;
   const showAssumed=!d.supported&&assumed?.supported;
+  const flame=!s.pending.size&&!d.supported&&!partial&&!showAssumed&&immolationHeadline(s.report.immolation);
+  if(flame)return `<button type="button" class="mobile-dps-bar" aria-label="화염의 정수 적중 계산 보기" data-ss14-action="result-tab" data-tab="stats" data-focus-role="flame-info">
+    <span>${flame.label}</span><b data-mobile-dps>${flame.value}</b><small data-mobile-delta></small><span class="mobile-dps-action">상세 ›</span></button>`;
   const value=partial?.dps??(showAssumed?assumed.dps:d.dps);
   const change=compactSeasonEditDelta(showAssumed?s.editComparison?.assumed:s.editComparison);
   const body=`<span>${partial?'부분 DPS · 미지원 제외':showAssumed?SEASON_ADVISOR_METRICS.assumedDps:'전체 DPS'}</span><b data-mobile-dps>${s.pending.size?'입력 적용 대기':Number.isFinite(value)?fmt(value):blockedStatus}</b><small data-mobile-delta>${!partial&&!s.pending.size&&change?(change.previous?'직전 ':'')+signed(change.value.delta):''}</small>`;

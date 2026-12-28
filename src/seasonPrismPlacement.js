@@ -145,8 +145,14 @@ export function inspectSeasonPrism(build, item, page) {
   const left = p.x - shape.anchorColumn, top = p.y - shape.anchorRow;
   const inside = c => c.x >= left && c.x < left + shape.width && c.y >= top && c.y < top + shape.height;
   const coordinates = layout.nodes.filter(inside).map(({ x, y }) => ({ x, y }));
-  if (item.rarity !== "rare" || item.legendaryRandomAffixModifierId || item.baseAffixModifierId !== "1204200001"
-    || definition.baseAffixModifierId !== item.baseAffixModifierId || !base || !effect)
+  const blessingText = unique(item.legendaryRandomAffixModifierId)?.text;
+  const phantasm = item.rarity === 'legendary' && item.prismItemSlug === 'Ethereal_Prism:_Phantasmagoria'
+    && item.legendaryRandomAffixModifierId === '1224310011' && item.rareRandomAffixModifierId === '1214300551'
+    && (!item.appliedRareId || item.appliedRareId === '1224300551')
+    && prismBaseChoice('1224300551', item.baseAffixModifierId, 'rare') === item.rareRandomAffixModifierId
+    && blessingText === 'When activating 2 Legendary Medium Talent within the area, +2 to Max Tenacity Blessing Stacks';
+  if (!(phantasm || item.rarity === "rare" && !item.legendaryRandomAffixModifierId) || item.baseAffixModifierId !== "1204200001"
+     || definition.baseAffixModifierId !== item.baseAffixModifierId || !base || !effect)
     return { ...fail("핵심 재능 변환·레전드 옵션은 계산 미지원입니다."), coordinates };
   const type = { Micro: "micro", Medium: "medium", "Legendary Medium": "legendary" }[effect[1]];
   const affected = [];
@@ -159,6 +165,7 @@ export function inspectSeasonPrism(build, item, page) {
   }
   const count = affected.reduce((n, a) => n + a.points, 0);
   return { supported: true, boardIndex: p.boardIndex, suppressedNodeId: anchor.flatItemId, affected,
+    ...(phantasm && {tenacityBonus: affected.length >= 2 ? 2 : 0, blessingText}),
     type, effectText: effect[2], multiplier: (1 + Number(base[1]) / 100) * count,
     areaReceipt: item.areaAffixModifierId === "1214308011" ? SS14_PRISM_AREA
       : { ...shape, season: "SS14", sourceUrl: "https://tlidb.com/en/Hyperlink", sourcePageSha256: SS14_TALENT_LAYOUT.helpSha256 },

@@ -1,5 +1,44 @@
 import {parseTree,LOCAL_LOG_MAX_BYTES} from './gameLogSnapshot.js';
-import {loginPactHistory} from './seasonLoginPact.js';
+import {loginPactHistory,loginOwner} from './seasonLoginPact.js';
+
+function logTime(line){
+  const m=/^\[(\d{4})\.(\d\d)\.(\d\d)-(\d\d)\.(\d\d)\.(\d\d):(\d{3})\]/u.exec(line);
+  return m?Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5],+m[6],+m[7]):NaN;
+}
+
+// This is the equipment preview's BEFORE value, not a combat measurement.
+// Keep it separate from account-wide history and out of the saved document.
+function observePreview(session,line){
+  const setup=/AttributeMgr:SetPlayerEquipment\(BaseId=(\d{1,9}), GoldId=(\d{1,9}), \d{1,2}\)/u.exec(line);
+  if(setup){session.preview={base:setup[1],gold:setup[2],time:logTime(line)};return;}
+  const m=/AttributeMgr:Log\(BaseId=(\d{1,9}), GoldId=(\d{1,9})\) DPS:\s*(\d{1,18}(?:\.\d+)?)\s*->\s*\d+(?:\.\d+)?\s*$/u.exec(line);
+  if(!m||!session.preview)return;
+  const {base,gold,time}=session.preview;
+  session.preview=null;
+  const elapsed=logTime(line)-time;
+  if(m[1]===base&&m[2]===gold&&elapsed>=0&&elapsed<3000&&+m[3]>0&&Number.isFinite(+m[3]))
+    session.panelDps=+m[3];
+}
+// Accept only the initial reset batch. Later equipment changes must never
+// turn a login snapshot into a mixture of two different builds.
+function observeRefresh(session,line){
+  const at=logTime(line);
+  if(!(at>=session.time&&at-session.time<=5000))return;
+  const reset=/ItemChange@ Reset PageId=(-1|-4|-6)\s*$/u.exec(line);
+  const pages=session.pages;
+  if(reset){
+    const p=reset[1];
+    pages[p]=Object.hasOwn(pages,p)?null:{};
+    return;
+  }
+  const m=/ItemChange@ (Add|Update|Delete) Id=(\d{1,9}_[a-f\d-]{20,80})(?: BagNum=\d+)? in PageId=(-1|-4|-6) SlotId=(\d{1,5})(?:\s|$)/iu.exec(line);
+  if(!m||!pages[m[3]])return;
+  const [,action,id,page,index]=m,slots=pages[page];
+  if(action==='Delete'||slots[index]&&slots[index]!==id||Object.keys(slots).length>=128){
+    pages[page]=null;return;
+  }
+  slots[index]=id;
+}
 
 const changedLog=()=>Error('파일을 읽는 중 로그가 바뀌었거나 열 수 없습니다. 게임을 종료한 뒤 같은 로그를 다시 선택하세요.');
 
@@ -40,6 +79,7 @@ export async function lastLogin(file,current=()=>true,history,progress) {
   const decoder=new TextDecoder();
   const tooLarge=()=>Error('로그인 기록이 너무 큽니다. 게임을 다시 시작한 뒤 새 로그를 선택하세요.');
   let last=null,line=0,bytes=0,tail='',section=null,viewReply=false;
+  let previousSkills=null;
   function finishSection(){
     if(!section)return;
     const {lines,kind}=section;
@@ -60,13 +100,28 @@ export async function lastLogin(file,current=()=>true,history,progress) {
         if(history&&last?.complete&&last.lines.length){
           let prior;
           try{prior=parseTree(last.lines);}catch{ /* No evidence from a broken response. */ }
-          if(prior&&!prior.malformed.length)history.observe(prior);
+          previousSkills=null;
+          if(prior&&!prior.malformed.length){
+            history.observe(prior);
+            const owner=loginOwner(prior.root),items=Object.values(prior.root.skills?.skills??{});
+            if(owner&&items.length<=2048){
+              const skills=[];
+              for(const [index,id] of Object.entries(last.pages[-6]??{})){
+                const hits=items.filter(x=>x.Id===id);
+                if(hits.length===1&&Number.isInteger(hits[0].Level)&&parseInt(id,10)===hits[0].BaseId)
+                  skills.push({index:Number(index),Id:id,Level:hits[0].Level,BaseId:hits[0].BaseId});
+              }
+              previousSkills={owner,level:prior.root.player.Level,time:last.time,skills};
+            }
+          }
         }
         history?.newSession();
-        last={line,lines:[],size:0,complete:false};
+        last={line,lines:[],size:0,complete:false,time:logTime(s),pages:{}};
       }else if(last&&!last.complete&&(last.lines.length||s.includes('Socket RecvMessage STT----'))){
         last.complete=true;
       }
+      if(last?.complete&&s.includes('ItemChange@'))observeRefresh(last,s);
+      if(last?.complete&&s.includes('AttributeMgr:'))observePreview(last,s);
       return;
     }
     if(!last||!/^[ |]*\+/u.test(s))return;
@@ -116,7 +171,9 @@ export async function lastLogin(file,current=()=>true,history,progress) {
   let parsed;
   try{parsed=parseTree(last.lines);}catch{throw Error('로그인 기록의 형식을 확인할 수 없습니다.');}
   if(parsed.malformed.length)throw Error('마지막 로그인 기록에 중복되거나 잘못된 항목이 있습니다. 다시 접속한 뒤 새 로그를 선택하세요.');
-  return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length};
+  const earlier=previousSkills&&previousSkills.owner===loginOwner(parsed.root)&&previousSkills.time<last.time
+    &&previousSkills.level<=parsed.root.player.Level?previousSkills.skills:[];
+  return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length,time:last.time,pages:last.pages,earlier,panelDps:last.panelDps};
 }
 
 export async function scanLogin(file,current,progress){

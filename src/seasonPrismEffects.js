@@ -11,7 +11,8 @@ const rules=new Map([
   ['1214300471',['deterioration_chance','add_percent',16,'+16 % Deterioration Chance','악화 확률']],
   ['1214300481',['multistrike_damage_increment','add_percent',12,'Multistrikes deal 12 % increasing damage','연속 공격 대미지 증가']],
   ['1214300491',['command_per_second','add',3,'+ 3 Command per second','초당 통솔']],
-  ['1214300501',['spirit_magus_initial_growth','add',24,'+24 initial Growth for Spirit Magi','마령의 최초 성장치']]
+  ['1214300501',['spirit_magus_initial_growth','add',24,'+24 initial Growth for Spirit Magi','마령의 최초 성장치']],
+  ['1214300551',['spirit_magus_origin_effect','add_percent',12,'+12 % Origin of Spirit Magus effect','마령의 근원 효과']]
 ]);
 export const prismLabels=Object.fromEntries([...rules.values()].map(([stat,,,,label])=>[stat,label]));
 
@@ -25,6 +26,8 @@ export function applyPrismEffect(row,item,plan){
   }else if(plan.multiplier>0){
     row.effects.push({stat,operation,sourceText,value:base*plan.multiplier,unit:operation==='add'?'flat':'percent',
       prismModifier,path:row.path,group:row.group,receipt:row.receipt});
+    if(plan.tenacityBonus)row.effects.push({stat:'max_tenacity_blessing_stacks',operation:'add',unit:'flat',
+      sourceText:plan.blessingText,value:plan.tenacityBonus,path:row.path,group:row.group,receipt:row.receipt});
   }
   return true;
 }

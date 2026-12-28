@@ -1,3 +1,4 @@
+import {immolationHeadline,renderImmolation} from './seasonImmolationView.js';
 import { normalizeBuild } from "./buildModel.js";
 import { SEASON_DAMAGE_TYPE_LABELS } from './seasonDps.js';
 import {renderDummyControl} from './seasonTrainingDummy.js';
@@ -1822,6 +1823,7 @@ export function renderNativeDps(s) {
   const showEstimate = !partial && s.report.assumedDps?.supported && !dps.supported && !s.pending.size;
   const hasSkill = s.report.components.some(component=>component.category==='skills');
   const blockedStatus = unavailableDps(s.report);
+  const flame=!s.pending.size&&!dps.supported&&!partial&&!showEstimate&&immolationHeadline(s.report.immolation);
   const start=review?null:dpsStartPlan(s);
   const status = s.pending.size ? '입력 적용 대기' : dps.supported || partial
     ? (partial?.dps??dps.dps).toLocaleString('ko-KR', { maximumFractionDigits:2 }) : blockedStatus;
@@ -1873,15 +1875,16 @@ export function renderNativeDps(s) {
   };
   return `<aside class="native-dps-dock" id="native-dps-summary" tabindex="-1" aria-label="SS14 계산 결과">
     ${mobileDpsBar(s,esc(blockedStatus),{partial,review,start,hasSkill})}
-    <div class="native-result-summary" data-role="dps-result" tabindex="-1">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${status}</strong>
+    <div class="native-result-summary" data-role="dps-result" tabindex="-1">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${flame?flame.label:partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${flame?flame.value:status}</strong>
+    ${flame?'<span class="flame-scope">주 스킬 적중만 · 전체 DPS 미확정</span>':''}
     ${!partial?renderDamageTypeShortcut(s):''}
     ${renderDummyControl(s,button)}
     ${s.rankTrialOrigin?button('기준 빌드 분석으로 돌아가기','return-rank-origin','data-role="return-rank-origin"'):''}
     ${partial?'':renderEditDpsComparison(s, true)}
-    ${dpsLink}
+    ${flame&&active!=='stats'&&active!=='calculation'?button('적중 계산 보기','result-tab','data-tab="stats" data-focus-role="flame-info"'):dpsLink}
     ${s.pending.size ? `<div class="native-result-actions">${button('계산 적용', 'apply')}</div>` : ''}</div>
     <nav class="native-result-tabs" aria-label="계산 결과 보기">${button('‹ 편집','return-mobile-edit','class="mobile-edit-return" aria-label="빌드 편집으로 돌아가기"')}${RESULT_TABS.map(([key,label]) => button(label, 'result-tab', `data-tab="${key}" data-role="result-tab-${key}" aria-pressed="${active === key}" aria-controls="native-result-panel"`)).join('')}</nav>
-    <section id="native-result-panel" class="native-result-panel" aria-label="${RESULT_TABS.find(([key]) => key === active)?.[1] ?? '수치'}">${(panels[active] ?? panels.stats)()}</section></aside>`;
+    <section id="native-result-panel" class="native-result-panel" aria-label="${RESULT_TABS.find(([key]) => key === active)?.[1] ?? '수치'}">${flame&&['stats','calculation'].includes(active)?renderImmolation(s,esc):''}${(panels[active] ?? panels.stats)()}</section></aside>`;
 }
 function renderDpsRequirements(s,{hideExact,sharedSkillIssues}) {
   const dps=s.report.fullDps;
@@ -1965,7 +1968,8 @@ function loginPicker(){
   return `<div class="login-file">
     <label class="build-json-picker login-file-picker">
       <strong>게임 로그로 빌드 열기</strong><small>UE_game.log를 놓으면 마지막 로그인 시점의 새 사본이 열립니다.</small>
-      <span>로그 선택</span><input type="file" accept=".log" aria-label="게임 로그로 빌드 열기" data-login-file>
+      <span>로그 선택</span><input type="file" accept=".log" aria-label="게임 로그로 빌드 열기" data-login-file multiple>
+      <small>기록이 잘렸다면 백업 로그를 하나 더 선택하세요. 같은 캐릭터·장착 칸·아이템이 일치하는 부분만 이전 수치로 보완합니다.</small>
       <small>이 기기에서만 읽습니다. 원본 로그는 저장하거나 전송하지 않습니다.</small>
     </label>
     <details><summary>게임 로그 위치와 기록 방법</summary>
