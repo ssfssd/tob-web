@@ -3,7 +3,9 @@ import {SS14_CARDS_EN} from './data/ss14Cards.en.generated.js';
 import {SS14_SUPPORTS_EN} from './data/ss14Supports.en.generated.js';
 import {SS14_LOG_COMPLETION} from './data/ss14LogCompletion.generated.js';
 import {SS14_RULES} from './data/ss14Rules.generated.js';
+import {SS14_EXTENSIONS} from './data/ss14Extensions.generated.js';
 import {seasonEffectLevelBonus} from './seasonSkillLevels.js';
+import {validEternityStacks} from './seasonNativeSpellOptions.js';
 
 const total=items=>items.reduce((n,x)=>n+x,0);
 const more=items=>items.reduce((n,x)=>n*(1+x/100),1);
@@ -28,20 +30,35 @@ export function immolationSources(build,report){
     !r.blockers?.some(b=>/원문.*(?:변경|미확보)|다시 선택|다시 배치|다시 이전/u.test(b.reason)));
   const effects=rows.flatMap(r=>r.effects).filter(e=>Number.isFinite(e.value)&&!e.target&&!e.per&&
     !e.condition&&!e.conditionRequirements&&!e.conditionGroup);
+  const ingredients=report.componentProjection.rows.filter(r=>r.path?.startsWith('skills.elixirs.')
+    &&r.ingredientTraitState&&r.ingredientText&&r.receipt?.season==='SS14'
+    &&r.receipt.sourceUrl==='https://tlidb.com/en/Licorice_Note'&&r.receipt.sourcePageSha256
+    &&SS14_EXTENSIONS.pages['en/Licorice_Note'].sourcePageSha256===r.receipt.sourcePageSha256);
   const values=(stat,op)=>effects.filter(e=>e.stat===stat&&e.operation===op).map(e=>e.value);
   const sum=(...stats)=>total(stats.flatMap(stat=>values(stat,'add_percent')));
   const add=stat=>total(values(stat,'add'));
   const mult=(...stats)=>more(stats.flatMap(stat=>values(stat,'more')));
+  const audit={total:0,known:0,fixed:0,incomplete:0};
   const gear=report.components.filter(c=>c.category==='gear').flatMap(c=>(c.calculations??[]).flatMap(calc=>{
     const index=calc.slotIndex,binding=inputs.gear?.[index];
     if(!binding||binding.itemId!==c.id||binding.itemId!==build.gear.slots[index]?.itemId||!calc.logOptions){
       missing('직접 선택한 장비의 미확인 옵션');return [];
     }
-    if(!binding.logGear?.complete)missing('로그에서 일부 생략된 장비 옵션');
+    if(!binding.logGear?.complete){
+      audit.incomplete++;
+      missing('현재 로그인에서 일부 생략된 장비 또는 이전 장착 기록');
+    }
+    audit.total+=calc.logOptions.length;
+    audit.known+=calc.logOptions.filter(o=>o.spellOption).length;
+    audit.fixed+=calc.logOptions.filter(o=>o.spellOption?.fixed).length;
     if(calc.logOptions.some(o=>o.reason&&!o.spellOption))missing('설치된 수치표와 연결되지 않은 장비 옵션');
     return calc.logOptions.flatMap(o=>o.spellOption?[{...o.spellOption,index}]:[]);
   }));
   const options=kind=>gear.filter(o=>o.kind===kind).map(o=>o.args);
+  const limits=Object.fromEntries(gear.filter(o=>o.index===6&&['morale','nightmare','reign'].includes(o.kind))
+    .map(o=>[o.kind,o.kind==='reign'?10:o.args[2]]));
+  const stacks=validEternityStacks(build)?inputs.eternityStacks??{}:{};
+  const eternal=Object.fromEntries(Object.keys(limits).map(key=>[key,stacks[key]??0]));
   const stat=kind=>total(options(kind).map(args=>args[0]));
   const chosen=(group,id)=>{
     const category=group==='Talent'?'talents':'divinity';
@@ -99,7 +116,9 @@ export function immolationSources(build,report){
   };
   const int=attribute('intelligence',stat('int'),stat('intPct'));
   const str=attribute('strength',0,0);
+  const dex=attribute('dexterity',0,0);
+  const magusMore=more(values('additional_spirit_magus_skill_damage','more_percent'));
   if(int.value===null||str.value===null)missing('입력하지 않은 기본 힘·지혜의 주 속성 보너스');
-  return {rows,gear,slots,int,str,options,stat,sum,add,mult,talent,slate,skill,support,granted,skillLevel,
+  return {rows,gear,slots,int,str,dex,magusMore,ingredients,limits,eternal,audit,options,stat,sum,add,mult,talent,slate,skill,support,granted,skillLevel,
     missing,gaps,effectCount:effects.length};
 }

@@ -6,7 +6,8 @@ import {logReviewRows} from './seasonLogReview.js';
 import {FLAME,verifiedFlame} from './seasonImmolationSkill.js';
 import {immolationSources} from './seasonImmolationSources.js';
 import {linkedImmolation,immolationBuffs} from './seasonImmolationBuffs.js';
-import {licoriceProfile,licoriceWindows,bottleBonuses} from './seasonLicoriceCycle.js';
+import {licoriceProfile,licoriceWindows,bottleBonuses,criticalRecharge} from './seasonLicoriceCycle.js';
+import {basicMagi,magusRates,flameIgnite,burningRate,ignitionClock} from './seasonFlameSecondary.js';
 
 const pct=n=>1+n/100;
 const sum=xs=>xs.reduce((acc,x)=>acc+x,0);
@@ -46,6 +47,7 @@ function resolveBlessings(build,p,links){
 // Only the original cold pool gains cold modifiers. Converted damage also
 // receives fire modifiers, but elemental, spell and generic bonuses apply once.
 function hitPools(p,marks,links,buffs,level){
+  const {morale=0,nightmare=0,reign=0}=p.eternal;
   const {Focus:focus,Tenacity:tenacity,Agility:agility}=marks.applied;
   const base=FLAME.perStack*marks.consumed;
   const conditional=p.options('intCold').filter(([min])=>p.int.contribution>=min);
@@ -56,38 +58,47 @@ function hitPools(p,marks,links,buffs,level){
   const perTenacity=kind=>sum(p.options(kind).map(([amount,limit])=>amount*Math.min(limit,tenacity)));
   const coldMore=pct(p.stat('focusCold')*focus)*pct(perTenacity('tenacityCold'))*p.mult('cold_damage');
   const increase=p.sum('damage','spell_damage','elemental_damage','fire_damage','area_damage','hit_damage')
-    +p.stat('spell')+perTenacity('tenacityFire')+(focus?10*p.talent(30060400):0);
+    +p.stat('spell')+perTenacity('tenacityFire')+(focus?10*p.talent(30060400):0)+4*morale;
   const coldIncrease=p.sum('cold_damage');
   const attributeBonus=sum([p.str,p.int].filter(a=>a.rate).map(a=>Number(a.rate)*a.contribution));
   const overlevel=seasonOverlevelDamageMultiplier(level);
   const overload=links.overload?links.overload[0]*Math.min(links.overload[1],focus):0;
-  const blessing=pct(5*focus)*pct(2*(agility??0))*pct(p.slate(12001300)?8*tenacity:0)
-    *pct(3*focus*p.talent(31001100))*pct(overload);
+  const commonBlessing=pct(5*focus)*pct(2*(agility??0))*pct(p.slate(12001300)||p.talent(12001300)?8*tenacity:0)
+    *pct(overload);
+  const blessing=commonBlessing*pct(3*focus*p.talent(31001100));
   const equipment=p.options('tenacity').reduce((n,[,amount])=>amount===undefined?n:n*pct(amount),1);
+  const genericMore=commonBlessing*equipment*1.1**reign;
   const skillMore=overlevel*pct(attributeBonus)*p.mult('damage','spell_damage','fire_damage','elemental_damage','area_damage','hit_damage')
-    *pct(links.fire??0)*pct(links.weakness??0)*blessing*equipment;
+    *pct(links.fire??0)*pct(links.weakness??0)*blessing*equipment*1.1**reign;
   const critRating=(FLAME.criticalRating+(buffs.crit??0)+p.add('critical_strike_rating')+p.add('spell_critical_strike_rating'))
-    *pct(p.sum('critical_strike_rating','spell_critical_strike_rating','fire_skill_critical_strike_rating')+p.stat('critPct'));
+    *pct(p.sum('critical_strike_rating','spell_critical_strike_rating','fire_skill_critical_strike_rating')+p.stat('critPct')+2*nightmare);
   const critChance=clamp(critRating/10000);
   const critDamage=150+p.stat('critDmg')+p.sum('critical_strike_damage','spell_critical_strike_damage','fire_skill_critical_strike_damage')
-    +focus*(p.stat('focusCrit')+5*(p.talent(31070200)+p.slate(31070200)));
+    +focus*(p.stat('focusCrit')+5*(p.talent(31070200)+p.slate(31070200)))+nightmare;
   const doubleChance=clamp((p.stat('double')+p.sum('double_damage_chance'))/100);
-  const critical=(1-critChance+critChance*critDamage/100*pct(links.critical??0))*(1+doubleChance);
-  const rateBonus=p.stat('cast')+p.sum('cast_speed','attack_and_cast_speed')+4*(agility??0)+(focus?4*p.talent(31060200):0);
+  const criticalPart=critChance*critDamage/100*pct(links.critical??0);
+  const critical=(1-critChance+criticalPart)*(1+doubleChance);
+  const rateBonus=p.stat('cast')+p.sum('cast_speed','attack_and_cast_speed')+4*(agility??0)+(focus?4*p.talent(31060200):0)+morale;
   const rateMore=p.mult('cast_speed','attack_and_cast_speed')*pct(buffs.cast??0);
   const aura=pct(buffs.spell??0)*pct(buffs.damage??0)*pct(buffs.originFire??0);
   return {base,addedCold,addedFire,fromCold,fromFire,coldMore,increase,coldIncrease,attributeBonus,overlevel,
-    skillMore,critRating,critChance,critDamage,doubleChance,critical,rateBonus,rateMore,aura,blessing};
+    skillMore,critRating,critChance,critDamage,doubleChance,critical,criticalPart,rateBonus,rateMore,aura,blessing,genericMore};
 }
 
 function targetFactors(build,p,links){
   const enemy=build.ss14Inputs.dps?.enemy;
   const defense=finite(enemy?.armor)&&enemy.armor>=0&&finite(enemy?.fire);
   const armorPen=p.stat('armorPen')+p.sum('armor_damage_mitigation_penetration');
-  const armor=defense?1-.6*Math.min(.8,enemy.armor/(.9*enemy.armor+30000))+armorPen/100:null;
+  const armorReduction=defense ? .6*Math.min(.8,enemy.armor/(.9*enemy.armor+30000)) : null;
+  const armor=defense?1-armorReduction+armorPen/100:null;
   const magma=p.options('magma')[0];
-  const affliction=finite(enemy?.affliction)?Math.min(100,Math.max(0,enemy.affliction)):magma?.[0];
-  const effect=pct(p.sum('affliction_effect')+p.stat('affliction'))*pct(links.cataclysm??0);
+  const effectBonus=p.sum('affliction_effect')+p.stat('affliction');
+  const gain=(links.perSecond??0)+8*p.talent(13060500)+6*p.slate(52040200)+18*p.slate(52050200);
+  const loss=magma?Math.floor(Math.max(0,effectBonus)/10)*magma[3]:0;
+  const manual=finite(enemy?.affliction);
+  const affliction=manual?Math.min(100,Math.max(0,enemy.affliction)):magma?.[0];
+  if(!manual&&magma&&(gain+loss<0||affliction<100))p.missing('심화가 초기값에서 변하는 구간의 실측 중첩');
+  const effect=pct(effectBonus)*pct(links.cataclysm??0);
   const fraction=finite(affliction)?affliction/100*effect:null;
   const taken=magma&&finite(fraction)?Math.min(magma[2],magma[1]*fraction):null;
   const conversion=p.talent(13001400)&&finite(fraction)?65*fraction:null;
@@ -96,49 +107,131 @@ function targetFactors(build,p,links){
   const life=8*p.talent(62070200);
   if(!defense)p.missing('적 아머 또는 화염 저항');
   if(!finite(affliction)&&p.talent(13001400))p.missing('대상의 심화 수치');
-  return {defense,armor,armorPen,affliction,effect,taken,conversion,resShift,resPen,life,
+  return {defense,armor,armorReduction,armorPen,affliction,manual,gain,loss,effect,taken,conversion,resShift,resPen,life,
     fire:enemy?.fire,enemyArmor:enemy?.armor,extra:magma&&affliction===100?p.options('cataclysm')[0]?.[1]:undefined};
 }
 
-function phaseHit(model,phase,{ignite=true,curse=false}={}){
+function phaseHit(model,phase,{ignite=!!model.ignite,curse=false}={}){
   const {profile,links,marks,pools:x,target:t,buffs}=model;
   const elixir=bottleBonuses(profile,phase,links.infiltration??0);
   const rate=Math.min(30,pct(x.rateBonus+elixir.cast)*x.rateMore/marks.interval);
   const cold=x.fromCold*pct(x.increase+x.coldIncrease+elixir.damage)*x.coldMore;
   const fire=x.fromFire*pct(x.increase+elixir.damage);
-  const before=(cold+fire)*x.skillMore*x.aura*x.critical*pct(elixir.more);
+  const critical=(1-x.critChance+x.criticalPart*elixir.critical)*(1+x.doubleChance);
+  const before=(cold+fire)*x.skillMore*x.aura*critical*pct(elixir.more)*elixir.extra;
   const resistance=t.defense?t.fire-t.resShift-t.resPen-elixir.penetration:null;
   // Manually repeating Scorch does not imply it was prepared by Smelling Salts.
   const curseLevel=curse?2:phase?.curse;
-  const curseMult=curseLevel&&buffs.curse?pct(buffs.curse*pct(curse?elixir.curse:0))
-    *pct(curseLevel===2?buffs.deep??0:0):1;
-  const taken=pct(t.taken??0)*pct(t.extra??0)*pct(ignite?t.conversion??0:0)*pct(elixir.infiltration)*pct(t.life)*curseMult;
+  const deepMult=pct(curseLevel===2?buffs.deep??0:0);
+  const curseMult=curseLevel&&buffs.curse?pct(buffs.curse*pct(curse?elixir.curse:phase?.transfer??0))*deepMult:1;
+  const taken=pct(t.taken??0)*pct(t.extra??0)*pct(ignite?t.conversion??0:0)*pct(elixir.infiltration)*pct(t.life)*curseMult*pct(elixir.spore);
   const hit=t.defense?before*t.armor*pct(-resistance)*taken:null;
-  return {rate,before,hit,resistance,elixir,curseMult,taken,preDps:before*rate,dps:hit!==null?hit*rate:null};
+  return {rate,before,hit,resistance,elixir,curseMult,deepMult,taken,critical,cold,fire,preDps:before*rate,dps:hit!==null?hit*rate:null};
 }
 
-function weighted(model,windows,flags){
+function chargeFromHits(model){
+  const {profile,pools}=model;
+  if(!profile)return;
+  const affected=profile.bottles.filter(b=>b.ingredients.some(r=>r.husk));
+  if(!affected.length)return;
+  const passive=new Map(affected.map(b=>[b,b.charge]));
+  let rate=phaseHit(model).rate;
+  for(let i=0;i<5;i++){
+    for(const b of affected){
+      const {husk}=b.ingredients.find(r=>r.husk);
+      b.procs=criticalRecharge(rate,pools.critChance,husk.interval);
+      b.charge=passive.get(b)+husk.value*b.procs;
+      b.period=b.charge>0?Math.max(.5,b.netCost/b.charge):null;
+    }
+    const windows=licoriceWindows(profile);
+    const updated=windows&&sum(windows.map(w=>phaseHit(model,w).rate*w.seconds))/60;
+    if(!updated||Math.abs(rate-updated)<.00001)return;
+    rate=updated;
+  }
+}
+
+function snapshot(model,phase,flags){
+  const hit=phaseHit(model,phase,flags);
+  const perMagus=magusRates(model,hit),magusDps=sum(perMagus);
+  const igniteDps=flags?.ignite===false?null:burningRate(model.ignite,hit);
+  const directDps=hit.dps;
+  const dps=finite(directDps)?directDps+magusDps+(igniteDps??0):null;
+  return {...hit,dps,directDps,magusDps,perMagus,igniteDps};
+}
+
+// Only the direct hit consumes a trigger. Ailment and minion rates integrate
+// over wall time, including short intervals with no player hits.
+function weighted(model,windows,{ignite=true,hits}={}){
   if(!windows)return null;
-  const values=windows.map(phase=>({phase,hit:phaseHit(model,phase,flags)}));
   const seconds=sum(windows.map(w=>w.seconds));
-  const mean=key=>values.every(x=>finite(x.hit[key]))?sum(values.map(x=>x.hit[key]*x.phase.seconds))/seconds:null;
+  const clock=ignite&&model.ignite?ignitionClock(model.ignite):null;
+  const perMagus=model.magi.map(()=>0);
+  let end=0,count=0,credit=0,pre=0,damage=0,dot=0,burning=0,boosted=0;
+  for(const w of windows){
+    const start=end;
+    end+=w.seconds;
+    const h=phaseHit(model,w,{ignite:false});
+    magusRates(model,h).forEach((rate,index)=>{perMagus[index]+=rate*w.seconds/seconds;});
+    if(!hits&&!clock){
+      count+=h.rate*w.seconds;
+      pre+=h.preDps*w.seconds;
+      damage+=h.dps*w.seconds;
+      continue;
+    }
+    // Carry the fractional progress of the next trigger across every change
+    // of cast speed. Observed hit times replace that clock, never its damage.
+    let at=hits?hits[count]:start+credit/h.rate;
+    let area=0;
+    while(at<end-1e-9){
+      if(clock)area+=clock.advance(at);
+      const prior=clock?clock.strike():0;
+      boosted+=prior;
+      damage+=h.hit*pct(prior*(model.target.conversion??0));
+      pre+=h.before;
+      count++;
+      at=hits?hits[count]:at+1/h.rate;
+    }
+    if(!hits)credit=Math.max(0,(at-end)*h.rate);
+    if(clock){
+      area+=clock.advance(end);
+      burning+=area;
+      dot+=area*burningRate(model.ignite,h);
+    }
+  }
+  if(hits&&count!==hits.length||!count)return null;
+  const directDps=model.target.defense?damage/seconds:null;
+  const igniteDps=clock&&finite(model.ignite.damage)?dot/seconds:null;
+  const magusDps=sum(perMagus);
+  const dps=finite(directDps)?directDps+magusDps+(igniteDps??0):null;
   const portion=test=>sum(windows.filter(test).map(w=>w.seconds))/seconds;
-  return {seconds,rate:mean('rate'),dps:mean('dps'),preDps:mean('preDps'),uptime:portion(w=>w.active.length),
+  return {seconds,rate:count/seconds,dps,directDps,igniteDps,perMagus,magusDps,preDps:pre/seconds,
+    hit:finite(directDps)?damage/count:null,ignited:clock?burning/seconds:null,ignitedHits:clock?boosted/count:null,
+    uptime:portion(w=>w.active.length),
     both:portion(w=>w.active.length===2),aroma:portion(w=>w.aroma),activeAroma:portion(w=>w.aroma&&w.active.length),
     infiltration:portion(w=>w.infiltrated),scorch:portion(w=>w.curse>0),deep:portion(w=>w.curse===2)};
 }
 
-export function compareImmolationMeasurement(model,measured,seconds=60,scenario='normal'){
-  if(!finite(model?.dps)||!(measured>0&&finite(measured))||!finite(seconds)||seconds<1||seconds>300)return null;
+const bare=seconds=>[{start:0,seconds,active:[],recent:0,aroma:false,infiltrated:false,curse:0}];
+
+export function forecastImmolation(model,seconds=60,scenario='normal',events){
+  if(!finite(model?.dps)||!finite(seconds)||seconds<1||seconds>300)return null;
   const timeline=model.timed?model.profile:null;
-  let forecast;
-  if(scenario==='scorch'&&model.repeated)forecast=weighted(model,licoriceWindows(timeline,seconds,model.buffs));
-  else if(scenario==='unignited'&&model.unignited)
-    forecast=weighted(model,licoriceWindows(timeline,seconds),{ignite:false})??model.unignited;
-  else if(scenario==='off')forecast=model.off;
-  else if(scenario==='normal')forecast=timeline?weighted(model,licoriceWindows(timeline,seconds)):model.off;
+  if(scenario==='scorch'&&!model.repeated||scenario==='unignited'&&!model.unignited||
+     !['normal','unignited','scorch','noCurse','off'].includes(scenario))return null;
+  const repeat=scenario==='scorch'?model.buffs:scenario==='noCurse'||scenario==='off'?null:model.prepare;
+  // Observed timing is a diagnostic. No measured damage enters the forecast.
+  const hits=events?.hits;
+  if(hits!==undefined&&(!Array.isArray(hits)||!hits.length||hits.length>seconds*30
+    ||hits.some((t,i)=>!finite(t)||t<0||t>=seconds||i>0&&t<=hits[i-1])))return null;
+  const windows=scenario!=='off'&&(timeline||repeat)?licoriceWindows(timeline,seconds,repeat,{...events,ordered:true}):bare(seconds);
+  return weighted(model,windows,{ignite:scenario!=='unignited',hits});
+}
+
+export function compareImmolationMeasurement(model,measured,seconds=60,scenario='normal',events){
+  if(!(measured>0&&finite(measured)))return null;
+  const forecast=forecastImmolation(model,seconds,scenario,events);
   if(!finite(forecast?.dps))return null;
-  return {measured,seconds,estimate:forecast.dps,difference:forecast.dps-measured,
+  return {measured,seconds,estimate:forecast.dps,difference:forecast.dps-measured,rate:forecast.rate,hit:forecast.hit,
     percent:(forecast.dps-measured)*100/measured};
 }
 
@@ -159,20 +252,27 @@ export function calculateImmolation(build,report){
   const pools=hitPools(p,marks,links,buffs,level);
   const target=targetFactors(build,p,links);
   const profile=licoriceProfile(build,p);
-  const model={...head,buffs,pools,target,profile};
-  const off=phaseHit(model);
-  const windows=licoriceWindows(profile);
+  const model={...head,buffs,pools,target,profile,gearAudit:p.audit,limits:p.limits,eternal:p.eternal};
+  model.magi=basicMagi(build,p,model);
+  model.ignite=flameIgnite(p,model);
+  const off={...phaseHit(model),...weighted(model,bare(60))};
+  chargeFromHits(model);
+  const prepare=profile?.prepare&&profile.transfer&&buffs.soleScorch&&buffs.curse&&buffs.duration
+    &&profile.bottles.some(b=>b.index===1)?{cycle:profile.prepare,duration:buffs.duration,prepared:true}:null;
+  const options={ordered:true};
+  const windows=profile&&licoriceWindows(profile,60,prepare,options);
   const timed=weighted(model,windows);
+  const noCurse=prepare&&timed?weighted(model,licoriceWindows(profile,60,null,options)):null;
   const repeated=buffs.cycle&&buffs.duration&&buffs.curse?
-    weighted(model,licoriceWindows(timed?profile:null,60,buffs)):null;
+    weighted(model,licoriceWindows(timed?profile:null,60,buffs,options)):null;
   const peak=windows?.filter(z=>z.active.length).sort((a,b)=>Number(b.aroma)-Number(a.aroma)
     ||b.active.length-a.active.length||b.recent-a.recent)[0]??{active:profile?.bottles??[]};
-  const on=profile?phaseHit(model,peak):null;
-  const cursed=buffs.curse?phaseHit(model,peak,{curse:true}):null;
-  const unignited=target.conversion?(weighted(model,windows,{ignite:false})??phaseHit(model,null,{ignite:false})):null;
+  const on=profile?snapshot(model,{...peak,curse:0}):null;
+  const cursed=buffs.curse?snapshot(model,peak,{curse:true}):null;
+  const unignited=model.ignite?weighted(model,windows??bare(60),{ignite:false}):null;
   const result=timed??off;
   const groups=logReviewRows(build).filter(g=>!g.confirmed).map(g=>g.label);
-  return {...model,off,on,cursed,repeated,timed,unignited,groups,gaps:[...p.gaps],
+  return {...model,off,on,cursed,repeated,timed,noCurse,prepare:timed?prepare:null,unignited,groups,gaps:[...p.gaps],
     effectCount:p.effectCount,optionCount:p.gear.length,
     dps:marks.canSustain&&finite(result.dps)&&result.dps>0?result.dps:null,
     preDps:marks.canSustain&&finite(result.preDps)&&result.preDps>0?result.preDps:null,

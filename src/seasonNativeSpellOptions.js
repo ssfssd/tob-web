@@ -2,6 +2,32 @@
 // column is indexed by *modifier* ID, not by affix-class ID or display order.
 // The offline verifier checks links and ranges against the installed tables.
 export const spellOptionGroups=[
+  // Keep identified utility and local weapon rolls distinct from global
+  // spell modifiers. They help audit a clipped login without inflating DPS.
+  ['Headless_Cleric_Wand','BaseAttrAffix','weaponLocal',750000,[170782],{750000:[500]}],
+  ['Headless_Cleric_Wand','BaseAttrAffix','weaponLocal',750001,[349651],{750001:[1.2]}],
+  [['Ninth_Apostles_Magic_Shield','Verdant_Steps'],'BaseAttrAffix','defense',600011,[101010113],{600011:[146]}],
+  ['Israfels_Laws','BaseAttrAffix','defense',600010,[101010113],{600010:[120]}],
+  ['Israfels_Laws','Prefix','defense',5143391,[101010113],{51433910:[[442,527]],51433911:[[340,408]]}],
+  ['Israfels_Laws','Prefix','blessingDuration',5143392,[655843],{51433920:[[30,40]],51433921:[[20,30]]}],
+  ['Israfels_Sorrow','BaseAttrAffix','defense',570010,[101010113],{570010:[140]}],
+  ['Israfels_Sorrow','Prefix','defense',5141551,[101010113],{51415510:[[272,340]],51415511:[[170,238]]}],
+  ['Israfels_Sorrow','Prefix','defense',5141552,[101010084],{51415520:[[156,180]],51415521:[[120,144]]}],
+  ['Magmaskull','BaseAttrAffix','defense',580010,[233589],{580010:[1777]}],
+  ['Magmaskull','Prefix','defense',5142591,[101010011],{51425910:[[280,330]],51425911:[[190,220]]}],
+  ['Magmaskull','Prefix','defense',5142592,[233589],{51425920:[[2800,3200]],51425921:[[2000,2400]]}],
+  ['Thunder_Tempered_Lightning_Ring','FixedBaseAffix','defense',700005,[101010020],{700005:[12]}],
+  ['Verdant_Steps','Prefix','movement',51443911,[72328864],{514439110:[[12,15]],514439111:[[10,12]]}],
+  ['Vorax_Limb_Digits','BaseAttrAffix','defense',800000,[233589],{800000:[0]}],
+  ['Vorax_Limb_Digits','BaseAttrAffix','defense',800001,[101010145],{800001:[0]}],
+  ['Vorax_Limb_Digits','BaseAttrAffix','defense',800002,[101010113],{800002:[0]}],
+  ['Eternity','FixedBaseAffix','defense',660005,[101010011],{660005:[110]}],
+  ['Eternity','Prefix','defense',5152101,[101010011],{51521010:[[360,440]],51521011:[[160,220]]}],
+  ['Eternity','Prefix','morale',5152102,[761376],{51521020:[75,1,[240,300]],51521021:[50,1,[120,200]]}],
+  ['Eternity','Prefix','nightmare',5152103,[245430],{51521030:[75,1,[240,300]],51521031:[50,1,[120,200]]}],
+  ['Eternity','Prefix','shadow',5152104,[85666],{51521040:[75,1,[240,300]],51521041:[50,1,[120,200]]}],
+  ['Eternity','Suffix','guard',5152105,[845362],{51521050:[75,1,[240,300]],51521051:[50,1,[120,200]]}],
+  ['Eternity','Suffix','reign',5152107,[545427],{51521070:[50,2],51521071:[50,1]}],
   ['Eternity','EnchantAffixs','source',3603016,[376079584],{3603016:[]}],
   ['Headless_Cleric_Wand','BaseAffix','armorPen',1503213,[492264],
     {1503213:[[5,7]]}],
@@ -109,16 +135,42 @@ export function nativeSpellOptions(slug,affixes){
   const counts=new Map();
   const rows=affixes.map(a=>{
     const rule=rules.get(a.id);
-    if(!rule||rule.slug!==slug)return null;
+    if(!rule||!(Array.isArray(rule.slug)?rule.slug.includes(slug):rule.slug===slug))return null;
     counts.set(rule.group,(counts.get(rule.group)??0)+1);
-    if(rule.family!==a.family||a.invalid||(a.args?.length??0)!==rule.ranges.length)return null;
+    if(rule.family!==a.family||a.invalid)return null;
+    // Some responses omit DynArgs for a constant modifier. Never reconstruct
+    // a partial array, a rolled value or the identity of a missing modifier.
+    const fixed=a.args===undefined&&rule.ranges.length>0&&rule.ranges.every(Number.isFinite);
+    const args=fixed?rule.ranges.slice():a.args??[];
+    if(args.length!==rule.ranges.length)return null;
     if(!rule.ranges.every((range,i)=>{
-      const x=a.args[i];
+      const x=args[i];
       return Number.isFinite(x)&&(Array.isArray(range)?x>=range[0]&&x<=range[1]:x===range);
     }))return null;
-    return {id:a.id,kind:rule.kind,group:rule.group,args:a.args??[],ranges:rule.ranges};
+    return {id:a.id,kind:rule.kind,group:rule.group,args,ranges:rule.ranges,...(fixed?{fixed:true}:{})};
   });
   return rows.map(row=>row&&counts.get(row.group)===1?row:null);
+}
+
+export function eternityLimits(build){
+  const entry=build.ss14Inputs?.gear?.[6];
+  const log=entry?.logGear;
+  if(entry?.itemId!=='gear-tlidb-com-cn-eternity'||entry.itemId!==build.gear?.slots?.[6]?.itemId
+    ||log?.itemId!==entry.itemId||!Array.isArray(log.affixes))return {};
+  const caps={};
+  for(const option of nativeSpellOptions('Eternity',log.affixes)){
+    if(option?.kind==='morale'||option?.kind==='nightmare')caps[option.kind]=option.args[2];
+    if(option?.kind==='reign')caps.reign=10;
+  }
+  return caps;
+}
+
+export function validEternityStacks(build){
+  const stacks=build.ss14Inputs?.eternityStacks;
+  if(stacks===undefined)return true;
+  if(!stacks||typeof stacks!=='object'||Array.isArray(stacks))return false;
+  const caps=eternityLimits(build);
+  return Object.entries(stacks).every(([k,v])=>Object.hasOwn(caps,k)&&Number.isInteger(v)&&v>=0&&v<=caps[k]);
 }
 
 // Most tooltip numbers follow argument order. These SS14 rows contain

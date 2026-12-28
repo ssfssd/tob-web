@@ -1594,7 +1594,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       draft.document=doc;
     },
     input(event) {
-      if(event.target.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind]'))
+      if(event.target.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind],[data-flame-events]'))
         return refreshImmolationComparison(event.target,state.report.immolation);
             const inputKey=event.target.dataset?.candidateDps;
       if(inputKey){
@@ -1988,7 +1988,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
     change(event) {
       if(replacingEditor)return;
       const input = event.target;
-      if(input.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind]'))
+      if(input.matches?.('[data-flame-seconds],[data-flame-measured],[data-flame-scenario],[data-flame-kind],[data-flame-events]'))
         return refreshImmolationComparison(input,state.report.immolation);
       if(input.dataset?.farmSelect){
         handleFarmAction(state,api,'farm-'+input.dataset.farmSelect,{id:input.value,value:input.value});

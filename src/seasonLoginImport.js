@@ -4,6 +4,7 @@ import {previewLocalGameLog,skillSlot} from './localGameLogImport.js';
 import {applyCharacterEquipment,applyPetContracts,applyTraits,heroOf} from './seasonReferenceCharacter.js';
 import {importReferenceTalents} from './seasonIngameTalents.js';
 import {applyLoginMemories} from './seasonLoginMemories.js';
+import {applyLoginIngredients} from './seasonLoginIngredients.js';
 import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
@@ -203,6 +204,8 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     collect(key,label,key,(d,rows)=>applyCharacterEquipment(d,selected,rows));
     if(!await checkpoint(key==='gear'?90:94))return null;
   }
+  doc=applyLoginIngredients(doc,snapshot,warn);
+  const ingredients=(doc.targetBuild.skills.elixirs??[]).reduce((n,b)=>n+(b?.ingredientIds?.length??0),0);
   if(doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME)
     warnings.add('타오르는 세계가 부여한 화염의 정수는 축복 소모량과 시전 속도로 계산합니다.');
   const slates=preview.slates;
@@ -223,6 +226,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(defaultSlots.length)warnings.add('전투 정령 '+defaultSlots.join('·')+'번은 승급 기록이 없어 6레벨을 기본값으로 적용했습니다. 정령을 눌러 레벨을 바꿀 수 있습니다.');
   const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
   const details={
+    ...(ingredients?{ingredients}:{}),
     ...(Number.isFinite(snapshot.panelDps)?{panelDps:snapshot.panelDps}:{}),
     ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel&&!s.spirit.rememberedLevel).length,
     rememberedRanks:slots.filter(s=>s.spirit.rememberedLevel).length,

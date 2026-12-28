@@ -589,6 +589,10 @@ export function projectSeasonComponents(build, { data = SS14_COMPONENTS, require
 
 export function pinSeasonComponentReceipts(build, groups = Object.keys(SEASON_COMPONENT_LABELS)) {
   return Object.fromEntries(projectSeasonComponents(build, { requireBindings: false }).rows
-    .filter((row) => groups.includes(row.group) && row.receipt && !row.revelation)
+    // Ingredient rows share the hero's URL but use a different tier table.
+    // They are bound by the validated ingredient control or memory, not by
+    // replacing the hero page hash when editing a skill.
+    .filter((row) => groups.includes(row.group) && row.receipt && !row.revelation
+      &&!row.path?.startsWith('skills.elixirs.0.ingredients.')&&!row.path?.startsWith('skills.elixirs.1.ingredients.'))
     .map((row) => [row.receipt.sourceUrl, row.receipt.sourcePageSha256]));
 }

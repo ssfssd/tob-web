@@ -160,7 +160,7 @@ export function inspectLogGear(itemId, log, build, slotIndex, icePulseScope) {
         value:rule.args[ordinal],stat:'log-option',sourceText:'',label:detail,logIndex:index,ordinal});
     });
     optionRows.push({ id: affix.id, family: affix.family, detail, values, reason,
-      ...(verified?{spellOption:{kind:rule.kind,args:[...rule.args]}}:{}),
+      ...(verified?{spellOption:{kind:rule.kind,group:rule.group,args:[...rule.args],...(rule.fixed?{fixed:true}:{})}}:{}),
       receipt: found ? { season: "SS14", sourceUrl: found.page.sourceUrl, sourcePageSha256: found.page.sourcePageSha256 } : null });
     if (reason) reasons.push(reason);
     else parse(render(row), { logModifierId: affix.id, detail, receipt: optionRows.at(-1).receipt });

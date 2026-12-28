@@ -52,6 +52,8 @@ export function immolationBuffs(p){
   const auraEffect=a?read(aura,'Aura_Amplification',/([\d.]+) % Aura effect for the supported skill/u):null;
   const concentrated=a?read(aura,'Precise_Concentrated',/([\d.]+) % Aura Effect when the character is affected by no more than (\d+) Auras/u):null;
   const scorch=find('Scorch');
+  const candidates=skills.filter(s=>s.card.tags.some(t=>t==='Empower'||t==='Curse'));
+  const soleScorch=!!scorch&&candidates.length===1&&candidates[0]===scorch;
   const curse=values(p,scorch,/([\d.]+) % additional Fire Damage taken by Cursed enemies/u,'작열 레벨');
   const deep=curse?read(scorch,'Deepened_Curse',/Enemies take \+?([\d.]+) % additional damage .*at least 2 s/u):null;
   const extend=curse?read(scorch,'Extended_Duration',/([\d.]+) % Duration for the supported skill/u):null;
@@ -64,5 +66,5 @@ export function immolationBuffs(p){
     cast:t&&t[0]*thunderScale,damage:t&&t[1]*thunderScale,
     originFire:f&&p.stat('originFire')*fireScale,
     spell:a&&a[0]*pct((auraEffect?.[0]??0)+(concentrated&&auras<=concentrated[1]?concentrated[0]:0)+p.sum('aura_effect')),
-    curse:curse?.[0],deep:deep?.[0],cycle,duration:seconds&&seconds[0]*pct(extend?.[0]??0)};
+    curse:curse?.[0],deep:deep?.[0],cycle,soleScorch,duration:seconds&&seconds[0]*pct(extend?.[0]??0)};
 }

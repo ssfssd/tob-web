@@ -12,8 +12,12 @@ function selectedIngredientTrait(build,identity,traits){
   const choice=licorice.choices.find(c=>c.sourceId===`licorice-note-${alt?.toLowerCase()}`);
   const hero=build.hero;
   if(!trait||!choice||hero?.branchId!==licorice.catalogId||hero.revivalMemory||!((hero.level??build.heroLevel)>=trait.requiredLevel))return null;
-  const selected=hero.traitSelections?.filter(s=>s.stageId===identity.stageId&&s.choiceIds?.length===1
-    &&[choice.id,choice.sourceId].includes(s.choiceIds[0]));
+  const bound=build.ss14Inputs?.heroSelection;
+  const selected=hero.traitSelections?.filter(s=>s.choiceIds?.length===1&&(
+    s.stageId===identity.stageId&&[choice.id,choice.sourceId].includes(s.choiceIds[0])
+    ||s.requiredLevel===trait.requiredLevel&&choice.recordKey&&s.choiceIds[0]===choice.recordKey
+      &&bound?.heroId===hero.branchId&&bound.choices?.[s.requiredLevel]===choice.recordKey
+      &&bound.sourcePageSha256===SS14_COMPONENTS.pages['https://tlidb.com/en/Licorice_Note'].sourcePageSha256));
   return selected?.length===1?{trait,choice}:null;
 }
 function ingredientInTier(tier,category,ordinal){
@@ -56,24 +60,30 @@ export function addSeasonIngredients(build, slot, index, state, data, { make, co
     if (!legal || row.blockers.length) continue;
     const memorySlot=[45,60,75].indexOf(trait.requiredLevel);
     const fromMemory=!!build.hero?.memories?.[memorySlot];
-    const tier = fromMemory ? memoryTraitTier(build,trait.requiredLevel).tier : control(row, `ingredient:${index}:${id}:tier`, `영약 ${index + 1} 재료 ${n + 1} 확인한 특성 단계`, "tier", fingerprint, 5, 1);
+    let tier = fromMemory ? memoryTraitTier(build,trait.requiredLevel).tier : control(row, `ingredient:${index}:${id}:tier`, `영약 ${index + 1} 재료 ${n + 1} 확인한 특성 단계`, "tier", fingerprint, 5, 1);
+    if(tier===''&&trait.requiredLevel===1&&build.ss14Inputs?.heroSelection?.choices?.[1]===selected.choice.recordKey)
+      tier=memoryTraitTier(build,1).tier;
     const get = (page) => ingredientInTier(page.parsed.traits[alt]?.tiers.find(t=>t.key===String(tier)),category,ordinal);
     const entry = get(en); const kr = get(ko);
     if (!entry) { row.blockers.push({ reason: "재료가 속한 SS14 특성의 단계를 확인하세요. 이전 시즌 단계를 자동 적용하지 않습니다." }); continue; }
     row.ingredientTraitState = { alt, tier };
     const {choice}=selected;
-    const confirmedHeroTier = build.ss14Inputs?.heroTiers?.[choice.id] ?? build.ss14Inputs?.heroTiers?.[choice.sourceId];
+    const confirmedHeroTier = build.ss14Inputs?.heroTiers?.[choice.recordKey] ?? build.ss14Inputs?.heroTiers?.[choice.id] ?? build.ss14Inputs?.heroTiers?.[choice.sourceId];
     if (!fromMemory && confirmedHeroTier && confirmedHeroTier.tier !== tier) { row.blockers.push({ reason: "히어로 특성과 재료의 확인 단계가 서로 다릅니다." }); continue; }
     row.name = kr?.name && !/\p{Script=Han}/u.test(kr.name) ? kr.name : "한국어 원문 미제공";
     row.detail = kr?.text && !/\p{Script=Han}/u.test(kr.text) ? kr.text : "한국어 원문 미제공";
     const text = entry.text;
+    // Preserve the checked SS14 row for the joint cast simulation. The
+    // generic snapshot controls describe a different, single instant.
+    row.ingredientText=text;
     const crit = text.match(/^This skill gains an additional base effect: [+](\d+(?:\.\d+)?) % additional damage when you or your Minions land a Critical Strike$/u);
     const moss = text.match(/^This skill gains an additional base effect: -(\d+(?:\.\d+)?) % additional damage taken when any Minion exists \(up to -(\d+)% additional damage\)$/u);
     const charge = text.match(/^(?:This skill gains (\d+) Charging Progress on Critical Strike|When Reaping, this skill gains (\d+) Charging Progress|For every 6 m moved, this skill gains (\d+) Charging Progress)\. Interval: 0\.5 s \(not affected by the effects of Elixir Skills\)$/u);
     const minion = moss ? control(row, `ingredient:${index}:${id}:minion`, `영약 ${index + 1} 재료 ${n + 1} 소환체 존재`, "boolean", fingerprint) : null;
     if (charge) {
       const rate = control(row, `ingredient:${index}:${id}:rate`, `영약 ${index + 1} 재료 ${n + 1} 실제 충전 발동 횟수 (초당)`, "rate", fingerprint, 2);
-      if (rate === "") row.blockers.push({ reason: "0.5초 간격 제한을 적용한 실제 충전 발동 횟수를 입력하세요. 크리티컬 확률·이동 속도로 자동 추정하지 않습니다." });
+      if (rate === "") row.blockers.push({ reason: "전체 DPS에는 0.5초 간격 제한을 적용한 실제 충전 발동 횟수가 필요합니다."
+        +(charge[1]?" 화염의 정수 부분 추정은 미입력 시 크리티컬 확률과 적중 속도를 사용합니다.":"") });
       else row.charging = { perProc: Number(charge[1] ?? charge[2] ?? charge[3]), rate, perSecond: Number(charge[1] ?? charge[2] ?? charge[3]) * rate };
       continue;
     }

@@ -13,6 +13,7 @@ import { applySeasonSelections, getSeasonSelectionOptions, getSeasonSelectionRec
 import { GRANTED_FLAME, IMMOLATING_AMULET } from './seasonCurrentDatabase.js';
 import { parseTlidbGearTooltip } from "./tlidbGearTooltipCalculation.js";
 import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
+import {eternityLimits,validEternityStacks} from './seasonNativeSpellOptions.js';
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
 import { applyLogSlates } from "./seasonLogSlates.js";
 import { applySeasonConfigurations, captureSeasonConfiguration, compareSeasonConfigurations, SEASON_CONFIGURATION_GROUPS, validSeasonConfigurations, validPactAllocations } from "./seasonConfiguration.js";
@@ -356,6 +357,7 @@ function validDocument(document) {
     const caps=calculateSeasonBuild(target,{includeTheaAverage:false}).blessings.caps;
     if(Object.entries(target.ss14Inputs.blessings).some(([key,value])=>value>caps[key]))return false;
   }
+  if(!validEternityStacks(target))return false;
   return sameJson(target,targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
 
@@ -842,6 +844,14 @@ export function editSeasonWorkspace(document, edit) {
         ...(retained ? { gameDataReceipt: retained } : {}) };
     }
     target.ss14Inputs.offenseRuleReceipts = seasonOffenseRulePins();
+  } else if (edit.kind === 'eternity-stack') {
+    const limits=eternityLimits(target);
+    if(!Object.hasOwn(limits,edit.key)||edit.value!==''&&(!Number.isInteger(edit.value)||edit.value<0||edit.value>limits[edit.key]))
+      throw Error('벨트의 현재 옵션과 최대 중첩을 확인하세요.');
+    const stacks=target.ss14Inputs.eternityStacks??={};
+    if(edit.value==='')delete stacks[edit.key];
+    else stacks[edit.key]=edit.value;
+    if(!Object.keys(stacks).length)delete target.ss14Inputs.eternityStacks;
   } else if (edit.kind === "blessing-input") {
     if (!SEASON_BLESSINGS.includes(edit.key) || edit.value !== "" && (!validBlessingCount(edit.value)
       || edit.value>calculateSeasonBuild(target,{includeTheaAverage:false}).blessings.caps[edit.key])) throw new Error("축복 중첩을 현재 장비·재능의 상한 안에서 입력하세요.");
@@ -866,6 +876,7 @@ export function editSeasonWorkspace(document, edit) {
       throw new Error('조건을 초기화할 스킬을 선택하세요.');
     clearSeasonSkillConditionOverrides(target.ss14Inputs.dps,edit.rowIndex);
   } else if (edit.kind === "clear-effect-conditions" || edit.kind === "clear-combat-conditions") {
+    delete target.ss14Inputs.eternityStacks;
     if (edit.kind === "clear-combat-conditions") clearSeasonDpsConditionOverrides(target.ss14Inputs.dps);
     delete target.ss14Inputs.componentConditions;
     for (const binding of Object.values(target.ss14Inputs.supports ?? {})) delete binding.conditions;
@@ -948,6 +959,8 @@ export function editSeasonWorkspace(document, edit) {
     target.ss14Inputs.configurations.hero=captureSeasonConfiguration(target,'hero');
   }
   next.targetBuild = targetFor(next.sourceBuild, next.id, target.name, target.skillLevels, target.ss14Inputs);
+  if((edit.kind==='gear-selection'||edit.kind==='gear-log-options')&&edit.slotIndex===6
+    ||!validEternityStacks(next.targetBuild))delete next.targetBuild.ss14Inputs.eternityStacks;
   if (remeasure) pinManaObservation(next.targetBuild,next.targetBuild.ss14Inputs);
   if (gearId) inheritGearResourceStates(document.targetBuild, next.targetBuild, edit.slotIndex);
   if(edit.kind==='shelf-apply'&&!validDocument(next))throw Error('보관 항목의 SS14 수치 연결을 확인할 수 없습니다.');
@@ -988,6 +1001,7 @@ export function prepareSeasonConfigurationTransfer(document, currentBuild, group
   // Any replaced configuration may alter generation, consumption or legality.
   // Require explicit confirmation instead of carrying a combat snapshot over.
   delete inputs.blessings;
+  delete inputs.eternityStacks;
   delete inputs.blessingRuleReceipts;
   if (inputs.componentConditions) for (const key of Object.keys(inputs.componentConditions)) {
     if (groups.includes("combat") || groups.some((group) => key.startsWith(`${group}.`))) delete inputs.componentConditions[key];

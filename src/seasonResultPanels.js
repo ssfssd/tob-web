@@ -1,4 +1,5 @@
 import {displayedCharge} from './seasonDemolisher.js';
+import {eternityControls} from './seasonImmolationView.js';
 import { UNVERIFIED_SUPPORT } from './seasonCalculationIssues.js';
 import { SEASON_ADVISOR_METRICS, preferredSeasonDpsMetric } from './seasonAdvisor.js';
 import { SEASON_DPS_ENEMY_FIELDS, SEASON_DPS_SKILL_FIELDS, seasonDpsEnemyFieldDefinition, seasonDpsSkillFieldKeys, seasonDpsSkillFieldDefinition, hasSeasonDpsConditionOverrides, hasSeasonSkillConditionOverrides, seasonNumbedDamageRows, observedSkillCostFields, SEASON_DPS_PARTS, seasonDamageComposition, seasonDamageTypeComposition, seasonDamageTypeParts, SEASON_DAMAGE_TYPE_LABELS as damageTypes, SEASON_DAMAGE_BREAKDOWN_LABELS, seasonDotWindowRepairs, seasonDotWindowRole } from './seasonDps.js';
@@ -406,7 +407,7 @@ export function renderResultConditions(s) {
   return `<section class="native-result-conditions" aria-label="적용 중인 전투 조건">
     ${renderTrainingDummyPicker(inputs.dps?.enemy)}
     ${firebird?renderBarrierConditions(firebird):''}
-    ${dummyComparison?`<p class="native-stat-note" data-role="dummy-dps-comparison" role="status">허수아비 Lv.${dummyComparison.from} → Lv.${dummyComparison.to} · 전체 DPS <strong>${number(dummyComparison.before)} → ${number(dummyComparison.after)}</strong></p>`:''}
+    ${dummyComparison?`<p class="native-stat-note" data-role="dummy-dps-comparison" role="status">허수아비 Lv.${dummyComparison.from} → Lv.${dummyComparison.to} · ${dummyComparison.flame?'화염의 정수 추정':'전체'} DPS <strong>${number(dummyComparison.before)} → ${number(dummyComparison.after)}</strong></p>`:''}
     ${Number.isFinite(s.report.fullDps.fixedErosionResistance)?`<p>대상 부식 저항 ${number(s.report.fullDps.fixedErosionResistance)}% 고정 적용 중</p>`:''}
     <details data-role="dock-enemy-defense"><summary>아머·저항·심화 직접 입력</summary><dl class="native-condition-values">${Object.keys(SEASON_DPS_ENEMY_FIELDS).filter(key=>key!=='numbedStacks').map(key => {
       const def = seasonDpsEnemyFieldDefinition(build, key);
@@ -421,6 +422,7 @@ export function renderResultConditions(s) {
     ${castShares}
     ${skillFields ? `<details data-role="dock-skill-conditions"><summary>스킬 조건</summary>${skillFields}</details>` : ''}${effectConditionFields(s,hasEffectOverrides)}
     <details data-role="dock-more-conditions"><summary>추가 전투 조건</summary>
+    ${eternityControls(s)}
     ${edit('대상·스킬 조건 전체', 'season-dps-input')}${edit('기본 속성', 'season-character-input')}${edit('기본 크리티컬', 'native-critical-input')}${edit('축복 중첩', 'native-blessing-input')}
     ${inputs.theaCycle || s.report.theaAverage ? `<h2>티아1 은총</h2><p>${inputs.theaCycle?.mode === 'automatic' ? `자동 주기 평균 · ${number(inputs.theaCycle.seconds)}초` : '현재 상태 직접 설정'}</p>
       ${s.report.theaAverage ? `<p>은총 유지율: ${s.report.theaAverage.supported ? `${number(s.report.theaAverage.uptime)}%` : '미지원'}</p>` : ''}

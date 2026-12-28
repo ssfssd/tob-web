@@ -1876,12 +1876,12 @@ export function renderNativeDps(s) {
   return `<aside class="native-dps-dock" id="native-dps-summary" tabindex="-1" aria-label="SS14 계산 결과">
     ${mobileDpsBar(s,esc(blockedStatus),{partial,review,start,hasSkill})}
     <div class="native-result-summary" data-role="dps-result" tabindex="-1">${showEstimate ? renderAssumedDps(s, true) : ''}<small${showEstimate ? ' hidden' : ''}>${flame?flame.label:partial?'부분 DPS · 미지원 제외':'전체 DPS'}</small><strong data-role="native-dps"${showEstimate ? ' hidden' : ''}>${flame?flame.value:status}</strong>
-    ${flame?'<span class="flame-scope">주 스킬 적중만 · 전체 DPS 미확정</span>':''}
+    ${flame?'<span class="flame-scope">확인된 대미지만 합산 · 전체 DPS 미확정</span>':''}
     ${!partial?renderDamageTypeShortcut(s):''}
     ${renderDummyControl(s,button)}
     ${s.rankTrialOrigin?button('기준 빌드 분석으로 돌아가기','return-rank-origin','data-role="return-rank-origin"'):''}
     ${partial?'':renderEditDpsComparison(s, true)}
-    ${flame&&active!=='stats'&&active!=='calculation'?button('적중 계산 보기','result-tab','data-tab="stats" data-focus-role="flame-info"'):dpsLink}
+    ${flame&&active!=='stats'&&active!=='calculation'?button('대미지 계산 보기','result-tab','data-tab="stats" data-focus-role="flame-info"'):dpsLink}
     ${s.pending.size ? `<div class="native-result-actions">${button('계산 적용', 'apply')}</div>` : ''}</div>
     <nav class="native-result-tabs" aria-label="계산 결과 보기">${button('‹ 편집','return-mobile-edit','class="mobile-edit-return" aria-label="빌드 편집으로 돌아가기"')}${RESULT_TABS.map(([key,label]) => button(label, 'result-tab', `data-tab="${key}" data-role="result-tab-${key}" aria-pressed="${active === key}" aria-controls="native-result-panel"`)).join('')}</nav>
     <section id="native-result-panel" class="native-result-panel" aria-label="${RESULT_TABS.find(([key]) => key === active)?.[1] ?? '수치'}">${flame&&['stats','calculation'].includes(active)?renderImmolation(s,esc):''}${(panels[active] ?? panels.stats)()}</section></aside>`;
@@ -2000,6 +2000,7 @@ function loginSummary(s){
       <span>드롭 정령 <b>${source.drops}명</b></span>
       ${source.viewRanks||source.viewPoints||source.viewBoard?`<span>내 캐릭터 조회로 복원 · ${[source.viewRanks?'레벨 '+source.viewRanks+'명':'',source.viewPoints?'계약 '+source.viewPoints+'칸':'',source.viewBoard?'석판 배치':''].filter(Boolean).join(' · ')}</span>`:''}
       <span>전투 계약 <b>${source.contracts}칸</b>${source.prerequisites?' · 선행 칸 '+source.prerequisites+'개':''}${source.earlierPoints?' · 이전 로그인 '+source.earlierPoints+'칸':''}</span>
+      ${source.ingredients?`<span>영약 약재 <b>${source.ingredients}개</b></span>`:''}
     </div>`:''}
     ${warnings.length?`<p>불러올 때 확인하지 못한 항목입니다. 기록이 잘린 경우 전체 DPS를 확정할 수 없습니다.</p>
       <ul>${warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
