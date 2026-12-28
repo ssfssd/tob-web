@@ -1990,7 +1990,7 @@ function loginSummary(s){
   const labels={hero:'히어로',traits:'특성',memories:'추억',talents:'재능 보드',pact:'전투 정령',gear:'장비',skills:'스킬·보조',slates:'석판'};
   const details=Object.entries(labels).map(([key,label])=>`<span>${label} <b>${counts[key]}</b></span>`).join('');
   return `<details class="login-result">
-    <summary data-role="login-result" data-focus-collapsed><strong>로그인 시점 · 가져온 구성</strong>
+    <summary data-role="login-result" data-focus-collapsed><strong>로그인 시점 · ${source?.flameBackup?'저장본으로 보완한 구성':'가져온 구성'}</strong>
       <span>장비 ${counts.gear}개 · 재능 ${counts.talents}판 · 정령 ${counts.pact}개 · 추억 ${counts.memories}개 · 석판 ${counts.slates}개</span>
       <em>${warnings.length?'미확인 항목 보기':'내역 보기'}</em>
     </summary>

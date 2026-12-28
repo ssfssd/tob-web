@@ -28,8 +28,11 @@ export async function readLoginPair(input,current,options){
   const bag=previous.snapshot.root.bag;
   if(list(bag?.wearItems).length>128||list(bag?.dressSkillItems).length>128||
      list(bag?.dressingTalentBlocks).length>48)throw Error('백업 로그의 장착 기록이 허용 범위를 초과했습니다.');
+  // Recovery mutates the prerequisite nodes. Identify the original reply
+  // first, so a later single-file read can match only that exact login.
+  const stamp=await options.beforeRecovery?.(latest);
   const olderSockets=recoverPactSockets(latest,previous.snapshot,oldest?.snapshot);
-  return {...latest,previous:previous.snapshot,olderSockets};
+  return {...latest,previous:previous.snapshot,olderSockets,...(stamp?{stamp}:{})};
 }
 
 // Raw instance IDs live only in the transient parse trees. A shared base type

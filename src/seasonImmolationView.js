@@ -1,5 +1,6 @@
 import {compareImmolationMeasurement,forecastImmolation} from './seasonImmolation.js';
 import {flamePanelStats} from './seasonFlamePanel.js';
+import {supportsFlameReference} from './seasonFlameReference.js';
 import {CIRCLE_PERIOD} from './seasonFlameFollower.js';
 import {CHANT_MORE} from './seasonFlameEstimates.js';
 
@@ -68,8 +69,14 @@ function bonusSources(m){
       ${line('심화 별도 배율','×'+fmt(t.effectMore,5))}
       ${line('심화 1포인트당 자동 계산',fmt((1+t.effectBonus/100)*t.effectMore,4)+'%')}
       ${panel?.affliction!==undefined?line('정보창 심화 효과 적용',fmt(panel.affliction,4)+'%'):''}
-      ${line('적중 유지 시 초당 심화',fmt(t.gain)+' − '+fmt(-t.loss)+' = '+fmt(t.gain+t.loss))}
-    </dl><p>용암 투구의 초당 감소량에는 심화 효과 증가분만 사용합니다. 별도 배율은 1포인트당 효과에 적용합니다.</p>`:''}
+    </dl>`:''}
+    ${affliction||t.gain?`<dl>
+      ${line('기본 초당 심화',fmt(t.idleGain))}
+      ${t.loss?line('용암 투구 · 초당 감소',fmt(t.loss)):''}
+      ${t.recentGain?line('적중 전 초당 심화',fmt(t.idleGain+t.loss))+line('화염 폭발 · 최근 4초','+'+fmt(t.recentGain)):''}
+      ${line('적중 유지 시 초당 심화',fmt(t.gain+t.loss))}
+    </dl>`:''}
+    ${t.magma?'<p>용암 투구의 초당 감소량에는 심화 효과 증가분만 사용합니다. 별도 배율은 1포인트당 효과에 적용합니다.</p>':''}
   </details>`;
 }
 
@@ -225,6 +232,7 @@ export function renderImmolation(s,esc){
   const {marks:k,pools:x,target:t,timed,off,on,cursed,unignited}=m;
   if(!m.supported)return `<p data-role="flame-info">${esc(m.gaps.join(' · '))}</p>`;
   const evidence=s.loginReport?.id===s.document.id?s.loginReport.details?.panelDps:null;
+  const canRemember=m.panel&&supportsFlameReference(s.document?.targetBuild);
   const basis=k.selected?'지정한 중첩':'확인된 최대 중첩';
   const amount=h=>Number.isFinite(h?.dps)?damage(h.dps):'방어 미확인';
   const top=k.canSustain
@@ -244,10 +252,17 @@ export function renderImmolation(s,esc){
       ${m.prepare?'기본 약병이 활성화된 동안 준비되는 작열을 포함합니다.':'자동 작열은 제외했습니다.'}</p>
     ${k.canSustain&&m.repeated?`<p>작열 반복은 첫 시전부터 ${fmt(m.buffs.cycle)}초마다 직접 시전하고 대상이 범위 안에 머무는 조건입니다. 준비 효과는 제외합니다.</p>`:''}
     ${evidence?`<p data-role="flame-panel">로그의 장비 교체 전 표시 ${damage(evidence)} DPS<br>장비 미리보기 값이라 허수아비 오차율에서 제외했습니다.</p>`:''}
+    ${s.loginReport?.id===s.document.id&&s.loginReport?.details?.flameBackup?'<p data-role="flame-backup">이 로그인에서 생략된 장비·스킬·석판·계약을 브라우저의 저장 빌드로 복원했습니다.</p>':''}
     ${Object.values(m.estimates??{}).some(Boolean)?'<p class="flame-warning">로그 미기록 효과 추정 중 · 자동 계산에서 개별 해제할 수 있습니다.</p>':''}
     ${automaticStats(m)}
-    ${m.panel?`<p data-role="flame-panel-pinned">정보창 반영 중 · ${[m.panel.damage!==undefined?'대미지 '+pct(m.panel.damage):'',m.panel.affliction!==undefined?'심화 '+fmt(m.panel.affliction,4)+'%':''].filter(Boolean).join(' · ')}
+    ${m.panel?`<p data-role="flame-panel-pinned">개인 정보창 반영 중 · ${[m.panel.damage!==undefined?'대미지 '+pct(m.panel.damage):'',m.panel.affliction!==undefined?'심화 '+fmt(m.panel.affliction,4)+'%':''].filter(Boolean).join(' · ')}
       <button type="button" data-ss14-action="flame-panel-clear">자동 계산으로 복원</button></p>`:''}
+    ${canRemember||s.hasFlameReference?`
+    <details data-role="flame-reference"><summary>같은 로그 구성에 개인 수치 사용${s.hasFlameReference?' · 기록 1개':''}</summary>
+      <p>히어로·장비 옵션·재능·석판·계약·스킬 구성이 모두 일치할 때만 기억한 정보창 수치를 불러옵니다. 백업으로 보완한 빌드는 같은 로그인 기록을 다시 열 때 저장본에서 누락된 항목도 복원합니다. 원본 로그와 실측 DPS는 저장하지 않습니다.</p>
+      ${canRemember?`<button type="button" data-ss14-action="flame-reference-remember">${s.hasFlameReference?'현재 수치로 기록 교체':'현재 수치 기억하기'}</button>`:''}
+      ${s.hasFlameReference?'<button type="button" data-ss14-action="flame-reference-forget">기억한 수치 지우기</button>':''}
+    </details>`:''}
     ${bonusSources(m)}
     ${benchmark(m)}
     ${m.follower?`<details data-role="flame-follower"><summary>추종자 효과 · ${m.follower.previous?'이전 접속 기준':'현재 접속 기준'} 추정</summary>
@@ -265,10 +280,17 @@ export function renderImmolation(s,esc){
     <dl>${line('최대치 합계',k.total+' / 필요 '+k.threshold)}
       ${line('집요 · 강건 · 황홀 최대치',k.caps.Focus+' · '+k.caps.Tenacity+' · '+k.caps.Agility)}
       ${line('집요 + 강건 소모',k.consumed+' × '+m.perStack+' = '+damage(x.base))}
-      ${line('쿨타임 회복 속도',pct(k.recovery))}${line('시전 후 축복 회복',pct(k.returnPct))}
+      ${line('공통 쿨타임 회복 속도',pct(k.globalRecovery))}
+      ${k.linkedRecovery?line('쿨타임 가속 · 주 스킬만','+'+pct(k.linkedRecovery)):''}
+      ${line('화염의 정수 적용 합계',pct(k.recovery))}
+      ${line('시전 후 축복 반환',pct(k.returnPct))}
+      ${k.linkedRecovery?line('보조 제외 시 축복 반환',pct(k.returnWithoutSupport)):''}
       ${line('기본 발동 간격',fmt(k.interval)+'초'+(k.verifiedTrigger?'':' (일반 옵션 가정)'))}
       ${k.canSustain?line('초당 평균 발동',fmt((timed??off).rate)+'회'):''}
-    </dl></details>
+    </dl>
+    <p>쿨타임 회복 속도가 ${pct(k.fullRecoveryAt)}에 도달하면 소모한 축복을 전부 돌려받는 것으로 계산합니다. 목걸이 발동 간격은 시전 속도로 결정됩니다.</p>
+    ${k.linkedRecovery&&k.returnWithoutSupport<100?'<p>보조 없이 축복을 전부 돌려받으려면 공통 쿨타임 회복 속도가 '+pct(k.fullRecoveryAt-k.globalRecovery)+'p 더 필요합니다. 부족한 축복을 얻는 방법이 확인되지 않으면 지속 DPS 계산을 보류합니다.</p>':''}
+    </details>
     ${elixirs(m,esc)}
     <details data-role="flame-math"><summary>적중 계산과 제외 항목</summary>
       <dl>${line('연결 보조 반영',m.links.links+'개')}${line('냉기 → 화염 전환','100%')}

@@ -7,6 +7,7 @@ import {applyLoginMemories} from './seasonLoginMemories.js';
 import {applyLoginIngredients} from './seasonLoginIngredients.js';
 import {bindActivationMedia} from './seasonActivationMedium.js';
 import {clippedOriginPrism} from './seasonFlameEstimates.js';
+import {flameLoginStamp} from './seasonFlameReference.js';
 import {GRANTED_FLAME} from './seasonCurrentDatabase.js';
 import {SS14_LOGIN_IDS} from './data/ss14LoginIds.generated.js';
 import {seasonPrismChoices,prismBaseChoice,inspectSeasonPrism} from './seasonPrismPlacement.js';
@@ -124,6 +125,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   };
   const result=await readLoginPair(file,isCurrent,{
     signal:options.signal,progress:percent=>options.progress?.(Math.floor(percent*.7)),
+    beforeRecovery:options.flameReference?flameLoginStamp:undefined,
   });
   if(!result||!active())return null;
   const {snapshot,history}=result;
@@ -224,7 +226,6 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     if(Object.keys(estimates).length)doc.targetBuild.ss14Inputs.flameEstimates=estimates;
   }
   doc=applyLoginIngredients(doc,snapshot,warn);
-  const ingredients=(doc.targetBuild.skills.elixirs??[]).reduce((n,b)=>n+(b?.ingredientIds?.length??0),0);
   if(doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME)
     warnings.add('타오르는 세계가 부여한 화염의 정수는 축복 소모량과 시전 속도로 계산합니다.');
   const slates=preview.slates;
@@ -238,6 +239,28 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(!Object.values(counts).some(Boolean))throw Error('SS14에서 불러올 수 있는 항목이 없습니다. 기존 빌드는 유지됩니다.');
   if(gaps.size)doc=edit(doc,{kind:'login-gaps',value:[...gaps]});
   doc=edit(doc,{kind:'name',value:`${title} · Lv.${level} · 로그인${gaps.size?' (일부 반영)':''}`});
+  if(!await checkpoint(97))return null;
+  let flameLogin,flameBackup=false;
+  if(options.flameReference&&doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME){
+    const ref=options.flameReference;
+    const clipped=!record.groupCompleteness.gear||!record.groupCompleteness.skills||!record.groupCompleteness.slates;
+    if(result.previous&&clipped){
+      flameLogin=await ref.capture(doc,result.stamp,counts);
+    }else if(!result.previous&&clipped&&ref.available()){
+      const stamp=await flameLoginStamp(result);
+      const restored=await ref.recover(stamp,doc.targetBuild);
+      if(!active())return null;
+      if(restored){
+        doc=restored.doc;
+        Object.assign(counts,restored.counts);
+        flameBackup=true;
+        warnings.add('같은 로그의 장비·스킬·석판·계약을 이 브라우저에 저장한 빌드로 복원했습니다. 이전 로그인에서 가져온 옵션과 레벨을 확인하세요.');
+        flameLogin=await ref.capture(doc,stamp,counts);
+      }
+    }
+    if(!active())return null;
+  }
+  const ingredients=(doc.targetBuild.skills.elixirs??[]).reduce((n,b)=>n+(b?.ingredientIds?.length??0),0);
   const pactSlots=doc.targetBuild.pact.slots;
   const slots=pactSlots.filter(slot=>slot?.spirit);
   // A chosen default can be calculated, but is never evidence from the log.
@@ -245,6 +268,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   if(defaultSlots.length)warnings.add('전투 정령 '+defaultSlots.join('·')+'번은 승급 기록이 없어 6레벨을 기본값으로 적용했습니다. 정령을 눌러 레벨을 바꿀 수 있습니다.');
   const total=fn=>slots.reduce((sum,slot)=>sum+fn(slot),0);
   const details={
+    ...(flameBackup?{flameBackup}:{}),
     ...(ingredients?{ingredients}:{}),
     ...(Number.isFinite(snapshot.panelDps)?{panelDps:snapshot.panelDps}:{}),
     ranks:slots.filter(s=>s.spirit.level!=null&&!s.spirit.assumedMaxLevel&&!s.spirit.rememberedLevel).length,
@@ -259,6 +283,14 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     prerequisites:total(s=>s.loginPoints?.prerequisites?.length??0),
     earlierPoints:total(s=>s.loginPoints?.earlier?.length??0),
   };
-  if(!await checkpoint(97))return null;
-  return {document:doc,counts,details,warnings:[...warnings],...(match?{match:{salt:match.salt,key:match.key}}:{})};
+  if(options.flameReference&&doc.targetBuild.skills?.active?.[0]?.skillId===GRANTED_FLAME){
+    const panel=await options.flameReference.match(doc.targetBuild);
+    if(!active())return null;
+    if(panel){
+      doc=edit(doc,{kind:'flame-panel',value:panel});
+      details.flameReference=true;
+      warnings.add('같은 구성에 대해 이 브라우저에 기억한 개인 정보창 수치를 적용했습니다. 화염의 정수에서 로그 계산값으로 복원할 수 있습니다.');
+    }
+  }
+  return {document:doc,counts,details,warnings:[...warnings],...(flameLogin?{flameLogin}:{}),...(match?{match:{salt:match.salt,key:match.key}}:{})};
 }

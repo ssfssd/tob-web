@@ -90,6 +90,11 @@ export function immolationSources(build,report){
   const talent=id=>chosen('Talent',id),slate=id=>chosen('Divinity_Slate',id);
   const remainder=(id,stat,op)=>chosen('Talent',id,[stat,op])+chosen('Divinity_Slate',id,[stat,op]);
   const focusDamage=10*total([30060400,32060200,34060400].map(id=>remainder(id,'damage','add_percent')));
+  // Explicit blessing inputs can already have materialised these lines in
+  // the component projection. Count the unprojected copies per source.
+  const focusSpellPerStack=3*remainder(31001100,'spell_damage','more');
+  const focusCritPerStack=5*remainder(31070200,'spell_critical_strike_damage','add_percent');
+  const focusCast=4*remainder(31060200,'cast_speed','add_percent');
   const elixirDamage=12*remainder(62050400,'damage','add_percent');
   const afflictionGain=add('affliction_per_second')+total([
     [13060500,8],[50050100,6],[50060100,12],[52040200,6],[52050200,18],[50001300,30],[92100009,48]
@@ -140,6 +145,6 @@ export function immolationSources(build,report){
   const magusMore=more(values('additional_spirit_magus_skill_damage','more_percent'));
   if(int.value===null||str.value===null)missing('입력하지 않은 기본 힘·지혜의 주 속성 보너스');
   return {rows,gear,slots,int,str,dex,magusMore,ingredients,limits,eternal,audit,options,stat,sum,add,mult,talent,slate,skill,support,granted,skillLevel,
-    breakdown,focusDamage,elixirDamage,afflictionGain,afflictionMore,
+    breakdown,focusDamage,focusSpellPerStack,focusCritPerStack,focusCast,elixirDamage,afflictionGain,afflictionMore,
     missing,gaps,effectCount:effects.length};
 }

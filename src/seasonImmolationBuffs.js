@@ -9,7 +9,7 @@ function values(p,source,pattern,reason){
 export function linkedImmolation(p){
   const read=(key,re)=>values(p,p.support(0,key),re,'주 스킬 보조의 해당 레벨 효과');
   const cooldown=read('Cooldown_Reduction',/([\d.]+) % Cooldown Recovery Speed for the supported skill/u);
-  const fire=read('Fire_Explosion',/([\d.]+) % additional Fire Damage for the supported skill\n\+?([\d.]+) Affliction Per Second/u);
+  const fire=read('Fire_Explosion',/([\d.]+) % additional Fire Damage for the supported skill\n\+?([\d.]+) Affliction Per Second if the supported skill has dealt damage recently/u);
   const added=read('Added_Cold_Damage',/Adds ([\d.]+) - ([\d.]+) Cold Damage to the supported skill/u);
   const weakness=read('Weakness_Infiltration',/([\d.]+) % additional damage for the supported skill\n\+?([\d.]+) % Infiltration Effect taken/u);
   const critical=read('Critical_Strike_Damage_Increase',/([\d.]+) % additional damage for the supported skill when it lands a Critical Strike/u);

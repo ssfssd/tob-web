@@ -34,8 +34,14 @@ function resolveBlessings(build,p,links){
     Tenacity:4+tenacity,Agility:4+p.add('max_agility_blessing_stacks')};
   const total=sum(Object.values(caps));
   const selected=boundBlessingStacks(build);
-  const recovery=p.sum('cooldown_recovery_speed')+p.stat('recovery')+(links.cooldown??0);
-  const returnPct=Math.min(100,Math.max(0,FLAME.returnPerRecovery*recovery));
+  // 60103 shows global 6007. The 5000002 filter on 101010419 restricts
+  // its bonus to the linked skill. Neither changes the amulet's cast timer.
+  const globalRecovery=p.sum('cooldown_recovery_speed')+p.stat('recovery');
+  const linkedRecovery=links.cooldown??0;
+  const recovery=globalRecovery+linkedRecovery;
+  const fullRecoveryAt=100/FLAME.returnPerRecovery;
+  const returned=speed=>Math.min(100,Math.max(0,FLAME.returnPerRecovery*speed));
+  const returnPct=returned(recovery),returnWithoutSupport=returned(globalRecovery);
   const [threshold,interval]=p.options('trigger')[0]??[FLAME.threshold,FLAME.interval];
   const ready=total>=threshold;
   const applied=selected??{Focus:caps.Focus,Tenacity:caps.Tenacity};
@@ -48,6 +54,7 @@ function resolveBlessings(build,p,links){
   if(returnPct<100)p.missing('시전 후 부족한 축복의 추가 획득 경로');
   if(invalid||!consumed)p.missing('소모할 축복 중첩을 확인하세요.');
   return {caps,total,threshold,interval,selected:!!selected,applied,consumed,returnPct,recovery,
+    globalRecovery,linkedRecovery,returnWithoutSupport,fullRecoveryAt,
     ready,verifiedTrigger,invalid:invalid||!consumed,canSustain:verifiedTrigger&&ready&&!invalid&&consumed>0&&returnPct>=100};
 }
 
@@ -81,7 +88,7 @@ function hitPools(p,marks,links,buffs,level){
   const overload=links.overload?links.overload[0]*Math.min(links.overload[1],focus):0;
   const commonBlessing=pct(5*focus)*pct(2*(agility??0))*pct(p.slate(12001300)||p.talent(12001300)?8*tenacity:0)
     *pct(overload);
-  const blessing=commonBlessing*pct(3*focus*p.talent(31001100));
+  const blessing=commonBlessing*pct(focus*p.focusSpellPerStack);
   const equipment=p.options('tenacity').reduce((n,[,amount])=>amount===undefined?n:n*pct(amount),1);
   const genericMore=commonBlessing*equipment*1.1**reign;
   const skillMore=overlevel*pct(attributeBonus)*p.mult('damage','spell_damage','fire_damage','elemental_damage','area_damage','hit_damage')
@@ -90,11 +97,11 @@ function hitPools(p,marks,links,buffs,level){
   const critRating=(FLAME.criticalRating+(buffs.crit??0)+p.add('critical_strike_rating')+p.add('spell_critical_strike_rating'))*pct(critBonus);
   const critChance=clamp(critRating/10000);
   const critDamage=150+p.stat('critDmg')+p.sum('critical_strike_damage','spell_critical_strike_damage','fire_skill_critical_strike_damage')
-    +focus*(p.stat('focusCrit')+5*(p.talent(31070200)+p.slate(31070200)))+nightmare;
+    +focus*(p.stat('focusCrit')+p.focusCritPerStack)+nightmare;
   const doubleChance=clamp((p.stat('double')+p.sum('double_damage_chance'))/100);
   const criticalPart=critChance*critDamage/100*pct(links.critical??0);
   const critical=(1-critChance+criticalPart)*(1+doubleChance);
-  const rateBonus=p.stat('cast')+p.sum('cast_speed','attack_and_cast_speed')+4*(agility??0)+(focus?4*p.talent(31060200):0)+morale;
+  const rateBonus=p.stat('cast')+p.sum('cast_speed','attack_and_cast_speed')+4*(agility??0)+(focus?p.focusCast:0)+morale;
   const rateMore=p.mult('cast_speed','attack_and_cast_speed')*pct(buffs.cast??0);
   const aura=pct(buffs.spell??0)*pct(buffs.damage??0)*pct(buffs.originFire??0);
   return {base,addedCold,addedFire,coldRange,fireRange,fromCold,fromFire,coldMore,increase,coldIncrease,attributeBonus,overlevel,
@@ -110,7 +117,10 @@ function targetFactors(build,p,links,buffs){
   const magma=p.options('magma')[0];
   const effectParts={...p.breakdown('affliction_effect'),gear:p.stat('affliction')};
   const effectBonus=sum(Object.values(effectParts));
-  const gain=(links.perSecond??0)+p.afflictionGain;
+  // 13523221 refreshes buff 11730 for four seconds. Its 8665442 adds
+  // field 2006467 once, not once per hit, and does not modify 5724.
+  const idleGain=p.afflictionGain,recentGain=links.perSecond??0;
+  const gain=idleGain+recentGain;
   const loss=magma?Math.floor(Math.max(0,effectBonus)/10)*magma[3]:0;
   const manual=finite(enemy?.affliction);
   const affliction=manual?Math.min(100,Math.max(0,enemy.affliction)):magma?.[0];
@@ -132,7 +142,7 @@ function targetFactors(build,p,links,buffs){
   if(!defense)p.missing('적 아머 또는 화염 저항');
   if(!finite(affliction)&&trueFlame)p.missing('대상의 심화 수치');
   return {defense,armor,armorReduction,armorPen,affliction,manual,gain,loss,effect,taken,conversion,resShift,resPen,life,frail,
-    effectParts,effectBonus,effectMore,
+    effectParts,effectBonus,effectMore,idleGain,recentGain,
     magma:magma?.slice(1,3),fire:enemy?.fire,enemyArmor:enemy?.armor,extra:magma&&affliction===100?p.options('cataclysm')[0]?.[1]:undefined};
 }
 

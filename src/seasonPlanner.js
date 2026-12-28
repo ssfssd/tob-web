@@ -56,6 +56,7 @@ import { prepareReferenceCharacter } from './seasonReferenceCharacter.js';
 import { prepareIngameBuildImport } from './seasonIngameBuildImport.js';
 import {readLoginBuild} from './seasonLoginImport.js';
 import {createSpiritMemory} from './seasonSpiritMemory.js';
+import {createFlameReference} from './seasonFlameReference.js';
 import {customOptionEditorText} from './seasonCustomOptions.js';
 import { filterSpiritPicker, SPIRIT_PICKER_GROUPS } from './seasonSpiritPicker.js';
 import { newSeasonTalentAllocationIssue } from './seasonAllocation.js';
@@ -132,6 +133,7 @@ const shelfFits = (entry,kind,index) => entry.kind === kind && (kind === 'gear'
 // build keys are never written here, including when no SS14 copy exists yet.
 export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = false, recoverDraft = false } = {}) {
   const spiritMemory=createSpiritMemory(storage);
+  const flameReference=createFlameReference(storage);
   const readPartialDpsConfirmation = id => {
     if (!id) return null;
     try { return storage.getItem(partialDpsKey(id)) || null; }
@@ -153,7 +155,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
   if(draft?.recovered)document=draft.recovered;
   let savedDocument=loaded.documents.find(d=>d.id===document?.id)??null;
   const state = { document, documents: loaded.documents, section: "overview", overlay: null, dirty: !!draft?.recovered, pending: new Map(), error, notice: draft?.recovered?(draft.copied?'미저장 변경을 복구 사본으로 열었습니다.':'미저장 변경을 복구했습니다.'):'', draftError:draft?.error??'', report: null,
-    storageIssues:loaded.issues,storageError:loaded.error,
+    storageIssues:loaded.issues,storageError:loaded.error,hasFlameReference:flameReference.available(),
     partialDpsConfirmation: readPartialDpsConfirmation(document?.id),
     history: createSeasonEditHistory(), gearIndex: 0, skillIndex: 0, supportIndex: null, picker: null, logImport: null, slateEditor:createSlateEditorState(), resultTab:'stats', analysisMetric:null, analysis:null };
   function defaultSavedDpsMetric() {
@@ -1357,14 +1359,15 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
       panel.readingLogin=true;
       state.error='';
       try{
-        const incoming=readLoginBuild(file,state.document,current,{spiritMemory,signal:reader.signal,progress:percent=>{
+        const incoming=readLoginBuild(file,state.document,current,{spiritMemory,flameReference,signal:reader.signal,progress:percent=>{
           const meter=current()&&root?.querySelector?.('[data-role=login-progress]');
           if(meter)meter.value=percent;
         }});
         api.render();
         const result=await incoming;
         if(!current()||!result)return;
-        const {document:next,counts,details,warnings,match}=result;
+        const {document:next,counts,details,warnings,match,flameLogin}=result;
+        flameReference.bind(next.id,flameLogin);
         api.stageImportedCopy(next,false,{counts,details,warnings,match});
       }catch(error){
         if(!current())return;
@@ -1535,7 +1538,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         text=text.replace(/^\uFEFF/u,'');
         if(text.length>8_000_000)throw Error('빌드 JSON 파일 크기를 확인하세요.');
               }
-      api.stageImportedCopy(importSeasonWorkspace(text));
+      const imported=importSeasonWorkspace(text);
+      flameReference.bind(imported.id,candidate?.flameLogin);
+      api.stageImportedCopy(imported);
     },
         stageImportedCopy(next,external=false,login=null) {
       exportSeasonWorkspace(next);
@@ -2572,6 +2577,26 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         return true;
       }
       api.run(() => {
+        if(action==='flame-reference-remember'||action==='flame-reference-forget'){
+          if(!state.report.immolation?.supported||state.pending.size||state.overlay)return;
+          if(action==='flame-reference-forget'){
+            if(!flameReference.forget())throw Error('브라우저의 정보창 기록을 지우지 못했습니다.');
+            state.hasFlameReference=false;
+            state.notice='다음 로그부터 개인 기록을 사용하지 않습니다. 현재 빌드의 수치는 유지됩니다.';
+          }else{
+            const doc=state.document,current=()=>state.document===doc&&!state.overlay&&!state.pending.size;
+            void flameReference.remember(doc.targetBuild,current,doc.id).then(ok=>{
+              if(!current())return;
+              state.hasFlameReference=flameReference.available();
+              if(ok)state.notice='같은 구성의 로그에 적용할 개인 정보창 수치를 이 브라우저에 기억했습니다.';
+              else state.error='로그로 불러온 빌드와 브라우저의 저장 권한을 확인하세요.';
+              state.focusRole='flame-info';
+              api.render();
+            });
+          }
+          state.focusRole='flame-info';
+          return;
+        }
         if(action==='flame-panel-pin'||action==='flame-panel-clear'){
           const model=state.report.immolation;
           if(!model?.supported||state.pending.size||state.overlay)return;
