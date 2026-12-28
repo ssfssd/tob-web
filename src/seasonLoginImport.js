@@ -211,7 +211,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
   bindActivationMedia(doc.targetBuild,snapshot);
   if(snapshot.flameFollower&&doc.targetBuild.skills.active?.[0]?.skillId===GRANTED_FLAME){
     doc.targetBuild.ss14Inputs.flameFollower=snapshot.flameFollower;
-    if(snapshot.flameFollower.previous)warn('skills','추종자 스킬은 장착 스킬 전체가 일치하는 이전 접속 기록입니다. 허수아비 비교에서 제외할 수 있습니다.');
+    if(snapshot.flameFollower.previous)warn('skills','추종자 스킬은 같은 캐릭터의 이전 접속 기록으로 추정합니다. 장착 변경 시 허수아비 비교에서 제외할 수 있습니다.');
   }
   if(doc.targetBuild.skills.active?.[0]?.skillId===GRANTED_FLAME){
     const estimates={};
@@ -221,7 +221,7 @@ export async function readLoginBuild(file,current,isCurrent,options={}) {
     }
     if(snapshot.flameFollower?.circle&&snapshot.flameFollower.beam){
       estimates.chant=true;
-      warn('skills','추종자의 두 주술 스킬을 확인했습니다. 추종자 신원은 없어 정복의 노래를 가정했습니다. 화염의 정수에서 끌 수 있습니다.');
+      warn('skills','추종자의 두 주술 스킬을 확인했습니다. 이름과 초기 스킬은 로그에 없어 이슈타르와 블랙홀3을 추정합니다. 화염의 정수 → 자동 계산에서 변경할 수 있습니다.');
     }
     if(Object.keys(estimates).length)doc.targetBuild.ss14Inputs.flameEstimates=estimates;
   }

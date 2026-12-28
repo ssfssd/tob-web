@@ -25,7 +25,7 @@ function readActivation(item){
 
 // Only emit bounded rolls. Do not copy instance IDs or raw item structures
 // into a document. A clipped bag can be joined to the refreshed skill page.
-export function bindActivationMedia(build,{root,pages}){
+export function bindActivationMedia(build,{root,pages,earlier}){
   const equipped=list(root.bag?.dressSkillItems),layout=list(root.skillLayout?.slots);
   const skills=list(root.skills?.skills),page=pages?.[-6];
   for(const index of [1,2]){
@@ -41,6 +41,10 @@ export function bindActivationMedia(build,{root,pages}){
     const inventory=id?skills.filter(r=>r.Id===id):[];
     if(inventory.length>1||!item&&!page?.[position])continue;
     const matches=[item,...inventory].filter(Boolean);
+    if(!matches.length){
+      const prior=earlier?.find(r=>r.index===position&&r.Id===id&&r.BaseId===8005&&r.Prefix);
+      if(prior)matches.push(prior);
+    }
     const first=readActivation(matches[0]);
     if(!first||matches.some(row=>row.Level!==build.skills.active[index]?.supports?.[0]?.level
       ||JSON.stringify(readActivation(row))!==JSON.stringify(first)))continue;

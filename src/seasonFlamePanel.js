@@ -14,8 +14,25 @@ export function flamePanelStats(m){
     damage:x.genericIncrease+(m.timed?m.profile.extraDamage:0),
     ...(m.buffs.fireScale||m.buffs.thunderScale?{origin:100*(m.buffs.originScale-1)}:{}),
     crit:x.critChance*100,castMore:100*(x.rateMore-1),
-    ...(m.target.conversion!=null||m.target.magma?{affliction:m.target.effect}:{})
+    ...(m.target.conversion!=null||m.target.magma?{affliction:m.target.activeEffect??m.target.effect}:{})
   };
+}
+
+// Apply an absolute per-point value to copies. Both a measured panel and
+// an active Black Hole replace the base term, never each other twice.
+function setAffliction(t,ignite,value){
+  if(ignite?.damage)ignite.damage*=pct(t.affliction*value)/pct(t.affliction*t.effect);
+  t.effect=value;
+  delete t.activeEffect;
+  if(t.taken!=null)t.taken=t.affliction>0?Math.min(t.magma[1],t.magma[0]*value):0;
+  if(t.conversion!=null)t.conversion=65*t.affliction/100*value;
+}
+
+export function activeAffliction(m){
+  if(m.target.activeEffect===undefined)return m;
+  const target={...m.target},ignite=m.ignite?{...m.ignite}:null;
+  setAffliction(target,ignite,target.activeEffect);
+  return {...m,target,ignite};
 }
 
 export function observedFlame(m,panel){
@@ -50,12 +67,7 @@ export function observedFlame(m,panel){
   x.critChance=panel.crit===undefined?Math.min(1,Math.max(0,x.critRating/10000)):panel.crit/100;
   x.criticalPart=x.critChance*x.critDamage/100*pct(m.links.critical??0);
   if(panel.castMore!==undefined)x.rateMore=pct(panel.castMore);
-  if(panel.affliction!==undefined){
-    if(ignite?.damage)ignite.damage*=pct(t.affliction*panel.affliction)/pct(t.affliction*t.effect);
-    t.effect=panel.affliction;
-    if(t.taken!==null)t.taken=t.affliction>0?Math.min(t.magma[1],t.magma[0]*t.effect):0;
-    if(t.conversion!==null)t.conversion=65*t.affliction/100*t.effect;
-  }
+  if(panel.affliction!==undefined)setAffliction(t,ignite,panel.affliction);
   const profile=m.profile?{...m.profile,bottles:m.profile.bottles.map(z=>({...z}))}:null;
   return {...m,pools:x,target:t,profile,ignite,magi};
 }

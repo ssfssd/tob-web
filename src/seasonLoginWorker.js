@@ -1,4 +1,4 @@
-import {scanLogin} from './seasonLoginFile.js?v=4e9e79335c1c';
+import {scanLogin} from './seasonLoginFile.js?v=ef996b0766e4';
 
 // One job per worker. No storage or network access is needed for the log.
 self.onmessage=async({data:file})=>{

@@ -1367,7 +1367,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         const result=await incoming;
         if(!current()||!result)return;
         const {document:next,counts,details,warnings,match,flameLogin}=result;
-        flameReference.bind(next.id,flameLogin);
+        state.flameBackupId=flameReference.bind(next.id,flameLogin)?next.id:null;
         api.stageImportedCopy(next,false,{counts,details,warnings,match});
       }catch(error){
         if(!current())return;
@@ -1539,7 +1539,7 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         if(text.length>8_000_000)throw Error('빌드 JSON 파일 크기를 확인하세요.');
               }
       const imported=importSeasonWorkspace(text);
-      flameReference.bind(imported.id,candidate?.flameLogin);
+      state.flameBackupId=flameReference.bind(imported.id,candidate?.flameLogin)?imported.id:null;
       api.stageImportedCopy(imported);
     },
         stageImportedCopy(next,external=false,login=null) {
@@ -2588,8 +2588,9 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
             void flameReference.remember(doc.targetBuild,current,doc.id).then(ok=>{
               if(!current())return;
               state.hasFlameReference=flameReference.available();
-              if(ok)state.notice='같은 구성의 로그에 적용할 개인 정보창 수치를 이 브라우저에 기억했습니다.';
-              else state.error='로그로 불러온 빌드와 브라우저의 저장 권한을 확인하세요.';
+              if(ok)state.notice=doc.targetBuild.ss14Inputs.flamePanel?'같은 구성의 로그에 적용할 개인 정보창 수치를 이 브라우저에 기억했습니다.'
+                :'같은 로그인 기록을 다시 열면 저장한 빌드로 누락된 항목을 복원합니다. 대미지와 심화는 자동으로 계산합니다.';
+              else state.error='로그에서 불러온 구성과 저장본이 일치하는지, 브라우저에 저장할 수 있는지 확인하세요.';
               state.focusRole='flame-info';
               api.render();
             });

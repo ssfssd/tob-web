@@ -859,9 +859,10 @@ export function editSeasonWorkspace(document, edit) {
     if(edit.value===null)delete target.ss14Inputs.flamePanel;
     else target.ss14Inputs.flamePanel={...edit.value};
   } else if (edit.kind === 'flame-estimate') {
-    if(![0,1].includes(edit.value)||!Object.hasOwn(flameEstimates(target),edit.key))
+    const initial=edit.key==='initial';
+    if(!(initial?[0,1,2]:[0,1]).includes(edit.value)||!Object.hasOwn(flameEstimates(target),initial?'chant':edit.key))
       throw Error('현재 장착 기록에 있는 추정 항목을 선택하세요.');
-    target.ss14Inputs.flameEstimates[edit.key]=edit.value===1;
+    target.ss14Inputs.flameEstimates[edit.key]=initial?edit.value:edit.value===1;
   } else if (edit.kind === 'eternity-stack') {
     const limits=eternityLimits(target);
     if(!Object.hasOwn(limits,edit.key)||edit.value!==''&&(!Number.isInteger(edit.value)||edit.value<0||edit.value>limits[edit.key]))

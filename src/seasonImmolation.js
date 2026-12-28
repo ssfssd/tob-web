@@ -8,9 +8,9 @@ import {immolationSources} from './seasonImmolationSources.js';
 import {linkedImmolation,immolationBuffs} from './seasonImmolationBuffs.js';
 import {licoriceProfile,licoriceWindows,bottleBonuses,criticalRecharge} from './seasonLicoriceCycle.js';
 import {basicMagi,magusRates,flameIgnite,burningRate,ignitionClock} from './seasonFlameSecondary.js';
-import {validFlameFollower,followerClock} from './seasonFlameFollower.js';
+import {validFlameFollower,followerClock,initialSkill,initialWindows,BLACK_HOLE} from './seasonFlameFollower.js';
 import {flameEstimates,CHANT_MORE} from './seasonFlameEstimates.js';
-import {observedFlame,validFlamePanel} from './seasonFlamePanel.js';
+import {activeAffliction,observedFlame,validFlamePanel} from './seasonFlamePanel.js';
 
 const pct=n=>1+n/100;
 const sum=xs=>xs.reduce((acc,x)=>acc+x,0);
@@ -44,18 +44,28 @@ function resolveBlessings(build,p,links){
   const returnPct=returned(recovery),returnWithoutSupport=returned(globalRecovery);
   const [threshold,interval]=p.options('trigger')[0]??[FLAME.threshold,FLAME.interval];
   const ready=total>=threshold;
-  const applied=selected??{Focus:caps.Focus,Tenacity:caps.Tenacity};
+  // 403007 restores a fraction of each maximum after every cast. Round
+  // each grant down separately. Never shrink the previous cast's grant.
+  const grants=rate=>({Focus:Math.floor(caps.Focus*rate/100+1e-9),
+    Tenacity:Math.floor(caps.Tenacity*rate/100+1e-9)});
+  const restored=grants(returnPct),withoutSupport=grants(returnWithoutSupport);
+  const applied=selected??restored;
   const invalid=Object.keys(build.ss14Inputs.blessings??{}).length>0&&!selected||Object.entries(applied).some(([k,v])=>v>caps[k])
     ||Object.values(caps).some(n=>!Number.isInteger(n)||n<0||n>100);
   const consumed=applied.Focus+applied.Tenacity;
   const verifiedTrigger=shared&&p.options('grant').length===1&&p.options('trigger').length===1;
+  // A missing roll can itself be a recovery modifier. A fully decoded
+  // earlier equipment record is usable, with the existing provenance warning.
+  const unknownRecovery=returnPct<100&&(p.audit.unbound||p.audit.known!==p.audit.total||!p.audit.total);
+  const shortfall=applied.Focus>restored.Focus||applied.Tenacity>restored.Tenacity;
   if(!verifiedTrigger)p.missing('목걸이의 실제 옵션과 침식 여부');
   if(!ready)p.missing('목걸이의 축복 최대치 발동 조건');
-  if(returnPct<100)p.missing('시전 후 부족한 축복의 추가 획득 경로');
+  if(unknownRecovery)p.missing('장비 옵션 누락으로 쿨타임 회복 속도 미확인');
+  if(shortfall)p.missing('지정한 축복을 유지할 추가 획득 경로');
   if(invalid||!consumed)p.missing('소모할 축복 중첩을 확인하세요.');
   return {caps,total,threshold,interval,selected:!!selected,applied,consumed,returnPct,recovery,
-    globalRecovery,linkedRecovery,returnWithoutSupport,fullRecoveryAt,
-    ready,verifiedTrigger,invalid:invalid||!consumed,canSustain:verifiedTrigger&&ready&&!invalid&&consumed>0&&returnPct>=100};
+    globalRecovery,linkedRecovery,returnWithoutSupport,fullRecoveryAt,restored,withoutSupport,unknownRecovery,shortfall,
+    ready,verifiedTrigger,invalid:invalid||!consumed,canSustain:verifiedTrigger&&ready&&!invalid&&consumed>0&&!unknownRecovery&&!shortfall};
 }
 
 // Only the original cold pool gains cold modifiers. Converted damage also
@@ -234,27 +244,32 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   const seconds=sum(windows.map(w=>w.seconds));
   const clock=ignite&&model.ignite?ignitionClock(model.ignite):null;
   const useFollower=model.follower&&!excludeFollower;
-  const follower=useFollower?followerClock(model.follower,seconds,events,model.estimates?.chant):null;
+  const initial=useFollower?initialSkill(model.estimates):0;
+  const follower=useFollower?followerClock(model.follower,seconds,events,model.estimates?.chant,initial):null;
   if(useFollower&&!follower)return null;
   const perMagus=model.magi.map(()=>0);
   const automatic=hits===undefined;
   hits??=scheduledHits(model,windows);
+  const phases=initialWindows(windows,follower?.holes,initial);
+  const active=initial?activeAffliction(model):model;
   const stacks={spread:0,beam:0};
   let end=0,count=0,pre=0,damage=0,dot=0,burning=0,boosted=0;
-  for(const w of windows){
+  for(const w of phases){
     end+=w.seconds;
-    const h=phaseHit(model,w,{ignite:false,frail:false});
-    magusRates(model,h).forEach((rate,index)=>{perMagus[index]+=rate*w.seconds/seconds;});
+    const phase=w.blackHole?active:model;
+    const incoming=w.paralyzed?pct(BLACK_HOLE.taken):1;
+    const h=phaseHit(phase,w,{ignite:false,frail:false});
+    magusRates(phase,h).forEach((rate,index)=>{perMagus[index]+=rate*incoming*w.seconds/seconds;});
     let at=hits[count];
     let area=0;
-    while(at<end-1e-9||automatic&&w===windows.at(-1)&&at<=seconds+1e-9){
+    while(at<end-1e-9||automatic&&w===phases.at(-1)&&at<=seconds+1e-9){
       if(clock)area+=clock.advance(at);
       const prior=clock?clock.strike():0;
       boosted+=prior;
       const effect=follower?.(at,stacks);
       const spell=effect?.spell??1;
       // Frail is inflicted by spell damage. The opening hit has not applied it yet.
-      damage+=h.hit*pct(prior*(model.target.conversion??0))*spell*(effect?.beam??1)*pct(count?model.target.frail:0);
+      damage+=h.hit*pct(prior*(phase.target.conversion??0))*spell*(effect?.beam??1)*pct(count?phase.target.frail:0)*incoming;
       pre+=h.before*spell;
       count++;
       at=hits[count];
@@ -262,7 +277,7 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
     if(clock){
       area+=clock.advance(end);
       burning+=area;
-      dot+=area*burningRate(model.ignite,h);
+      dot+=area*burningRate(phase.ignite,h)*incoming;
     }
   }
   if(count!==hits.length||!count)return null;
@@ -271,8 +286,10 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   const magusDps=sum(perMagus);
   const dps=finite(directDps)?directDps+magusDps+(igniteDps??0):null;
   const portion=test=>sum(windows.filter(test).map(w=>w.seconds))/seconds;
+  const coverage=key=>clamp(sum(phases.filter(w=>w[key]).map(w=>w.seconds))/seconds);
   return {seconds,rate:count/seconds,dps,directDps,igniteDps,perMagus,magusDps,preDps:pre/seconds,
     ...(follower?{spreadStacks:stacks.spread/count,beamStacks:stacks.beam/count}:{}),
+    ...(initial?{blackHoleUptime:coverage('blackHole'),paralysisUptime:coverage('paralyzed'),blackHoleCasts:follower.holes.length}:{}),
     hit:finite(directDps)?damage/count:null,ignited:clock?burning/seconds:null,ignitedHits:clock?boosted/count:null,
     uptime:portion(w=>w.active.length),
     both:portion(w=>w.active.length===2),aroma:portion(w=>w.aroma),activeAroma:portion(w=>w.aroma&&w.active.length),
@@ -285,7 +302,9 @@ function withoutChant(model){
   if(!model.estimates?.chant)return model;
   const pools={...model.pools,...model.beforeChant};
   const profile=model.profile?{...model.profile,bottles:model.profile.bottles.map(b=>({...b}))}:null;
-  const copy={...model,pools,profile,estimates:{...model.estimates,chant:false}};
+  const target={...model.target};
+  delete target.activeEffect;
+  const copy={...model,pools,profile,target,estimates:{...model.estimates,chant:false}};
   chargeFromHits(copy);
   return copy;
 }
@@ -331,7 +350,7 @@ export function calculateImmolation(build,report){
   const links=linkedImmolation(p);
   const marks=resolveBlessings(build,p,links);
   const head={level,marks,links,scope:'immolation-hit',supported:false,perStack:FLAME.perStack};
-  if(marks.invalid||!Number.isInteger(level)||level<20||level>60)return {...head,gaps:[...p.gaps,'축복 수와 계산 레벨을 확인하세요.']};
+  if(marks.invalid||!Number.isInteger(level)||level<20||level>60)return {...head,dps:null,gaps:[...p.gaps,'축복 수와 계산 레벨을 확인하세요.']};
   const estimates=flameEstimates(build);
   const buffs=immolationBuffs(p,estimates);
   const pools=hitPools(p,marks,links,buffs,level);
@@ -340,6 +359,7 @@ export function calculateImmolation(build,report){
   const model={...head,buffs,pools,target,profile,estimates,gearAudit:p.audit,limits:p.limits,eternal:p.eternal};
   if(validFlameFollower(input.flameFollower))model.follower=input.flameFollower;
   if(estimates.chant){
+    if(initialSkill(estimates))target.activeEffect=target.effect*pct(BLACK_HOLE.more);
     model.beforeChant={rateMore:pools.rateMore,skillMore:pools.skillMore};
     pools.rateMore*=pct(CHANT_MORE);
     pools.skillMore*=pct(CHANT_MORE);

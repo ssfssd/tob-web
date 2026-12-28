@@ -1,7 +1,7 @@
 import {compareImmolationMeasurement,forecastImmolation} from './seasonImmolation.js';
 import {flamePanelStats} from './seasonFlamePanel.js';
 import {supportsFlameReference} from './seasonFlameReference.js';
-import {CIRCLE_PERIOD} from './seasonFlameFollower.js';
+import {CIRCLE_PERIOD,BLACK_HOLE,initialSkill} from './seasonFlameFollower.js';
 import {CHANT_MORE} from './seasonFlameEstimates.js';
 
 const fmt=(n,places=2)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:places}):'미확인';
@@ -33,9 +33,14 @@ function automaticStats(m){
     <dl>
       ${e.prism!==undefined?choice('prism','기록이 잘린 재능 2칸'):''}
       ${e.chant!==undefined?choice('chant','정복의 노래 · 주술 과격'):''}
+      ${e.chant?`<div><dt><label for="flame-initial">추종자 초기 스킬</label></dt><dd>
+        <select id="flame-initial" data-season-edit="flame-estimate" data-key="initial">
+          ${['제외','블랙홀3 · 기본 효과만','블랙홀3 · 위엄과 무장 해제'].map((label,i)=>
+            '<option value="'+i+'"'+(initialSkill(e)===i?' selected':'')+'>'+label+'</option>').reverse().join('')}
+        </select></dd></div>`:''}
     </dl>
     ${e.prism!==undefined?'<p>마법사 보드 끝의 두 칸은 로그에서 잘렸습니다. 추정 적용 시 프리즘 범위 안의 두 칸을 활성화해 근원과 연약을 계산합니다. 실제 보드에 포인트를 추가하지 않으며 두 칸 중 하나를 직접 찍으면 추정을 해제합니다.</p>':''}
-    ${e.chant!==undefined?'<p>추종자 스킬 두 개로 추정한 효과입니다. 추종자 이름은 확인되지 않았습니다. 정복의 노래를 적용하면 주술 과격으로 시전 속도와 주술 대미지가 각각 별도 +'+pct(CHANT_MORE)+' 증가합니다.</p>':''}
+    ${e.chant!==undefined?'<p>로그에 있는 두 장착 스킬로 이슈타르를 추정했습니다. 초기 스킬과 옵션은 로그에서 확인되지 않습니다. 정복의 노래를 적용하면 주술 과격으로 시전 속도와 주술 대미지가 각각 별도 +'+pct(CHANT_MORE)+' 증가합니다.</p>':''}
     <dl>
       ${b.prismExtra?line('프리즘 추가 추정','+'+pct(b.prismExtra)):''}
       ${origin?line('공통 근원 증가 · 추가 배율',pct(b.originIncrease)+' · ×'+fmt(b.originMore)):''}
@@ -58,7 +63,7 @@ function bonusSources(m){
   const labels={hero:'히어로·추억',talents:'재능',divinity:'신격 석판',pact:'계약',gear:'장비',focus:'집요 축복 유지',morale:'사기',active:'영약 유지'};
   const rows=o=>Object.entries(o).filter(([,value])=>value).map(([k,v])=>line(labels[k],pct(v))).join('');
   const affliction=t.conversion!=null||t.magma;
-  return `<details data-role="flame-bonuses"><summary>대미지 보너스 ${pct(x.genericIncrease+active)}${affliction?' · 심화 1포인트당 '+fmt(t.effect,4)+'%':''}${panel?' · 정보창 반영':''}</summary>
+  return `<details data-role="flame-bonuses"><summary>대미지 보너스 ${pct(x.genericIncrease+active)}${affliction?' · 심화 1포인트당 '+fmt(t.activeEffect??t.effect,4)+'%':''}${panel?' · 정보창 반영':''}</summary>
     <dl>${rows({...parts,active})}
       ${line('대미지 보너스 합계',pct(raw))}
       ${panel?.damage!==undefined?line('정보창 대미지 보너스 적용',pct(panel.damage)):''}
@@ -68,6 +73,7 @@ function bonusSources(m){
       ${line('심화 효과 증가 합계',pct(t.effectBonus))}
       ${line('심화 별도 배율','×'+fmt(t.effectMore,5))}
       ${line('심화 1포인트당 자동 계산',fmt((1+t.effectBonus/100)*t.effectMore,4)+'%')}
+      ${t.activeEffect!==undefined?line('블랙홀3 적용 중',fmt(t.activeEffect,5)+'% · 게임 표시 '+fmt(t.activeEffect,1)+'%'):''}
       ${panel?.affliction!==undefined?line('정보창 심화 효과 적용',fmt(panel.affliction,4)+'%'):''}
     </dl>`:''}
     ${affliction||t.gain?`<dl>
@@ -232,8 +238,8 @@ export function renderImmolation(s,esc){
   const {marks:k,pools:x,target:t,timed,off,on,cursed,unignited}=m;
   if(!m.supported)return `<p data-role="flame-info">${esc(m.gaps.join(' · '))}</p>`;
   const evidence=s.loginReport?.id===s.document.id?s.loginReport.details?.panelDps:null;
-  const canRemember=m.panel&&supportsFlameReference(s.document?.targetBuild);
-  const basis=k.selected?'지정한 중첩':'확인된 최대 중첩';
+  const canRemember=(m.panel||s.flameBackupId&&s.flameBackupId===s.document?.id)&&supportsFlameReference(s.document?.targetBuild);
+  const basis=k.selected?'지정한 중첩':k.returnPct<100?'시전 후 반환 중첩':'확인된 최대 중첩';
   const amount=h=>Number.isFinite(h?.dps)?damage(h.dps):'방어 미확인';
   const top=k.canSustain
     ?`<dl>${timed?line('60초 평균',amount(timed)):''}${line('영약 미적용',amount(off))}
@@ -243,7 +249,7 @@ export function renderImmolation(s,esc){
       ${m.repeated?line('작열 직접 반복 · 60초',amount(m.repeated)):''}
       ${cursed?line(m.profile?.transfer?'작열 2초 이상 · 준비 효과 포함':'작열 2초 이상 · 활성 구간',amount(cursed)):''}
       ${unignited?line('점화 조건 제외 시',amount(unignited)):''}</dl>`
-    :`<p class="flame-warning">${[!k.verifiedTrigger&&'목걸이 발동 옵션 미확인',!k.ready&&'축복 최대치 '+k.total+' / 발동에 필요한 '+k.threshold+'개',k.returnPct<100&&'추가 축복 회복 경로 미확인','지속 DPS 보류'].filter(Boolean).join(' · ')}</p>
+    :`<p class="flame-warning">${[!k.verifiedTrigger&&'목걸이 발동 옵션 미확인',!k.ready&&'축복 최대치 '+k.total+' / 발동에 필요한 '+k.threshold+'개',k.unknownRecovery&&'장비의 쿨타임 회복 속도 미확인',k.shortfall&&'지정한 중첩이 반환량을 초과합니다','지속 DPS 보류'].filter(Boolean).join(' · ')}</p>
       <p>장비·석판이 잘린 경우 최신 로그와 해당 캐릭터의 백업 로그를 함께 선택하세요.</p>`;
   return `<section class="flame-report" data-role="flame-info" tabindex="-1">
     <h3>화염의 정수 <small>Lv.${m.level} · 부분 추정</small></h3>
@@ -258,18 +264,23 @@ export function renderImmolation(s,esc){
     ${m.panel?`<p data-role="flame-panel-pinned">개인 정보창 반영 중 · ${[m.panel.damage!==undefined?'대미지 '+pct(m.panel.damage):'',m.panel.affliction!==undefined?'심화 '+fmt(m.panel.affliction,4)+'%':''].filter(Boolean).join(' · ')}
       <button type="button" data-ss14-action="flame-panel-clear">자동 계산으로 복원</button></p>`:''}
     ${canRemember||s.hasFlameReference?`
-    <details data-role="flame-reference"><summary>같은 로그 구성에 개인 수치 사용${s.hasFlameReference?' · 기록 1개':''}</summary>
-      <p>히어로·장비 옵션·재능·석판·계약·스킬 구성이 모두 일치할 때만 기억한 정보창 수치를 불러옵니다. 백업으로 보완한 빌드는 같은 로그인 기록을 다시 열 때 저장본에서 누락된 항목도 복원합니다. 원본 로그와 실측 DPS는 저장하지 않습니다.</p>
-      ${canRemember?`<button type="button" data-ss14-action="flame-reference-remember">${s.hasFlameReference?'현재 수치로 기록 교체':'현재 수치 기억하기'}</button>`:''}
-      ${s.hasFlameReference?'<button type="button" data-ss14-action="flame-reference-forget">기억한 수치 지우기</button>':''}
+    <details data-role="flame-reference"><summary>같은 로그 다시 불러오기${s.hasFlameReference?' · 기록 1개':''}</summary>
+      <p>백업으로 보완한 빌드는 같은 로그인 기록을 다시 열 때 이 브라우저의 저장본에서 누락된 항목을 복원합니다. 저장본을 삭제하거나 구성을 바꾸면 복원하지 않습니다. 원본 로그와 실측 DPS는 저장하지 않습니다.</p>
+      ${canRemember?`<p>${m.panel?'히어로·장비·재능·석판·계약·스킬이 일치하면 기억한 정보창 수치를 적용합니다.':'정보창 수치를 고정하지 않고 대미지와 심화를 자동 계산합니다.'}</p>
+        <button type="button" data-ss14-action="flame-reference-remember">${m.panel?(s.hasFlameReference?'현재 수치로 기록 교체':'현재 수치 기억하기'):(s.hasFlameReference?'자동 계산 구성으로 교체':'자동 계산 구성 기억하기')}</button>`:''}
+      ${s.hasFlameReference?'<button type="button" data-ss14-action="flame-reference-forget">기억한 기록 지우기</button>':''}
     </details>`:''}
     ${bonusSources(m)}
     ${benchmark(m)}
     ${m.follower?`<details data-role="flame-follower"><summary>추종자 효과 · ${m.follower.previous?'이전 접속 기준':'현재 접속 기준'} 추정</summary>
+      ${initialSkill(m.estimates)?`<p>초기 스킬 타르타로스: 블랙홀3은 서클 다음에 시전합니다. 쿨타임은 ${BLACK_HOLE.cooldown}초입니다. 고정된 대상이 ${BLACK_HOLE.ground}초간 대미지를 받는 동안 아군의 심화 효과 별도 +${pct(BLACK_HOLE.more)}가 갱신되고 마지막 적중 후 ${BLACK_HOLE.refresh}초 동안 유지됩니다.${m.panel?.affliction!==undefined?' 직접 지정한 심화 효과를 우선합니다.':''}</p>`:''}
+      ${initialSkill(m.estimates)===2?`<p>위엄은 ${BLACK_HOLE.radius}m 이내의 대상에게 마비를 걸어 ${BLACK_HOLE.paralysis}초 동안 받는 대미지를 ${pct(BLACK_HOLE.taken)} 늘립니다. 무장 해제 중에는 ${BLACK_HOLE.disarm}초 동안 추종자의 시전 속도가 ${pct(BLACK_HOLE.speed)} 증가합니다.</p>`:''}
       ${m.follower.beam?'<p>타르타로스: 천둥 광선3이 시전마다 한 번 적중한다고 가정합니다. 최근 4초간 최대 2회까지 대상이 받는 주술 대미지에 회당 ×1.05를 적용합니다.</p>':''}
       ${m.follower.circle?'<p>오리진 타르타로스: 시크릿 서클3은 쿨타임 '+fmt(CIRCLE_PERIOD,3)+'초가 지나면 우선 시전한다고 가정합니다. 비밀의 기원 확산은 중첩당 주술 대미지 별도 +14%, 최대 4회이며 각각 8초간 유지됩니다.</p>':''}
       ${m.follower.beam&&m.follower.circle?'<p>두 스킬 모두 20레벨이며 서클 범위 안에 계속 머문다고 가정합니다. 매직 버스트가 2초 동안 충전되면 다음 천둥 광선이 3중첩을 소모합니다. 확산 획득 확률은 50% × 3으로 보고, 한 번 소모할 때 1중첩을 더합니다.</p>':''}
       <dl data-role="flame-follower-stacks">
+        ${initialSkill(m.estimates)?line('블랙홀3 시전 · 심화 강화 시간', (timed??off).blackHoleCasts+'회 · '+percent((timed??off).blackHoleUptime)):''}
+        ${initialSkill(m.estimates)===2?line('마비 유지 시간',percent((timed??off).paralysisUptime)):''}
         ${m.follower.beam?line('적중 시 평균 천둥 광선',fmt((timed??off).beamStacks)+' / 2'):''}
         ${m.follower.circle?line('적중 시 평균 비밀의 기원 확산',fmt((timed??off).spreadStacks)+' / 4'):''}
       </dl>
@@ -284,12 +295,14 @@ export function renderImmolation(s,esc){
       ${k.linkedRecovery?line('쿨타임 가속 · 주 스킬만','+'+pct(k.linkedRecovery)):''}
       ${line('화염의 정수 적용 합계',pct(k.recovery))}
       ${line('시전 후 축복 반환',pct(k.returnPct))}
+      ${line('집요 · 강건 반환 추정',k.restored.Focus+' · '+k.restored.Tenacity+'중첩')}
       ${k.linkedRecovery?line('보조 제외 시 축복 반환',pct(k.returnWithoutSupport)):''}
+      ${k.linkedRecovery?line('보조 제외 시 집요 · 강건',k.withoutSupport.Focus+' · '+k.withoutSupport.Tenacity+'중첩'):''}
       ${line('기본 발동 간격',fmt(k.interval)+'초'+(k.verifiedTrigger?'':' (일반 옵션 가정)'))}
       ${k.canSustain?line('초당 평균 발동',fmt((timed??off).rate)+'회'):''}
     </dl>
-    <p>쿨타임 회복 속도가 ${pct(k.fullRecoveryAt)}에 도달하면 소모한 축복을 전부 돌려받는 것으로 계산합니다. 목걸이 발동 간격은 시전 속도로 결정됩니다.</p>
-    ${k.linkedRecovery&&k.returnWithoutSupport<100?'<p>보조 없이 축복을 전부 돌려받으려면 공통 쿨타임 회복 속도가 '+pct(k.fullRecoveryAt-k.globalRecovery)+'p 더 필요합니다. 부족한 축복을 얻는 방법이 확인되지 않으면 지속 DPS 계산을 보류합니다.</p>':''}
+    <p>시전할 때마다 집요와 강건의 최대치에 각각 반환율을 곱하고 소수점을 버립니다. 쿨타임 회복 속도가 ${pct(k.fullRecoveryAt)} 이상이면 전부 반환됩니다. 목걸이 발동 간격은 시전 속도로 결정됩니다.</p>
+    ${k.linkedRecovery&&k.returnWithoutSupport<100?'<p>보조 없이 축복을 전부 돌려받으려면 공통 쿨타임 회복 속도가 '+pct(k.fullRecoveryAt-k.globalRecovery)+'p 더 필요합니다.</p>':''}
     </details>
     ${elixirs(m,esc)}
     <details data-role="flame-math"><summary>적중 계산과 제외 항목</summary>

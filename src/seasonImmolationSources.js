@@ -45,10 +45,11 @@ export function immolationSources(build,report){
   const sum=(...stats)=>total(stats.flatMap(stat=>values(stat,'add_percent')));
   const add=stat=>total(values(stat,'add'));
   const mult=(...stats)=>more(stats.flatMap(stat=>values(stat,'more')));
-  const audit={total:0,known:0,fixed:0,incomplete:0};
+  const audit={total:0,known:0,fixed:0,incomplete:0,unbound:false};
   const gear=report.components.filter(c=>c.category==='gear').flatMap(c=>(c.calculations??[]).flatMap(calc=>{
     const index=calc.slotIndex,binding=inputs.gear?.[index];
     if(!binding||binding.itemId!==c.id||binding.itemId!==build.gear.slots[index]?.itemId||!calc.logOptions){
+      audit.unbound=true;
       missing('직접 선택한 장비의 미확인 옵션');return [];
     }
     if(!binding.logGear?.complete){

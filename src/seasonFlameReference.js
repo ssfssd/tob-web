@@ -67,12 +67,14 @@ export function createFlameReference(storage){
       const raw=storage.getItem(KEY);
       if(!raw||raw.length>1024)return null;
       const data=JSON.parse(raw);
-      return hash(data?.signature)&&validFlamePanel(data.panel)?data:null;
+      if(!hash(data?.signature))return null;
+      if(data.panel!==undefined)return validFlamePanel(data.panel)?data:null;
+      return receipt(data.login)?.signature===data.signature&&typeof data.workspace==='string'?data:null;
     }catch{return null;}
   }
   return {
     available:()=>!!read(),
-    bind(id,value){source={id,receipt:receipt(value)};},
+    bind(id,value){source={id,receipt:receipt(value)};return !!source.receipt;},
     async capture(doc,stamp,counts){
       if(!stamp)return null;
       try{return receipt({stamp,signature:await signature(doc.targetBuild),counts});}catch{return null;}
@@ -98,13 +100,18 @@ export function createFlameReference(storage){
     async remember(build,current=()=>true,id){
       const token=++version;
       const panel=build?.ss14Inputs?.flamePanel;
-      if(!validFlamePanel(panel))return false;
+      if(panel!==undefined&&!validFlamePanel(panel))return false;
       try{
         const key=await signature(build);
         if(!key||token!==version||!current())return false;
         const old=read();
         const bound=id&&source?.id===id?source.receipt:id&&old?.workspace===id?receipt(old.login):null;
         const login=id&&bound?.signature===key?bound:null;
+        if(panel===undefined){
+          if(!login)return false;
+          const stored=loadSeasonWorkspaces(storage).documents.find(d=>d.id===id);
+          if(!stored||await signature(stored.targetBuild)!==key||token!==version||!current())return false;
+        }
         const value=JSON.stringify({signature:key,panel,...(login?{workspace:id,login}:{})});
         storage.setItem(KEY,value);
         return storage.getItem(KEY)===value;
@@ -115,7 +122,7 @@ export function createFlameReference(storage){
       try{
         const key=await signature(build);
         const saved=read();
-        return key&&saved?.signature===key?saved.panel:null;
+        return key&&saved?.signature===key?saved.panel??null:null;
       }catch{return null;}
     },
     forget(){

@@ -154,7 +154,8 @@ export async function lastLogin(file,current=()=>true,history,progress) {
               for(const [index,id] of Object.entries(last.pages[-6]??{})){
                 const hits=items.filter(x=>x.Id===id);
                 if(hits.length===1&&Number.isInteger(hits[0].Level)&&parseInt(id,10)===hits[0].BaseId)
-                  skills.push({index:Number(index),Id:id,Level:hits[0].Level,BaseId:hits[0].BaseId});
+                  skills.push({index:Number(index),Id:id,Level:hits[0].Level,BaseId:hits[0].BaseId,
+                    ...(hits[0].BaseId===8005?{Prefix:hits[0].Prefix}:{})});
               }
               const follower=matchedFollower(last);
               previousSkills={owner,level:prior.root.player.Level,time:last.time,skills,
@@ -228,7 +229,7 @@ export async function lastLogin(file,current=()=>true,history,progress) {
     Object.entries(previousSkills.page).every(([key,id])=>last.pages[-6][key]===id);
   const flameFollower=currentFollower?{...currentFollower,previous:false}:prior?{...previousSkills.follower,previous:true}:undefined;
   return {...parsed,complete:true,line:last.line,endLine:last.line+last.lines.length,time:last.time,pages:last.pages,
-    earlier,flameFollower,panelDps:last.panelDps};
+    earlier,flameFollower,...(!flameFollower&&Object.hasOwn(last,'trace')?{unmatchedSkillTrace:true}:{}),panelDps:last.panelDps};
 }
 
 export async function scanLogin(file,current,progress){

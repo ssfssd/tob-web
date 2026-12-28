@@ -52,7 +52,12 @@ export function clippedOriginPrism(snapshot,build){
 export function flameEstimates(build){
   const {flameEstimates:options,flameFollower}=build.ss14Inputs;
   const result={};
-  if(typeof options?.chant==='boolean'&&paired(flameFollower))result.chant=options.chant;
+  if(typeof options?.chant==='boolean'&&paired(flameFollower)){
+    result.chant=options.chant;
+    // Keep older documents and their local log signatures unchanged until
+    // the user explicitly chooses a different initial skill.
+    if([0,1,2].includes(options.initial))result.initial=options.initial;
+  }
   if(typeof options?.prism==='boolean'&&prismTail(build))result.prism=options.prism;
   return result;
 }
