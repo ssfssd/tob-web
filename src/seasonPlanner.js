@@ -1,4 +1,4 @@
-import {refreshImmolationComparison} from './seasonImmolationView.js';
+import {readFlameStats,refreshImmolationComparison} from './seasonImmolationView.js';
 import {selectedTalentItem} from './seasonTalentLayout.js';
 import { matchingTrainingDummy, trainingDummySelection, trainingDummyLevels, renderDummyRows } from "./seasonTrainingDummy.js";
 import { calculateSeasonBuild } from "./seasonBuild.js";
@@ -2572,6 +2572,20 @@ export function createSeasonPlanner(storage, sourceBuild, { sourceUnavailable = 
         return true;
       }
       api.run(() => {
+        if(action==='flame-panel-pin'||action==='flame-panel-clear'){
+          const model=state.report.immolation;
+          if(!model?.supported||state.pending.size||state.overlay)return;
+          let value=null;
+          if(action==='flame-panel-pin'){
+            const stats=readFlameStats(target.closest('.flame-benchmark'));
+            const changes=Object.fromEntries(Object.entries(stats).filter(([key])=>key==='damage'||key==='affliction'));
+            if(!Object.keys(changes).length)throw Error('정보창에서 확인한 대미지 보너스 또는 심화 1포인트당 효과를 먼저 입력하세요.');
+            value={...model.panel,...changes};
+          }
+          api.edit({kind:'flame-panel',value});
+          state.focusRole='flame-info';
+          return;
+        }
         if(action==='toggle-navigation'){state.navCollapsed=!state.navCollapsed;state.focusRole='nav-toggle';return;}
         if(action==='toggle-dummies'){
           if(state.dummyPreview)state.dummyPreview=null;

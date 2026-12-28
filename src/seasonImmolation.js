@@ -10,7 +10,7 @@ import {licoriceProfile,licoriceWindows,bottleBonuses,criticalRecharge} from './
 import {basicMagi,magusRates,flameIgnite,burningRate,ignitionClock} from './seasonFlameSecondary.js';
 import {validFlameFollower,followerClock} from './seasonFlameFollower.js';
 import {flameEstimates,CHANT_MORE} from './seasonFlameEstimates.js';
-import {observedFlame} from './seasonFlamePanel.js';
+import {observedFlame,validFlamePanel} from './seasonFlamePanel.js';
 
 const pct=n=>1+n/100;
 const sum=xs=>xs.reduce((acc,x)=>acc+x,0);
@@ -71,9 +71,10 @@ function hitPools(p,marks,links,buffs,level){
   const fromCold=average(coldRange),fromFire=average(fireRange);
   const perTenacity=kind=>sum(p.options(kind).map(([amount,limit])=>amount*Math.min(limit,tenacity)));
   const coldMore=pct(p.stat('focusCold')*focus)*pct(perTenacity('tenacityCold'))*p.mult('cold_damage');
-  const increase=p.sum('damage','spell_damage','elemental_damage','fire_damage','area_damage','hit_damage')
-    +p.stat('spell')+perTenacity('tenacityFire')+(focus?10*p.talent(30060400):0)+4*morale;
-  const genericIncrease=increase-p.sum('elemental_damage','fire_damage')-perTenacity('tenacityFire');
+  const damageParts={...p.breakdown('damage','spell_damage','area_damage','hit_damage'),
+    gear:p.stat('spell'),focus:focus?p.focusDamage:0,morale:4*morale};
+  const genericIncrease=sum(Object.values(damageParts));
+  const increase=genericIncrease+p.sum('elemental_damage','fire_damage')+perTenacity('tenacityFire');
   const coldIncrease=p.sum('cold_damage');
   const attributeBonus=sum([p.str,p.int].filter(a=>a.rate).map(a=>Number(a.rate)*Math.floor(a.contribution+1e-8)));
   const overlevel=seasonOverlevelDamageMultiplier(level);
@@ -97,7 +98,7 @@ function hitPools(p,marks,links,buffs,level){
   const rateMore=p.mult('cast_speed','attack_and_cast_speed')*pct(buffs.cast??0);
   const aura=pct(buffs.spell??0)*pct(buffs.damage??0)*pct(buffs.originFire??0);
   return {base,addedCold,addedFire,coldRange,fireRange,fromCold,fromFire,coldMore,increase,coldIncrease,attributeBonus,overlevel,
-    skillMore,genericIncrease,critBonus,critRating,critChance,critDamage,doubleChance,critical,criticalPart,rateBonus,rateMore,aura,blessing,genericMore};
+    skillMore,damageParts,genericIncrease,critBonus,critRating,critChance,critDamage,doubleChance,critical,criticalPart,rateBonus,rateMore,aura,blessing,genericMore};
 }
 
 function targetFactors(build,p,links,buffs){
@@ -107,25 +108,31 @@ function targetFactors(build,p,links,buffs){
   const armorReduction=defense ? .6*Math.min(.8,enemy.armor/(.9*enemy.armor+30000)) : null;
   const armor=defense?1-armorReduction+armorPen/100:null;
   const magma=p.options('magma')[0];
-  const effectBonus=p.sum('affliction_effect')+p.stat('affliction');
-  const gain=(links.perSecond??0)+8*p.talent(13060500)+6*p.slate(52040200)+18*p.slate(52050200);
+  const effectParts={...p.breakdown('affliction_effect'),gear:p.stat('affliction')};
+  const effectBonus=sum(Object.values(effectParts));
+  const gain=(links.perSecond??0)+p.afflictionGain;
   const loss=magma?Math.floor(Math.max(0,effectBonus)/10)*magma[3]:0;
   const manual=finite(enemy?.affliction);
   const affliction=manual?Math.min(100,Math.max(0,enemy.affliction)):magma?.[0];
   if(!manual&&magma&&(gain+loss<0||affliction<100))p.missing('심화가 초기값에서 변하는 구간의 실측 중첩');
-  const effect=pct(effectBonus)*pct(links.cataclysm??0);
+  // The penalty reads additive effect only. Additional effect multiplies
+  // benefit per point, without increasing Magmaskull's loss per second.
+  const effectMore=p.afflictionMore*pct(links.cataclysm??0);
+  const effect=pct(effectBonus)*effectMore;
   const fraction=finite(affliction)?affliction/100*effect:null;
   // Affix 16021013 checks the affliction status, then scales by effect.
   // Only True Flame (863429) reads the number of affliction points.
   const taken=magma&&finite(fraction)?(affliction>0?Math.min(magma[2],magma[1]*effect):0):null;
-  const conversion=p.talent(13001400)&&finite(fraction)?65*fraction:null;
-  const resShift=affliction===100?8*p.slate(52050200):0;
+  const trueFlame=p.talent(13001400)||p.slate(13001400);
+  const conversion=trueFlame&&finite(fraction)?65*fraction:null;
+  const resShift=affliction===100?8*(p.talent(52050200)+p.slate(52050200)):0;
   const resPen=p.sum('fire_penetration','elemental_resistance_penetration','spell_elemental_penetration','spell_elemental_resistance_penetration');
   const life=8*p.talent(62070200);
   const frail=p.talent(31070400)||p.slate(31070400)||buffs.prismExtra?15:0;
   if(!defense)p.missing('적 아머 또는 화염 저항');
-  if(!finite(affliction)&&p.talent(13001400))p.missing('대상의 심화 수치');
+  if(!finite(affliction)&&trueFlame)p.missing('대상의 심화 수치');
   return {defense,armor,armorReduction,armorPen,affliction,manual,gain,loss,effect,taken,conversion,resShift,resPen,life,frail,
+    effectParts,effectBonus,effectMore,
     magma:magma?.slice(1,3),fire:enemy?.fire,enemyArmor:enemy?.armor,extra:magma&&affliction===100?p.options('cataclysm')[0]?.[1]:undefined};
 }
 
@@ -217,11 +224,12 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   const seconds=sum(windows.map(w=>w.seconds));
   const clock=ignite&&model.ignite?ignitionClock(model.ignite):null;
   const useFollower=model.follower&&!excludeFollower;
-  const follower=useFollower?followerClock(model.follower,seconds,events):null;
+  const follower=useFollower?followerClock(model.follower,seconds,events,model.estimates?.chant):null;
   if(useFollower&&!follower)return null;
   const perMagus=model.magi.map(()=>0);
   const automatic=hits===undefined;
   hits??=scheduledHits(model,windows);
+  const stacks={spread:0,beam:0};
   let end=0,count=0,pre=0,damage=0,dot=0,burning=0,boosted=0;
   for(const w of windows){
     end+=w.seconds;
@@ -233,7 +241,7 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
       if(clock)area+=clock.advance(at);
       const prior=clock?clock.strike():0;
       boosted+=prior;
-      const effect=follower?.(at);
+      const effect=follower?.(at,stacks);
       const spell=effect?.spell??1;
       // Frail is inflicted by spell damage. The opening hit has not applied it yet.
       damage+=h.hit*pct(prior*(model.target.conversion??0))*spell*(effect?.beam??1)*pct(count?model.target.frail:0);
@@ -254,6 +262,7 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   const dps=finite(directDps)?directDps+magusDps+(igniteDps??0):null;
   const portion=test=>sum(windows.filter(test).map(w=>w.seconds))/seconds;
   return {seconds,rate:count/seconds,dps,directDps,igniteDps,perMagus,magusDps,preDps:pre/seconds,
+    ...(follower?{spreadStacks:stacks.spread/count,beamStacks:stacks.beam/count}:{}),
     hit:finite(directDps)?damage/count:null,ignited:clock?burning/seconds:null,ignitedHits:clock?boosted/count:null,
     uptime:portion(w=>w.active.length),
     both:portion(w=>w.active.length===2),aroma:portion(w=>w.aroma),activeAroma:portion(w=>w.aroma&&w.active.length),
@@ -327,11 +336,20 @@ export function calculateImmolation(build,report){
   }
   model.magi=basicMagi(build,p,model);
   model.ignite=flameIgnite(p,model);
-  const off={...phaseHit(model),...weighted(model,bare(60))};
   chargeFromHits(model);
   const prepare=profile?.prepare&&profile.transfer&&buffs.soleScorch&&buffs.curse&&buffs.duration
     &&profile.bottles.some(b=>b.index===1)?{cycle:profile.prepare,duration:buffs.duration,prepared:true}:null;
   const windows=profile&&timedWindows(model,60,prepare);
+  if(validFlamePanel(input.flamePanel)){
+    const adjusted=observedFlame({...model,timed:!!windows},input.flamePanel);
+    if(adjusted){
+      model.panel={...input.flamePanel};
+      model.pools=adjusted.pools;
+      model.target=adjusted.target;
+      model.ignite=adjusted.ignite;
+    }else p.missing('현재 빌드와 일치하지 않는 정보창 항목');
+  }
+  const off={...phaseHit(model),...weighted(model,bare(60))};
   const timed=weighted(model,windows);
   const plain=model.follower?withoutChant(model):null;
   const plainWindows=plain&&plain!==model&&timed?timedWindows(plain,60,prepare):windows;

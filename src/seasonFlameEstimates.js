@@ -5,9 +5,7 @@ import {validFlameFollower} from './seasonFlameFollower.js';
 
 const list=o=>Object.values(o??{});
 const paired=f=>validFlameFollower(f)&&f.beam&&f.circle;
-// Spell Aggression (3421) with the follower's Chant of Conquest (600000012).
-// This is an optional identity assumption, NOT an inherent effect of either skill.
-export const CHANT_MORE=7*(1+50/100);
+export {CHANT_MORE} from './seasonFlameFollower.js';
 
 // The login logger can stop after the 30th printed node. Recheck the current
 // placement on every calculation. Do not spend points or alter the source board.

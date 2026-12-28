@@ -28,8 +28,15 @@ export function immolationSources(build,report){
   const rows=report.componentProjection.rows.filter(r=>['hero','talents','divinity','pact'].includes(r.group)
     &&r.receipt?.season==='SS14'&&r.receipt.sourcePageSha256&&inputs.componentReceipts?.[r.receipt.sourceUrl]===r.receipt.sourcePageSha256&&
     !r.blockers?.some(b=>/원문.*(?:변경|미확보)|다시 선택|다시 배치|다시 이전/u.test(b.reason)));
-  const effects=rows.flatMap(r=>r.effects).filter(e=>Number.isFinite(e.value)&&!e.target&&!e.per&&
-    !e.condition&&!e.conditionRequirements&&!e.conditionGroup);
+  const usable=e=>Number.isFinite(e.value)&&!e.target&&!e.per&&
+    !e.condition&&!e.conditionRequirements&&!e.conditionGroup;
+  const effects=rows.flatMap(r=>r.effects).filter(usable);
+  const breakdown=(...stats)=>{
+    const parts={hero:0,talents:0,divinity:0,pact:0};
+    for(const r of rows)for(const e of r.effects)
+      if(usable(e)&&stats.includes(e.stat)&&e.operation==='add_percent')parts[r.group]+=e.value;
+    return parts;
+  };
   const ingredients=report.componentProjection.rows.filter(r=>r.path?.startsWith('skills.elixirs.')
     &&r.ingredientTraitState&&r.ingredientText&&r.receipt?.season==='SS14'
     &&r.receipt.sourceUrl==='https://tlidb.com/en/Licorice_Note'&&r.receipt.sourcePageSha256
@@ -60,7 +67,7 @@ export function immolationSources(build,report){
   const stacks=validEternityStacks(build)?inputs.eternityStacks??{}:{};
   const eternal=Object.fromEntries(Object.keys(limits).map(key=>[key,stacks[key]??0]));
   const stat=kind=>total(options(kind).map(args=>args[0]));
-  const chosen=(group,id)=>{
+  const chosen=(group,id,omitProjected)=>{
     const category=group==='Talent'?'talents':'divinity';
     const selected=rows.filter(r=>r.group===category&&
       ['data-id:','data-talent-id:'].some(prefix=>r.receipt.sourceRecordKey?.startsWith(prefix+id+':'))
@@ -72,9 +79,23 @@ export function immolationSources(build,report){
     if(!text)return 0;
     const count=total(selected.map(x=>x.selectionCount));
     const max=text.match(/Max Active Divinity: (\d+)/u);
-    return group==='Divinity_Slate'&&max?Math.min(count,+max[1]):count;
+    const active=group==='Divinity_Slate'&&max?Math.min(count,+max[1]):count;
+    if(!omitProjected)return active;
+    // The specialised path only supplies the part not already projected.
+    const [stat,op]=omitProjected;
+    const projected=total(selected.filter(r=>r.effects.some(e=>usable(e)&&e.stat===stat&&e.operation===op))
+      .map(r=>r.selectionCount));
+    return Math.max(0,active-projected);
   };
   const talent=id=>chosen('Talent',id),slate=id=>chosen('Divinity_Slate',id);
+  const remainder=(id,stat,op)=>chosen('Talent',id,[stat,op])+chosen('Divinity_Slate',id,[stat,op]);
+  const focusDamage=10*total([30060400,32060200,34060400].map(id=>remainder(id,'damage','add_percent')));
+  const elixirDamage=12*remainder(62050400,'damage','add_percent');
+  const afflictionGain=add('affliction_per_second')+total([
+    [13060500,8],[50050100,6],[50060100,12],[52040200,6],[52050200,18],[50001300,30],[92100009,48]
+  ].map(([id,value])=>value*remainder(id,'affliction_per_second','add')));
+  const afflictionMore=mult('affliction_effect')*1.3**remainder(50001300,'affliction_effect','more')
+    *1.08**remainder(92100009,'affliction_effect','more');
   const skillLevel=(card,index)=>seasonEffectLevelBonus(effects,card,false,index)
     +(card.tags.includes('Spell')?stat('spellLevel'):0)+(index<5?stat('activeLevel'):0);
   const slots=[...build.skills.active,...build.skills.passive];
@@ -119,5 +140,6 @@ export function immolationSources(build,report){
   const magusMore=more(values('additional_spirit_magus_skill_damage','more_percent'));
   if(int.value===null||str.value===null)missing('입력하지 않은 기본 힘·지혜의 주 속성 보너스');
   return {rows,gear,slots,int,str,dex,magusMore,ingredients,limits,eternal,audit,options,stat,sum,add,mult,talent,slate,skill,support,granted,skillLevel,
+    breakdown,focusDamage,elixirDamage,afflictionGain,afflictionMore,
     missing,gaps,effectCount:effects.length};
 }

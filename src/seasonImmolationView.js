@@ -12,8 +12,10 @@ const line=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 export function immolationHeadline(model){
   if(!model)return;
   if(!model.supported)return {label:'화염의 정수 · 적중 추정',value:'입력 확인'};
-  if(Number.isFinite(model.dps))
-    return {label:model.timed?'화염의 정수 · 60초 평균 추정 DPS':'화염의 정수 · 영약 제외 추정 DPS',value:damage(model.dps)};
+  if(Number.isFinite(model.dps)){
+    const period=model.timed?'60초 평균':'영약 제외';
+    return {label:'화염의 정수 · '+period+(model.panel?' · 정보창 반영':'')+' 추정 DPS',value:damage(model.dps)};
+  }
   if(Number.isFinite(model.preDps))return {label:'화염의 정수 · 방어 전 추정 DPS',value:damage(model.preDps)};
   return {label:'화염의 정수 · 확인된 중첩의 기본 대미지',value:damage(model.pools.base)};
 }
@@ -47,11 +49,35 @@ function automaticStats(m){
   </details>`;
 }
 
+function bonusSources(m){
+  const {pools:x,target:t,panel}=m;
+  const active=m.timed?m.profile.extraDamage:0;
+  const parts=x.damageParts;
+  const raw=Object.values(parts).reduce((n,v)=>n+v,0)+active;
+  const labels={hero:'히어로·추억',talents:'재능',divinity:'신격 석판',pact:'계약',gear:'장비',focus:'집요 축복 유지',morale:'사기',active:'영약 유지'};
+  const rows=o=>Object.entries(o).filter(([,value])=>value).map(([k,v])=>line(labels[k],pct(v))).join('');
+  const affliction=t.conversion!=null||t.magma;
+  return `<details data-role="flame-bonuses"><summary>대미지 보너스 ${pct(x.genericIncrease+active)}${affliction?' · 심화 1포인트당 '+fmt(t.effect,4)+'%':''}${panel?' · 정보창 반영':''}</summary>
+    <dl>${rows({...parts,active})}
+      ${line('대미지 보너스 합계',pct(raw))}
+      ${panel?.damage!==undefined?line('정보창 대미지 보너스 적용',pct(panel.damage)):''}
+    </dl>
+    <p>화염과 원소 보너스는 따로 적용합니다. 영약 보너스는 두 병이 겹쳐도 한 번만 더합니다.</p>
+    ${affliction?`<dl>${rows(t.effectParts)}
+      ${line('심화 효과 증가 합계',pct(t.effectBonus))}
+      ${line('심화 별도 배율','×'+fmt(t.effectMore,5))}
+      ${line('심화 1포인트당 자동 계산',fmt((1+t.effectBonus/100)*t.effectMore,4)+'%')}
+      ${panel?.affliction!==undefined?line('정보창 심화 효과 적용',fmt(panel.affliction,4)+'%'):''}
+      ${line('적중 유지 시 초당 심화',fmt(t.gain)+' − '+fmt(-t.loss)+' = '+fmt(t.gain+t.loss))}
+    </dl><p>용암 투구의 초당 감소량에는 심화 효과 증가분만 사용합니다. 별도 배율은 1포인트당 효과에 적용합니다.</p>`:''}
+  </details>`;
+}
+
 function benchmark(model){
   if(!Number.isFinite(model.dps))return '';
   const labels={damage:'대미지 보너스',origin:'마령의 근원 효과',crit:'주술 크리티컬 확률',castMore:'시전 속도 추가 보너스',affliction:'심화 1포인트당 효과'};
   const stats=Object.entries(flamePanelStats(model)).map(([key,n])=>
-    `<label>${labels[key]} (%)<input type="text" inputmode="decimal" maxlength="12" data-flame-stat="${key}" placeholder="자동 ${fmt(n,3)}"></label>`).join('');
+    `<label>${labels[key]} (%)<input type="text" inputmode="decimal" maxlength="12" data-flame-stat="${key}" placeholder="${model.panel?.[key]!==undefined?'적용 중':'자동'} ${fmt(n,4)}"></label>`).join('');
   const timing=(label,key)=>`<label>${label}<input type="text" data-flame-events="${key}" maxlength="100000" placeholder="0.1, 1.3, 2.6"></label>`;
   return `<details class="flame-benchmark" data-role="flame-comparison"><summary>허수아비 실측값과 비교</summary>
     <label>비교 조건<select data-flame-scenario>
@@ -66,8 +92,10 @@ function benchmark(model){
     <label>게임 표시 기준<select data-flame-kind><option value="dps">평균 DPS</option><option value="total">총 대미지</option></select></label>
     <label>게임 수치<input type="text" maxlength="36" inputmode="decimal" placeholder="숫자 또는 억·조" data-flame-measured></label>
     <details data-role="flame-panel-stats"><summary>정보창 수치로 다시 계산 (선택)</summary>
-      <p>화염의 정수 정보창에서 ${model.timed?'영약과 축복이 유지될 때':'축복이 유지될 때'}의 수치를 입력하세요. 입력한 항목만 바꾸며 비우면 자동값으로 돌아갑니다. 비교에만 사용하고 저장하지 않습니다.</p>
+      <p>화염의 정수 정보창에서 ${model.timed?'영약과 축복이 유지될 때':'축복이 유지될 때'}의 수치를 입력하세요. 비우면 현재 빌드 값으로 돌아갑니다. 입력만 하면 비교에만 사용하고 저장하지 않습니다.</p>
       ${stats}
+      <button type="button" data-ss14-action="flame-panel-pin">이 빌드에 ${model.target.magma||model.target.conversion!=null?'대미지·심화':'대미지'} 적용</button>
+      <p>대미지 보너스와 심화 효과만 개인 빌드와 JSON에 남습니다. 공유 코드에는 포함되지 않으며, 장비·재능 등 구성이 바뀌면 해제됩니다. 실측 DPS는 비교에만 씁니다.</p>
     </details>
     <details data-role="flame-timing"><summary>영상의 발동 시각 반영 (선택)</summary>
       <p>시각을 초 단위로 쉼표로 구분하세요. 측정 전에 사용한 약병과 작열은 −30초까지 음수로 입력할 수 있습니다. 빈 항목은 자동 추정합니다.</p>
@@ -101,6 +129,17 @@ function readTiming(panel,model,scenario,seconds){
   return events;
 }
 
+export function readFlameStats(panel){
+  const stats={};
+  for(const field of panel.querySelectorAll?.('[data-flame-stat]')??[]){
+    const key=field.dataset.flameStat;
+    if(!key||!field.value.trim())continue;
+    const raw=field.value.trim().replace(/%$/u,'').trim();
+    stats[key]=/^\d+(?:\.\d+)?$/u.test(raw)?Number(raw):NaN;
+  }
+  return stats;
+}
+
 export function refreshImmolationComparison(input,model){
   const panel=input.closest?.('.flame-benchmark');
   if(!panel)return;
@@ -116,18 +155,12 @@ export function refreshImmolationComparison(input,model){
     panel.querySelector('output').textContent='측정 종료 전의 발동 시각을 오름차순으로 입력하세요. 약병과 작열만 측정 전 30초까지 허용합니다.';
     return;
   }
-  const stats={};
-  for(const field of panel.querySelectorAll?.('[data-flame-stat]')??[]){
-    const key=field.dataset.flameStat;
-    if(!key||!field.value.trim())continue;
-    const raw=field.value.trim().replace(/%$/u,'').trim();
-    stats[key]=/^\d+(?:\.\d+)?$/u.test(raw)?Number(raw):NaN;
-  }
+  const stats=readFlameStats(panel);
   const hasStats=Object.keys(stats).length>0;
   const automatic=hasStats?forecastImmolation(model,seconds,scenario,events):null;
   if(hasStats)events.panel=stats;
   const result=compareImmolationMeasurement(model,measured,seconds,scenario,events);
-  const prefix=automatic?`자동 ${damage(automatic.dps)} DPS · 정보창 적용 `:'';
+  const prefix=automatic?`${model.panel?'현재 빌드':'자동'} ${damage(automatic.dps)} DPS · 정보창 적용 `:'';
   const estimate=hasStats&&!raw?forecastImmolation(model,seconds,scenario,events):null;
   panel.querySelector('output').textContent=result
     ?prefix+`${fmt(seconds)}초 추정 ${damage(result.estimate)} · 실측 ${damage(result.measured)} DPS · 실측 대비 ${result.difference>0?'+':''}${damage(result.difference)} (${pct(result.percent)})`
@@ -213,11 +246,19 @@ export function renderImmolation(s,esc){
     ${evidence?`<p data-role="flame-panel">로그의 장비 교체 전 표시 ${damage(evidence)} DPS<br>장비 미리보기 값이라 허수아비 오차율에서 제외했습니다.</p>`:''}
     ${Object.values(m.estimates??{}).some(Boolean)?'<p class="flame-warning">로그 미기록 효과 추정 중 · 자동 계산에서 개별 해제할 수 있습니다.</p>':''}
     ${automaticStats(m)}
+    ${m.panel?`<p data-role="flame-panel-pinned">정보창 반영 중 · ${[m.panel.damage!==undefined?'대미지 '+pct(m.panel.damage):'',m.panel.affliction!==undefined?'심화 '+fmt(m.panel.affliction,4)+'%':''].filter(Boolean).join(' · ')}
+      <button type="button" data-ss14-action="flame-panel-clear">자동 계산으로 복원</button></p>`:''}
+    ${bonusSources(m)}
     ${benchmark(m)}
     ${m.follower?`<details data-role="flame-follower"><summary>추종자 효과 · ${m.follower.previous?'이전 접속 기준':'현재 접속 기준'} 추정</summary>
       ${m.follower.beam?'<p>타르타로스: 천둥 광선3이 시전마다 한 번 적중한다고 가정합니다. 최근 4초간 최대 2회까지 대상이 받는 주술 대미지에 회당 ×1.05를 적용합니다.</p>':''}
-      ${m.follower.circle?'<p>오리진 타르타로스: 시크릿 서클3은 첫 1초 뒤부터 '+fmt(CIRCLE_PERIOD,3)+'초마다 비밀의 기원 확산 1회를 부여한다고 가정합니다. 중첩당 주술 대미지 별도 +14%, 최대 4회이며 각각 8초간 유지됩니다.</p>':''}
-      <p>추종자 자체 공격과 매직 버스트의 추가 중첩은 자동 추정에서 제외합니다. 허수아비 비교에서 실제 적중·획득 시각을 입력하거나 효과를 제외할 수 있습니다. 순간값은 추종자 효과를 제외한 수치입니다.</p>
+      ${m.follower.circle?'<p>오리진 타르타로스: 시크릿 서클3은 쿨타임 '+fmt(CIRCLE_PERIOD,3)+'초가 지나면 우선 시전한다고 가정합니다. 비밀의 기원 확산은 중첩당 주술 대미지 별도 +14%, 최대 4회이며 각각 8초간 유지됩니다.</p>':''}
+      ${m.follower.beam&&m.follower.circle?'<p>두 스킬 모두 20레벨이며 서클 범위 안에 계속 머문다고 가정합니다. 매직 버스트가 2초 동안 충전되면 다음 천둥 광선이 3중첩을 소모합니다. 확산 획득 확률은 50% × 3으로 보고, 한 번 소모할 때 1중첩을 더합니다.</p>':''}
+      <dl data-role="flame-follower-stacks">
+        ${m.follower.beam?line('적중 시 평균 천둥 광선',fmt((timed??off).beamStacks)+' / 2'):''}
+        ${m.follower.circle?line('적중 시 평균 비밀의 기원 확산',fmt((timed??off).spreadStacks)+' / 4'):''}
+      </dl>
+      <p>추종자 자체 공격 대미지는 제외합니다. 허수아비 비교에 실제 적중·획득 시각을 입력하면 해당 효과의 자동 추정을 대체합니다. 순간값은 추종자 효과를 제외한 수치입니다.</p>
     </details>`:''}
     ${k.canSustain?damageSources(m):''}
     <details data-role="flame-blessings"><summary>축복과 발동 · ${k.applied.Focus} + ${k.applied.Tenacity}중첩</summary>

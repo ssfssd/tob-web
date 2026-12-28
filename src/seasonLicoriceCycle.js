@@ -94,7 +94,7 @@ export function licoriceProfile(build,p){
   if(!bottles.every(z=>z.period>0&&z.automatic))p.missing('영약의 수동 사용 시점 또는 추가 충전 수단');
   if(build.ss14Inputs.logReview&&bottles.some(b=>!b.ingredients.length))p.missing('장착 여부를 확인하지 못한 약재');
   return {bottles,base:p.sum('elixir_skill_effect','elixir_effect'),tailored:!!p.talent(62001400),
-    extraDamage:12*p.talent(62050400),moreDamage:bonus,
+    extraDamage:p.elixirDamage,moreDamage:bonus,
     recent:recent&&{per:+recent[1],limit:+recent[2]},prepare,
     transfer:transfer&&{fraction:+transfer[1]/100,limit:+transfer[2]},
     aroma:proc&&{effect:+proc[1],casts:+proc[2],duration:+proc[3]},durationBonus:shorter};

@@ -16,6 +16,7 @@ import { validLogGear, editLogGearRoll } from "./seasonLogGear.js";
 import {eternityLimits,validEternityStacks} from './seasonNativeSpellOptions.js';
 import {validActivation} from './seasonActivationMedium.js';
 import {validFlameFollower} from './seasonFlameFollower.js';
+import {validFlamePanel} from './seasonFlamePanel.js';
 import {flameEstimates,validFlameEstimates} from './seasonFlameEstimates.js';
 import { corrosionCard,isImplicitRoll,setSeasonCorrosion,setSeasonCorrosionBase } from './seasonCorrosion.js';
 import { applyLogSlates } from "./seasonLogSlates.js";
@@ -362,6 +363,8 @@ function validDocument(document) {
   }
   if(!validEternityStacks(target))return false;
   if(target.ss14Inputs.flameFollower!==undefined&&!validFlameFollower(target.ss14Inputs.flameFollower))return false;
+  if(target.ss14Inputs.flamePanel!==undefined&&
+      (target.skills?.active?.[0]?.skillId!==GRANTED_FLAME||!validFlamePanel(target.ss14Inputs.flamePanel)))return false;
   if(!validFlameEstimates(target))return false;
   return sameJson(target,targetFor(document.sourceBuild, document.id, target.name, target.skillLevels, target.ss14Inputs));
 }
@@ -625,6 +628,7 @@ export function editSeasonWorkspace(document, edit) {
         const bottle = currentBottle >= 0 ? currentBottle : freeBottle;
         if (elixir && bottle === undefined) throw new Error("영약은 두 개까지 장착할 수 있습니다. 기존 영약을 먼저 해제하세요.");
         editNativeExtension(target, { kind: module ? "module-selection" : "elixir-selection", slotIndex: module ? index : bottle, rowIndex: index, value: (module ?? elixir).id });
+        delete target.ss14Inputs.flamePanel;
         next.targetBuild = targetFor(next.sourceBuild, next.id, target.name, target.skillLevels, target.ss14Inputs);
         return next;
       }
@@ -849,6 +853,11 @@ export function editSeasonWorkspace(document, edit) {
         ...(retained ? { gameDataReceipt: retained } : {}) };
     }
     target.ss14Inputs.offenseRuleReceipts = seasonOffenseRulePins();
+  } else if (edit.kind === 'flame-panel') {
+    if(!mainGrant||edit.value!==null&&!validFlamePanel(edit.value))
+      throw Error('정보창의 대미지 보너스 또는 심화 1포인트당 효과를 확인하세요.');
+    if(edit.value===null)delete target.ss14Inputs.flamePanel;
+    else target.ss14Inputs.flamePanel={...edit.value};
   } else if (edit.kind === 'flame-estimate') {
     if(![0,1].includes(edit.value)||!Object.hasOwn(flameEstimates(target),edit.key))
       throw Error('현재 장착 기록에 있는 추정 항목을 선택하세요.');
@@ -968,6 +977,9 @@ export function editSeasonWorkspace(document, edit) {
     target.ss14Inputs.configurations.hero=captureSeasonConfiguration(target,'hero');
   }
   next.targetBuild = targetFor(next.sourceBuild, next.id, target.name, target.skillLevels, target.ss14Inputs);
+  // These observations belong to one loadout. A combat edit must not mask
+  // the effect of changing an item, talent, skill or blessing.
+  if(!['flame-panel','flame-estimate','dummy-level'].includes(edit.kind))delete next.targetBuild.ss14Inputs.flamePanel;
   if((edit.kind==='gear-selection'||edit.kind==='gear-log-options')&&edit.slotIndex===6
     ||!validEternityStacks(next.targetBuild))delete next.targetBuild.ss14Inputs.eternityStacks;
   if(next.targetBuild.ss14Inputs.flameEstimates){
@@ -1016,6 +1028,7 @@ export function prepareSeasonConfigurationTransfer(document, currentBuild, group
   // Require explicit confirmation instead of carrying a combat snapshot over.
   delete inputs.blessings;
   delete inputs.eternityStacks;
+  delete inputs.flamePanel;
   if(groups.includes('talents')||groups.includes('skills'))delete inputs.flameEstimates;
   delete inputs.blessingRuleReceipts;
   if (inputs.componentConditions) for (const key of Object.keys(inputs.componentConditions)) {
@@ -1159,6 +1172,7 @@ export function shareableSeasonBuild(document) {
   if (!validDocument(document)) throw new Error("SS14 빌드를 확인하세요.");
   const target = document.targetBuild;
   const inputs = structuredClone(target.ss14Inputs);
+  delete inputs.flamePanel;
   inputs.configurations = Object.fromEntries(SEASON_CONFIGURATION_GROUPS.map(({ id }) =>
     [id, captureSeasonConfiguration(target, id)]));
   const gear = inputs.configurations.gear.fields.gear;

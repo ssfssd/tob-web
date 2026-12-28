@@ -1,6 +1,13 @@
-// A panel is an optional combat observation, never a saved build or a
-// multiplier fitted to a measured DPS. Replace the matching attribute once.
+// Explicitly pinned observations are restricted to two skill attributes.
+// Measurements, event times and other temporary comparison fields stay local
+// to the comparison form. No total DPS is ever a source of a multiplier.
 const pct=v=>1+v/100;
+export function validFlamePanel(value){
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length>0&&
+    Object.entries(value).every(([key,n])=>Number.isFinite(n)&&(
+      key==='damage'&&n>=0&&n<=10000||key==='affliction'&&n>0&&n<=100));
+}
+
 export function flamePanelStats(m){
   const x=m.pools;
   return {
@@ -20,7 +27,11 @@ export function observedFlame(m,panel){
   const x={...m.pools},b=m.buffs,t={...m.target};
   const ignite=m.ignite?{...m.ignite}:null;
   const magi=m.magi.map(z=>({...z}));
-  if(panel.damage!==undefined)x.increase+=panel.damage-stats.damage;
+  if(panel.damage!==undefined){
+    const delta=panel.damage-stats.damage;
+    x.increase+=delta;
+    x.genericIncrease+=delta;
+  }
   if(panel.origin!==undefined){
     // The displayed common origin already includes the additional-effect
     // multiplier. Each linked Magus retains its own support bonuses.

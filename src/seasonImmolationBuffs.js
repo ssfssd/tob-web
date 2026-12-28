@@ -22,7 +22,7 @@ export function linkedImmolation(p){
     return values(p,{text},pattern,'장비 부여 보조의 해당 레벨 효과');
   }
   const overload=embedded('overload',/([\d.]+) % additional damage for the supported skill for each stack of Focus Blessing\s*, stacking up to (\d+) time/u);
-  const cataclysm=embedded('cataclysm',/Affliction grants an additional ([\d.]+) % effect to the supported skill/u);
+  const cataclysm=embedded('cataclysm',/Affliction grants an additional \+?([\d.]+) % effect to the supported skill/u);
   return {cooldown:cooldown?.[0],fire:fire?.[0],fireLevel:fire&&p.support(0,'Fire_Explosion').level,
     perSecond:fire?.[1],added,weakness:weakness?.[0],
     infiltration:weakness?.[1],critical:critical?.[0],overload,cataclysm:cataclysm?.[0],links};

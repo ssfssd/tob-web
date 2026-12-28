@@ -92,7 +92,7 @@ export function flameIgnite(p,{pools:x,target:t,marks,links,buffs}){
   const types=['damage','fire_damage','elemental_damage','damage_over_time','ailment_damage'];
   const dots=[13010500,13050500].reduce((n,id)=>n+9*(p.talent(id)+p.slate(id)),0);
   const tenacity=p.options('tenacityFire').reduce((n,[v,cap])=>n+v*Math.min(cap,marks.applied.Tenacity),0);
-  const inc=p.sum(...types)+dots+tenacity+4*(p.eternal.morale??0)+(marks.applied.Focus?10*p.talent(30060400):0);
+  const inc=p.sum(...types)+dots+tenacity+4*(p.eternal.morale??0)+(marks.applied.Focus?p.focusDamage:0);
   const mult=p.mult(...types)*x.overlevel*pct(x.attributeBonus)*pct(links.fire??0)*pct(links.weakness??0)
     *pct(buffs.damage??0)*pct(buffs.originFire??0)*x.genericMore;
   const resistance=t.fire-t.resShift-p.sum('fire_penetration','elemental_resistance_penetration');
