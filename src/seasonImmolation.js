@@ -252,7 +252,7 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   hits??=scheduledHits(model,windows);
   const phases=initialWindows(windows,follower?.holes,initial);
   const active=initial?activeAffliction(model):model;
-  const stacks={spread:0,beam:0};
+  const stacks={spread:0,beam:0,capped:0};
   let end=0,count=0,pre=0,damage=0,dot=0,burning=0,boosted=0;
   for(const w of phases){
     end+=w.seconds;
@@ -289,6 +289,8 @@ function weighted(model,windows,{ignite=true,hits,events,excludeFollower=false}=
   const coverage=key=>clamp(sum(phases.filter(w=>w[key]).map(w=>w.seconds))/seconds);
   return {seconds,rate:count/seconds,dps,directDps,igniteDps,perMagus,magusDps,preDps:pre/seconds,
     ...(follower?{spreadStacks:stacks.spread/count,beamStacks:stacks.beam/count}:{}),
+    ...(follower?.spreadCapAt!==undefined?{spreadCapAt:follower.spreadCapAt,spreadCapHits:stacks.capped/count}:{}),
+    ...(follower?.bursts?{burstCount:follower.bursts.length}:{}),
     ...(initial?{blackHoleUptime:coverage('blackHole'),paralysisUptime:coverage('paralyzed'),blackHoleCasts:follower.holes.length}:{}),
     hit:finite(directDps)?damage/count:null,ignited:clock?burning/seconds:null,ignitedHits:clock?boosted/count:null,
     uptime:portion(w=>w.active.length),
@@ -335,6 +337,8 @@ export function compareImmolationMeasurement(model,measured,seconds=60,scenario=
   const forecast=forecastImmolation(model,seconds,scenario,events);
   if(!finite(forecast?.dps))return null;
   return {measured,seconds,estimate:forecast.dps,difference:forecast.dps-measured,rate:forecast.rate,hit:forecast.hit,
+    ...(forecast.spreadCapAt!==undefined?{spreadCapAt:forecast.spreadCapAt,spreadStacks:forecast.spreadStacks,
+      spreadCapHits:forecast.spreadCapHits,burstCount:forecast.burstCount}:{}),
     percent:(forecast.dps-measured)*100/measured};
 }
 

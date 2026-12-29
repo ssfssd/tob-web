@@ -1,13 +1,14 @@
 import {compareImmolationMeasurement,forecastImmolation} from './seasonImmolation.js';
-import {flamePanelStats} from './seasonFlamePanel.js';
+import {flamePanelStats,flameDamageSources} from './seasonFlamePanel.js';
 import {supportsFlameReference} from './seasonFlameReference.js';
-import {CIRCLE_PERIOD,BLACK_HOLE,initialSkill} from './seasonFlameFollower.js';
+import {CIRCLE_PERIOD,BLACK_HOLE,BURST,initialSkill} from './seasonFlameFollower.js';
 import {CHANT_MORE} from './seasonFlameEstimates.js';
 
 const fmt=(n,places=2)=>Number.isFinite(n)?n.toLocaleString('ko-KR',{maximumFractionDigits:places}):'미확인';
 const percent=x=>fmt(100*x)+'%';
 const damage=n=>fmt(n,0);
 const pct=n=>fmt(n)+'%';
+const points=n=>(n>0?'+':'')+fmt(n)+'%p';
 const line=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
 
 export function immolationHeadline(model){
@@ -57,16 +58,17 @@ function automaticStats(m){
 
 function bonusSources(m){
   const {pools:x,target:t,panel}=m;
-  const active=m.timed?m.profile.extraDamage:0;
+  const {active,focus,automatic,applied,delta}=flameDamageSources(m);
   const parts=x.damageParts;
-  const raw=Object.values(parts).reduce((n,v)=>n+v,0)+active;
   const labels={hero:'히어로·추억',talents:'재능',divinity:'신격 석판',pact:'계약',gear:'장비',focus:'집요 축복 유지',morale:'사기',active:'영약 유지'};
   const rows=o=>Object.entries(o).filter(([,value])=>value).map(([k,v])=>line(labels[k],pct(v))).join('');
   const affliction=t.conversion!=null||t.magma;
   return `<details data-role="flame-bonuses"><summary>대미지 보너스 ${pct(x.genericIncrease+active)}${affliction?' · 심화 1포인트당 '+fmt(t.activeEffect??t.effect,4)+'%':''}${panel?' · 정보창 반영':''}</summary>
     <dl>${rows({...parts,active})}
-      ${line('대미지 보너스 합계',pct(raw))}
-      ${panel?.damage!==undefined?line('정보창 대미지 보너스 적용',pct(panel.damage)):''}
+      ${line('대미지 보너스 합계 · 자동',pct(automatic))}
+      ${panel?.damage!==undefined?line('정보창과의 차이 · 출처 미확인',points(delta))
+        +line('정보창 대미지 보너스 적용',pct(applied)):''}
+      ${focus?line('집요한 축복이 없을 때',pct(applied-focus)):''}
     </dl>
     <p>화염과 원소 보너스는 따로 적용합니다. 영약 보너스는 두 병이 겹쳐도 한 번만 더합니다.</p>
     ${affliction?`<dl>${rows(t.effectParts)}
@@ -84,6 +86,15 @@ function bonusSources(m){
     </dl>`:''}
     ${t.magma?'<p>용암 투구의 초당 감소량에는 심화 효과 증가분만 사용합니다. 별도 배율은 1포인트당 효과에 적용합니다.</p>':''}
   </details>`;
+}
+
+function damageState(model){
+  const {focus}=flameDamageSources(model);
+  if(!focus)return '';
+  return `<label>대미지 보너스 확인 시점<select data-flame-stat="damageState">
+    <option value="0">집요한 축복 유지</option>
+    <option value="${focus}">집요한 축복 없음 (전투 시 +${fmt(focus)}%p)</option>
+  </select></label>`;
 }
 
 function benchmark(model){
@@ -105,7 +116,8 @@ function benchmark(model){
     <label>게임 표시 기준<select data-flame-kind><option value="dps">평균 DPS</option><option value="total">총 대미지</option></select></label>
     <label>게임 수치<input type="text" maxlength="36" inputmode="decimal" placeholder="숫자 또는 억·조" data-flame-measured></label>
     <details data-role="flame-panel-stats"><summary>정보창 수치로 다시 계산 (선택)</summary>
-      <p>화염의 정수 정보창에서 ${model.timed?'영약과 축복이 유지될 때':'축복이 유지될 때'}의 수치를 입력하세요. 비우면 현재 빌드 값으로 돌아갑니다. 입력만 하면 비교에만 사용하고 저장하지 않습니다.</p>
+      <p>화염의 정수 정보창의 ‘대미지 보너스’를 입력하세요. ${model.timed?'영약 효과가 반영된 수치를 사용하세요. ':''}${model.pools.damageParts.focus?'집요한 축복이 없을 때 확인했다면 아래에서 선택하세요. ':''}자동 계산과의 차이는 이 빌드의 공통 보너스로 추정합니다. 나머지 항목은 전투 중 수치를 사용하세요.</p>
+      ${damageState(model)}
       ${stats}
       <button type="button" data-ss14-action="flame-panel-pin">이 빌드에 ${model.target.magma||model.target.conversion!=null?'대미지·심화':'대미지'} 적용</button>
       <p>대미지 보너스와 심화 효과만 개인 빌드와 JSON에 남습니다. 공유 코드에는 포함되지 않으며, 장비·재능 등 구성이 바뀌면 해제됩니다. 실측 DPS는 비교에만 씁니다.</p>
@@ -144,13 +156,27 @@ function readTiming(panel,model,scenario,seconds){
 
 export function readFlameStats(panel){
   const stats={};
+  let missing=0;
   for(const field of panel.querySelectorAll?.('[data-flame-stat]')??[]){
     const key=field.dataset.flameStat;
     if(!key||!field.value.trim())continue;
+    if(key==='damageState'){missing=Number(field.value);continue;}
     const raw=field.value.trim().replace(/%$/u,'').trim();
     stats[key]=/^\d+(?:\.\d+)?$/u.test(raw)?Number(raw):NaN;
   }
+  if(stats.damage!==undefined){
+    const value=stats.damage+missing;
+    stats.damage=missing>=0&&value<=10000?value:NaN;
+  }
   return stats;
+}
+
+function spreadSummary(result){
+  if(result.spreadCapAt===undefined)return '';
+  const burst=result.burstCount===undefined?'':' · 매직 버스트 '+result.burstCount+'회';
+  const first=result.spreadCapAt===null?'미도달':fmt(result.spreadCapAt)+'초';
+  return burst+' · 확산 평균 '+fmt(result.spreadStacks)+'중첩 · 첫 4중첩 '+first
+    +' · 4중첩 적중 비율 '+percent(result.spreadCapHits);
 }
 
 export function refreshImmolationComparison(input,model){
@@ -173,12 +199,14 @@ export function refreshImmolationComparison(input,model){
   const automatic=hasStats?forecastImmolation(model,seconds,scenario,events):null;
   if(hasStats)events.panel=stats;
   const result=compareImmolationMeasurement(model,measured,seconds,scenario,events);
-  const prefix=automatic?`${model.panel?'현재 빌드':'자동'} ${damage(automatic.dps)} DPS · 정보창 적용 `:'';
+  const difference=Number.isFinite(stats.damage)?'전투 중 보너스 '+pct(stats.damage)
+    +' (자동 계산과 '+points(stats.damage-flameDamageSources(model).automatic)+') · ':'';
+  const prefix=automatic?difference+`${model.panel?'현재 빌드':'자동'} ${damage(automatic.dps)} DPS · 정보창 적용 `:'';
   const estimate=hasStats&&!raw?forecastImmolation(model,seconds,scenario,events):null;
   panel.querySelector('output').textContent=result
     ?prefix+`${fmt(seconds)}초 추정 ${damage(result.estimate)} · 실측 ${damage(result.measured)} DPS · 실측 대비 ${result.difference>0?'+':''}${damage(result.difference)} (${pct(result.percent)})`
-      +` · 주 스킬 초당 ${fmt(result.rate)}회 · 적중당 ${damage(result.hit)}`
-    :estimate?prefix+damage(estimate.dps)+' DPS'
+      +` · 주 스킬 초당 ${fmt(result.rate)}회 · 적중당 ${damage(result.hit)}`+spreadSummary(result)
+    :estimate?prefix+damage(estimate.dps)+' DPS'+spreadSummary(estimate)
     :hasStats&&automatic&&(!raw||measured>0)?'정보창 수치의 범위와 형식을 확인하세요. 크리티컬 확률은 0~100%입니다.'
     :'1~300초와 양수 대미지 수치를 입력하세요. 예시 125.5억';
 }
@@ -277,12 +305,16 @@ export function renderImmolation(s,esc){
       ${initialSkill(m.estimates)===2?`<p>위엄은 ${BLACK_HOLE.radius}m 이내의 대상에게 마비를 걸어 ${BLACK_HOLE.paralysis}초 동안 받는 대미지를 ${pct(BLACK_HOLE.taken)} 늘립니다. 무장 해제 중에는 ${BLACK_HOLE.disarm}초 동안 추종자의 시전 속도가 ${pct(BLACK_HOLE.speed)} 증가합니다.</p>`:''}
       ${m.follower.beam?'<p>타르타로스: 천둥 광선3이 시전마다 한 번 적중한다고 가정합니다. 최근 4초간 최대 2회까지 대상이 받는 주술 대미지에 회당 ×1.05를 적용합니다.</p>':''}
       ${m.follower.circle?'<p>오리진 타르타로스: 시크릿 서클3은 쿨타임 '+fmt(CIRCLE_PERIOD,3)+'초가 지나면 우선 시전한다고 가정합니다. 비밀의 기원 확산은 중첩당 주술 대미지 별도 +14%, 최대 4회이며 각각 8초간 유지됩니다.</p>':''}
-      ${m.follower.beam&&m.follower.circle?'<p>두 스킬 모두 20레벨이며 서클 범위 안에 계속 머문다고 가정합니다. 매직 버스트가 2초 동안 충전되면 다음 천둥 광선이 3중첩을 소모합니다. 확산 획득 확률은 50% × 3으로 보고, 한 번 소모할 때 1중첩을 더합니다.</p>':''}
+      ${m.follower.beam&&m.follower.circle?`<p>서클은 시전으로 확산 1중첩을 줍니다. 범위 안에서 천둥 광선이 매직 버스트 ${BURST.charges}중첩을 소모할 때마다 확산을 1회 더 얻습니다. 획득 확률은 50% × ${BURST.charges}으로 한 번 판정합니다.</p>
+        <p>두 스킬 모두 20레벨입니다. 전투 전 충전을 마치고 서클 직후 첫 광선을 쓰는 것으로 추정합니다. 이후 ${BURST.recharge}초마다 충전되면 광선을 우선하며, 시전 중인 스킬은 끝까지 사용합니다. 자동 재시전은 첫 광선과 함께 적중한다고 봅니다.</p>`:''}
       <dl data-role="flame-follower-stacks">
         ${initialSkill(m.estimates)?line('블랙홀3 시전 · 심화 강화 시간', (timed??off).blackHoleCasts+'회 · '+percent((timed??off).blackHoleUptime)):''}
         ${initialSkill(m.estimates)===2?line('마비 유지 시간',percent((timed??off).paralysisUptime)):''}
         ${m.follower.beam?line('적중 시 평균 천둥 광선',fmt((timed??off).beamStacks)+' / 2'):''}
         ${m.follower.circle?line('적중 시 평균 비밀의 기원 확산',fmt((timed??off).spreadStacks)+' / 4'):''}
+        ${m.follower.beam&&m.follower.circle?line('매직 버스트 · 60초',(timed??off).burstCount+'회')
+          +line('첫 4중첩 추정',(timed??off).spreadCapAt==null?'미도달':fmt((timed??off).spreadCapAt)+'초')
+          +line('4중첩 적중 비율',percent((timed??off).spreadCapHits)):''}
       </dl>
       <p>추종자 자체 공격 대미지는 제외합니다. 허수아비 비교에 실제 적중·획득 시각을 입력하면 해당 효과의 자동 추정을 대체합니다. 순간값은 추종자 효과를 제외한 수치입니다.</p>
     </details>`:''}

@@ -8,6 +8,15 @@ export function validFlamePanel(value){
       key==='damage'&&n>=0&&n<=10000||key==='affliction'&&n>0&&n<=100));
 }
 
+// Keep the component sum independent of pinned values. Compare panels
+// at the same Elixir state, accounting for Focus lost between fights.
+export function flameDamageSources(m){
+  const x=m.pools,focus=x.damageParts.focus,active=m.timed?m.profile.extraDamage:0;
+  const automatic=Object.values(x.damageParts).reduce((sum,n)=>sum+n,0)+active;
+  const applied=x.genericIncrease+active;
+  return {focus,active,automatic,applied,delta:applied-automatic};
+}
+
 export function flamePanelStats(m){
   const x=m.pools;
   return {

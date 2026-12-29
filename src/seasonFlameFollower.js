@@ -4,7 +4,9 @@ export const CIRCLE_PERIOD=(6+1)/1.3;
 export const BEAM_RATE=1.54;
 // SS14 affix 5964637 has one probability check (188) followed by a
 // single +1 grant (374), in addition to the guaranteed cast grant.
-const CHARGES=1+2,BURST_CHANCE=.5*CHARGES;
+const CHARGES=1+2,BURST_CHANCE=Math.min(1,.5*CHARGES);
+export const BURST=Object.freeze({charges:CHARGES,chance:BURST_CHANCE,recharge:2});
+const SPREAD_DURATION=8,SPREAD_LIMIT=4;
 // Spell Aggression (3421) with the follower's Chant of Conquest (600000012).
 export const CHANT_MORE=7*(1+50/100);
 // Ishtar has a pool of possible initial skills. Only the precise pair of
@@ -18,34 +20,40 @@ export function validFlameFollower(f){
     &&['beam','circle','previous'].every(k=>typeof f[k]==='boolean')&&(f.beam||f.circle);
 }
 
-// One follower, one action at a time. Assume a stationary target inside
-// the circle, priority to the circle, and one beam hit per completed cast.
-// The +2 and +1 modifiers both target the unit's maximum (6361). Only
-// the beam can activate a burst. Charging all stacks takes two seconds.
+// Stationary dummy estimate after idling. The +2 and +1 rolls both
+// target the unit's maximum (6361). Only the beam can spend a full
+// charge, on use, independently of its subsequent hits. The action
+// order is an estimate, not an event trace from the login log.
 function rotation(f,seconds,chant,initial){
   const beams=[],circles=[],bursts=[],holes=[];
-  let frame=0,ready=0,holeReady=0,disarmedUntil=0,full=2*HZ;
-  while(frame<seconds*HZ){
+  const paired=f.circle&&f.beam,end=seconds*HZ;
+  let frame=0,ready=0,holeReady=0,disarmedUntil=0,full=0;
+  while(frame<end-1e-9){
     const speed=chant?(1.25+(frame<disarmedUntil?BLACK_HOLE.speed/100:0))*(1+CHANT_MORE/100):1;
+    const beamTime=frames(1/(BEAM_RATE*speed));
     if(f.circle&&frame>=ready){
       ready=frame+frames(CIRCLE_PERIOD);
       frame+=frames(1/speed);
-      if(frame<=seconds*HZ)circles.push(frame/HZ);
+      if(frame<=end)circles.push(frame/HZ);
+    }else if(paired&&frame>=full){
+      // One roll, not three grants. Automatic repeats don't spend
+      // another charge. Estimate their hits in the same resolution
+      // window as the base beam and let the two-hit cap handle them.
+      if(BURST.chance===1)bursts.push(frame/HZ);
+      full=frame+frames(BURST.recharge);
+      frame+=beamTime;
+      if(frame<=end)for(let i=0;i<=BURST.charges;i++)beams.push(frame/HZ);
     }else if(initial&&frame>=holeReady){
       holeReady=frame+frames(BLACK_HOLE.cooldown);
       frame+=frames(1/(BLACK_HOLE.rate*speed));
-      if(frame<seconds*HZ)holes.push(frame/HZ);
+      if(frame<end)holes.push(frame/HZ);
       if(initial===2)disarmedUntil=frame+frames(BLACK_HOLE.disarm);
     }else if(f.beam){
-      frame+=frames(1/(BEAM_RATE*speed));
-      if(frame>seconds*HZ)break;
-      beams.push(frame/HZ);
-      if(f.circle&&frame>=full){
-        // Both selected modifiers are verified by the importer. At 3
-        // charges the one roll is guaranteed, with no second grant.
-        if(BURST_CHANCE>=1)bursts.push(frame/HZ);
-        full=frame+2*HZ;
-      }
+      // Reserve the next charged cast instead of delaying it with a
+      // filler. A circle or Black Hole already being cast still delays it.
+      if(paired&&frame+beamTime>full){frame=full;continue;}
+      frame+=beamTime;
+      if(frame<=end)beams.push(frame/HZ);
     }else frame=ready;
   }
   return {beams,circles,bursts,holes};
@@ -67,19 +75,22 @@ export function followerClock(f,seconds,events,chant=false,initial=0){
   if(f.beam&&!valid(events?.beam)||f.circle&&!valid(events?.spread)||initial&&!valid(events?.blackHole))return null;
   const auto=rotation(f,seconds,chant,initial);
   const beam=counter(f.beam?events?.beam??auto.beams:[],4);
-  const spread=counter(f.circle?events?.spread??auto.circles:[],8);
   // A recorded acquisition list already includes successful bonus rolls.
-  // A missed beam does not imply that the spell was never cast.
-  const spent=counter(events?.spread===undefined?auto.bursts:[],8);
+  const gains=!f.circle?[]:events?.spread??[...auto.circles,...auto.bursts].sort((a,b)=>a-b);
+  const spread=counter(gains,SPREAD_DURATION);
   const clock=(t,totals)=>{
     const beamStacks=Math.min(2,beam(t));
-    const spreadStacks=Math.min(4,spread(t)+spent(t));
+    const spreadStacks=Math.min(SPREAD_LIMIT,spread(t));
     if(totals){
       totals.beam+=beamStacks;
       totals.spread+=spreadStacks;
+      if(spreadStacks===SPREAD_LIMIT)totals.capped=(totals.capped??0)+1;
     }
     return {beam:1.05**beamStacks,spell:1+.14*spreadStacks};
   };
+  if(f.circle)clock.spreadCapAt=gains.find((time,i)=>i>=SPREAD_LIMIT-1&&
+    gains[i-SPREAD_LIMIT+1]+SPREAD_DURATION>time+1e-9)??null;
+  if(f.circle&&f.beam&&events?.spread===undefined)clock.bursts=auto.bursts;
   if(initial)clock.holes=events?.blackHole??auto.holes;
   return clock;
 }
